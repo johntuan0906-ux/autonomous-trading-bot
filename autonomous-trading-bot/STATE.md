@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 29/11/2026 05:27:12 · commit `eeccaa8`
+- **Cập nhật**: 29/11/2026 05:57:12 · commit `d56183e`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22700` · round `2220` · nhịp tim cách đây 33.5s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `22700` · round `2247` · nhịp tim cách đây 32.8s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3091 lệnh đóng, WR 41.12%, E(R) 0.2368, PnL -963.98$)
+## Hiệu suất (journal: 3092 lệnh đóng, WR 41.14%, E(R) 0.2368, PnL -962.93$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 17 | 52.94 | 1.328 | 1.381 | 0.1658 | 12.83 |
-| 14 ngày | 41 | 51.22 | 2.715 | 2.902 | 0.5609 | 85.57 |
-| 30 ngày | 178 | 42.7 | 1.951 | 1.102 | 0.3537 | 36.24 |
+| 7 ngày | 18 | 55.56 | 1.357 | 1.412 | 0.1704 | 13.89 |
+| 14 ngày | 42 | 52.38 | 2.733 | 2.926 | 0.5535 | 86.63 |
+| 30 ngày | 179 | 43.02 | 1.954 | 1.105 | 0.3531 | 37.29 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF($) cua so 30 ngay [lenh BOT] = 1.057 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF($) cua so 30 ngay [lenh BOT] = 1.060 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -43,10 +43,10 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
+| ERA/USDT:USDT | SHORT | 1446.0 | 0.0654 | 0.068166 | 0.059868 | False | False | 0.0 |
 | LUMIA/USDT:USDT | SHORT | 1356.53 | 0.0616 | 0.0615384 | 0.057472 | True | True | 1.163 |
 | NIGHT/USDT:USDT | LONG | 1498.0 | 0.0527 | 0.05003 | 0.05804 | False | False | 0.775 |
 | STRK/USDT:USDT | SHORT | 2989.5 | 0.0313 | 0.032638 | 0.028624 | False | False | 0.897 |
-| WIF/USDT:USDT | LONG | 542.6 | 0.1346314927106 | 0.1344343 | 0.14462 | True | True | 1.633 |
 
 ---
 

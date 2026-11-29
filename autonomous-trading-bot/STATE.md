@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 30/11/2026 05:57:26 · commit `1387d88`
+- **Cập nhật**: 30/11/2026 06:27:26 · commit `4422831`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22700` · round `3546` · nhịp tim cách đây 12.4s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `22700` · round `3573` · nhịp tim cách đây 36.0s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3093 lệnh đóng, WR 41.13%, E(R) 0.2364, PnL -966.97$)
+## Hiệu suất (journal: 3097 lệnh đóng, WR 41.2%, E(R) 0.237, PnL -955.74$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 17 | 47.06 | 1.044 | 1.064 | 0.0248 | 2.42 |
-| 14 ngày | 38 | 55.26 | 3.08 | 2.887 | 0.6459 | 85.22 |
-| 30 ngày | 180 | 42.78 | 1.925 | 1.093 | 0.3456 | 33.24 |
+| 7 ngày | 21 | 57.14 | 1.329 | 1.362 | 0.1504 | 13.65 |
+| 14 ngày | 42 | 59.52 | 3.312 | 3.136 | 0.6496 | 96.45 |
+| 30 ngày | 184 | 44.02 | 1.966 | 1.124 | 0.3529 | 44.47 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 1.044 < 1.2; PF($) cua so 7 ngay = 1.064 < 1.1; PF($) cua so 30 ngay [lenh BOT] = 1.046 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF($) cua so 30 ngay [lenh BOT] = 1.074 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 787 lần cập nhật trọng số · Hội đồng AI: **3 model**
+- Learner: 788 lần cập nhật trọng số · Hội đồng AI: **3 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -43,9 +43,9 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
+| ALT/USDT:USDT | SHORT | 28985.0 | 0.00415 | 0.004288 | 0.003874 | False | False | 0.145 |
 | FLOW/USDT:USDT | SHORT | 7246.3 | 0.0135 | 0.014052 | 0.012396 | False | False | 0.0 |
 | NIGHT/USDT:USDT | LONG | 1048.6 | 0.0527 | 0.0527527 | 0.05804 | True | True | 1.895 |
-| STRK/USDT:USDT | SHORT | 2092.65 | 0.0313 | 0.0312687 | 0.028624 | True | True | 1.868 |
 | ZRO/USDT:USDT | LONG | 71.0 | 1.1133 | 1.056978 | 1.225944 | False | False | 0.653 |
 
 ---

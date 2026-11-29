@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 29/11/2026 07:27:13 · commit `35ec055`
+- **Cập nhật**: 29/11/2026 07:57:13 · commit `4bb12f2`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22700` · round `2329` · nhịp tim cách đây 4.5s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `22700` · round `2356` · nhịp tim cách đây 21.9s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3092 lệnh đóng, WR 41.14%, E(R) 0.2368, PnL -962.93$)
+## Hiệu suất (journal: 3093 lệnh đóng, WR 41.13%, E(R) 0.2364, PnL -966.97$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 18 | 55.56 | 1.357 | 1.412 | 0.1704 | 13.89 |
-| 14 ngày | 42 | 52.38 | 2.733 | 2.926 | 0.5535 | 86.63 |
-| 30 ngày | 179 | 43.02 | 1.954 | 1.105 | 0.3531 | 37.29 |
+| 7 ngày | 19 | 52.63 | 1.214 | 1.261 | 0.1082 | 9.84 |
+| 14 ngày | 43 | 51.16 | 2.542 | 2.684 | 0.5171 | 82.58 |
+| 30 ngày | 180 | 42.78 | 1.925 | 1.093 | 0.3456 | 33.24 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF($) cua so 30 ngay [lenh BOT] = 1.060 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF($) cua so 30 ngay [lenh BOT] = 1.046 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 786 lần cập nhật trọng số · Hội đồng AI: **3 model**
+- Learner: 787 lần cập nhật trọng số · Hội đồng AI: **3 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -39,14 +39,13 @@
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
-## Vị thế đang quản lý (4)
+## Vị thế đang quản lý (3)
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| ERA/USDT:USDT | SHORT | 1446.0 | 0.0654 | 0.068166 | 0.059868 | False | False | 0.108 |
 | LUMIA/USDT:USDT | SHORT | 1356.53 | 0.0616 | 0.0615384 | 0.057472 | True | True | 1.163 |
 | NIGHT/USDT:USDT | LONG | 1498.0 | 0.0527 | 0.05003 | 0.05804 | False | False | 0.775 |
-| STRK/USDT:USDT | SHORT | 2989.5 | 0.0313 | 0.032638 | 0.028624 | False | False | 0.897 |
+| STRK/USDT:USDT | SHORT | 2989.5 | 0.0313 | 0.032638 | 0.028624 | False | False | 0.972 |
 
 ---
 

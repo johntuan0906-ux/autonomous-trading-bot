@@ -1,0 +1,3 @@
+﻿=== MANIFEST | 76 lop | 325 test chot ===
+  C:\Users\User\.vscode\Projects\autonomous-trading-bot\golden\bug_manifest.json
+  digest=20d5bc7883fc249e

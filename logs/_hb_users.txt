@@ -1,0 +1,19 @@
+﻿
+atomic.py:10:    logs/deadman.json         watchdog                  <- tools/deadman.save_state
+dashboard_server.py:44:SNAPSHOT_STALE_SEC = 900.0
+dashboard_server.py:484:        hb_raw, hb_mt, hb_ok, hb_stale = self._read_json(logs / "heartbeat.json")
+dashboard_server.py:512:        elif hb_stale or hb_age is None or hb_age > watchdog_sec:
+dashboard_server.py:593:            hb_stale or snap_stale or risk_stale or man_stale or ord_stale
+dashboard_server.py:596:            or (now - as_of > SNAPSHOT_STALE_SEC)
+dashboard_server.py:604:            alerts.append({"level": "danger" if bot_status == "STALE" else "warn", "code": 
+"HEARTBEAT", "msg": f"Bot heartbeat {bot_status} (tuoi: {hb_age}s / nguong {watchdog_sec}s)"})
+dashboard_server.py:633:                "heartbeat_age_s": hb_age,
+dashboard_server.py:739:    def get_deadman_summary(self) -> dict[str, Any]:
+dashboard_server.py:740:        """Whitelist-only view of deadman.json (NEVER exposes hc-ping URLs)."""
+dashboard_server.py:741:        raw, mt, ok, stale = self._read_json(self.roots["testnet"] / "logs" / "deadman.json")
+dashboard_server.py:782:        deadman = self.get_deadman_summary()
+dashboard_server.py:793:                "deadman": deadman,
+dashboard_server.py:802:            "deadman": deadman,
+dashboard_server.py:1539:            "deadman": self.get_deadman_summary(),
+
+

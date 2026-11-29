@@ -1,0 +1,41 @@
+﻿
+> tests\test_live_guard.py:177:    def test_journal_orphans_chi_lay_open_chua_ghep(self):
+  tests\test_live_guard.py:178:        rows = P.journal_orphans(self.jp)
+  tests\test_live_guard.py:179:        self.assertEqual(len(rows), 1)
+  tests\test_live_guard.py:180:        self.assertEqual(rows[0]["pair"], "ETH/USDT:USDT")
+  tests\test_live_guard.py:181:
+> tests\test_live_guard.py:182:    def test_collect_voi_san_gia_va_phat_hien_vi_the_mo_tay(self):
+  tests\test_live_guard.py:183:        class _Ex:
+  tests\test_live_guard.py:184:            def fetch_positions(self, symbols=None):
+  tests\test_live_guard.py:185:                return [{"symbol": "BTC/USDT:USDT", "side": "SHORT", "contracts": 0.1812,
+  tests\test_live_guard.py:186:                         "entryPrice": 83978.75, "markPrice": 83769.5,
+  tests\test_live_guard.py:187:                         "unrealizedPnl": 37.88, "leverage": 8}]
+  tests\test_live_guard.py:188:
+  tests\test_live_guard.py:189:        ms = os.path.join(self.tmp, "ms.json")
+  tests\test_live_guard.py:190:        with open(ms, "w", encoding="utf-8") as f:
+  tests\test_live_guard.py:191:            json.dump({"trades": {}}, f)                       # bot khong quan ly gi
+  tests\test_live_guard.py:192:        cfg = SimpleNamespace(managed_state_path=ms,
+  tests\test_live_guard.py:193:                              risk_state_path=os.path.join(self.tmp, "none.json"))
+  tests\test_live_guard.py:194:        # khong loc cap: thay du vi the that + orphan cua fixture (BTC da ghep CLOSE,
+  tests\test_live_guard.py:195:        # ETH moi la OPEN mo coi) — KHONG bao gio doc journal that trong test.
+  tests\test_live_guard.py:196:        rep = P.collect(cfg, ex=_Ex(), journal_path=self.jp)
+  tests\test_live_guard.py:197:        self.assertEqual(len(rep["positions"]), 1)
+  tests\test_live_guard.py:198:        self.assertEqual(rep["positions"][0]["qty"], 0.1812)
+  tests\test_live_guard.py:199:        self.assertEqual(len(rep["unmanaged"]), 1)             # -> vi the MO TAY
+  tests\test_live_guard.py:200:        self.assertEqual([r["pair"] for r in rep["orphans"]], ["ETH/USDT:USDT"])
+  tests\test_live_guard.py:201:        # loc theo cap BTC: vong BTC trong fixture da duoc ghep -> khong con orphan
+  tests\test_live_guard.py:202:        rep_btc = P.collect(cfg, ex=_Ex(), pair_filter="BTC", journal_path=self.jp)
+  tests\test_live_guard.py:203:        self.assertEqual(rep_btc["orphans"], [])
+  tests\test_live_guard.py:204:
+  tests\test_live_guard.py:205:    def test_collect_khi_state_co_trade_thi_khong_coi_la_mo_tay(self):
+  tests\test_live_guard.py:206:        class _Ex:
+  tests\test_live_guard.py:207:            def fetch_positions(self, symbols=None):
+  tests\test_live_guard.py:208:                return [{"symbol": "BTC/USDT:USDT", "side": "SHORT", "contracts": 0.05,
+  tests\test_live_guard.py:209:                         "entryPrice": 84000, "markPrice": 84000,
+  tests\test_live_guard.py:210:                         "unrealizedPnl": 0.0}]
+  tests\test_live_guard.py:211:
+  tests\test_live_guard.py:212:        ms = os.path.join(self.tmp, "ms2.json")
+  tests\test_live_guard.py:213:        with open(ms, "w", encoding="utf-8") as f:
+  tests\test_live_guard.py:214:            json.dump({"trades": {"BTC/USDT:USDT": {"direction": "SHORT",
+
+

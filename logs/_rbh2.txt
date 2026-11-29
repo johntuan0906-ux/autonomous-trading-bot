@@ -1,0 +1,15 @@
+﻿usage: restart_bot.py [-h] [--target {both,testnet,live}] [--reset]
+                      [--wait-flat] [--timeout TIMEOUT] [--stagger STAGGER]
+                      [--dry-run]
+
+Restart bot an toan (dung -> reset -> chay)
+
+options:
+  -h, --help            show this help message and exit
+  --target {both,testnet,live}
+  --reset               xoa risk_state (go kill-switch)
+  --wait-flat           cho het vi the mo truoc khi dung (an toan cho LIVE)
+  --timeout TIMEOUT     giay cho toi da khi --wait-flat
+  --stagger STAGGER     giay cho giua 2 instance (mac dinh 90 ù tranh chong
+                        vong quet dau)
+  --dry-run

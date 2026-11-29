@@ -1,0 +1,14 @@
+﻿
+Name                   Length LastWriteTime         
+----                   ------ -------------         
+drift_probe.log          1150 11/26/2026 8:30:03 AM 
+restart_when_flat.log  102442 10/22/2026 8:17:48 PM 
+review_due.log           3909 11/27/2026 9:00:04 AM 
+state_sync.log        1488475 11/27/2026 11:12:59 AM
+telegram_bridge.log     43272 11/27/2026 11:07:40 AM
+turbo_err.log         2927219 11/27/2026 11:15:36 AM
+turbo_out.log               0 10/11/2026 12:47:56 AM
+wait_btw_isolate.log     4448 10/18/2026 3:18:02 PM 
+
+
+

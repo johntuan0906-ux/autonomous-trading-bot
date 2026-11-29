@@ -1,0 +1,22 @@
+﻿
+  live_ready.py:104:    now = float(now if now is not None else _time.time())
+  live_ready.py:105:    opens, closes = load_journal(journal_path)
+> live_ready.py:106:    pairs, still = match_pairs(opens, closes)
+  live_ready.py:107:    st_all = stats(pairs)
+  live_ready.py:108:    st_bot = bot_stats(pairs)
+  live_ready.py:109:
+  live_ready.py:110:    wins_stats: dict = {}
+  live_ready.py:111:    for d in windows:
+  live_ready.py:112:        w = window_pairs(pairs, d, now)
+  live_ready.py:184:    if not bool(getattr(cfg, "live_confirm", False)):
+  live_ready.py:185:        warnings.append("LIVE_CONFIRM=false — live_guard.py se chan khi doi sang LIVE")
+> live_ready.py:186:    if still:
+> live_ready.py:187:        warnings.append(f"{len(still)} OPEN chua co CLOSE trong journal (lich su ghi chep)")
+  live_ready.py:188:
+  live_ready.py:189:    facts = {"n_all": int(st_all["n"]), "pf_r_all": float(st_all["pf_r"]),
+  live_ready.py:190:             "pf_pnl_all": float(st_all["pf_pnl"]), "risk_pct": risk_pct, "leverage": lev,
+  live_ready.py:191:             "kill_tripped": tripped,
+  live_ready.py:192:             # (15/11) so RIENG cua lenh BOT — day la so dung de quyet dinh LIVE
+  live_ready.py:193:             "n_bot": int(st_bot["n"]), "pf_r_bot": float(st_bot["pf_r"]),
+
+

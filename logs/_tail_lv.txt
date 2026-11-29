@@ -1,0 +1,4 @@
+﻿2026-11-27 11:14:57,062 INFO SCAN batch: 12/37 cap (dot so 0)
+2026-11-27 11:15:36,374 INFO round 1 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': '
+2026-11-27 11:18:08,640 INFO SCAN batch: 12/37 cap (dot so 1)
+2026-11-27 11:18:22,125 INFO round 2 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': '

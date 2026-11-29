@@ -1,0 +1,44 @@
+﻿
+agents.py:498:        from monitor_report import load_journal, match_pairs
+agents.py:499:        opens, closes = load_journal(journal)
+agents.py:2089:        from monitor_report import load_journal
+agents.py:2090:        _opens, closes = load_journal(journal)
+clinepass_review.py:83:        from monitor_report import load_journal, match_pairs, stats
+clinepass_review.py:84:        opens, closes = load_journal(str(ROOT / "logs" / "journal.jsonl"))
+compare_modes.py:45:    from monitor_report import load_journal, match_pairs, stats
+compare_modes.py:49:    opens, closes = load_journal(str(path))
+live_guard.py:33:from monitor_report import MIN_PF, MIN_TRADES, load_journal, match_pairs, stats  # noqa: E402
+live_guard.py:70:    opens, closes = load_journal(journal_path)
+live_ready.py:41:    DIRECTIONS_REQUIRED, MIN_DIRECTION_TRADES, MIN_PF, load_journal, match_pairs,
+live_ready.py:105:    opens, closes = load_journal(journal_path)
+loss_report.py:27:from monitor_report import load_journal, match_pairs
+loss_report.py:33:    opens, closes = load_journal(journal)
+monitor_report.py:49:def load_journal(path: str) -> tuple:
+monitor_report.py:361:    opens, closes = load_journal(args.journal)
+positions.py:29:from monitor_report import load_journal, match_pairs  # noqa: E402
+positions.py:34:    opens, closes = load_journal(path)
+reconcile.py:40:from monitor_report import load_journal
+reconcile.py:64:    return load_journal(path)
+reconcile.py:74:    opens, closes = load_journal(path)
+telegram_report.py:33:from monitor_report import load_journal, match_pairs, stats  # noqa: E402
+telegram_report.py:187:    opens, closes = load_journal(journal_path)
+tools\atr_quality_probe.py:43:def load_journal(path: Path) -> tuple:
+tools\atr_quality_probe.py:346:    opens, closes = load_journal(jp)
+tools\bug_catalog.py:852:        "guard": "`journal.pending_keys(path)` (key = cặp + hướng + khối lượng + giá vào, khớp 
+với `CLOSE`) · `position_sync.adopt(..., unclosed_fn=...)`: vị thế **đã có OPEN chưa CLOSE** ⇒ KHÔNG ghi lại, đếm vào 
+`rep['journal_skip']` (lỗi đọc journal ⇒ ghi như cũ, không chặn nhầm) · `turbo_demo._open_keys()` cache theo `(path, 
+mtime)` nên mỗi vòng adopt chỉ đọc journal 1 lần · dọn lịch sử: `tools/journal_fix.py --apply` thêm `void: true` (có 
+backup, **không xoá**) và `monitor_report.load_journal` bỏ qua bản ghi `void` ⇒ mọi báo cáo tự sạch",
+tools\bug_catalog.py:859:                  
+"test_journal_void.py::TestVoidRecords::test_void_ghi_co_void_va_load_journal_bo_qua",
+tools\journal_fix.py:8:`monitor_report.load_journal` bo qua ban ghi `void` nen moi bo dem (positions,
+tools\journal_fix.py:40:from monitor_report import load_journal, match_pairs  # noqa: E402
+tools\journal_fix.py:122:    opens, closes = load_journal(args.journal)
+tools\journal_fix.py:168:        o2, c2 = load_journal(args.journal)
+tools\pick_symbols.py:42:def load_journal_stats(path: Path, min_n: int = 5) -> dict:
+tools\pick_symbols.py:211:    stats = load_journal_stats(d / "logs" / "journal.jsonl")
+tools\review_due.py:101:def load_journal(path: Path) -> tuple:
+tools\review_due.py:431:        opens, closes = load_journal(jp)
+tools\stress_harness.py:39:    _opens, closes = AQP.load_journal(Path(path))
+
+

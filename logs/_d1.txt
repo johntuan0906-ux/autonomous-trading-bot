@@ -1,0 +1,16 @@
+﻿ autonomous-trading-bot/CONTEXT.md    | 32 ++++++++++++++++++++++++++++++++
+ autonomous-trading-bot/OPERATIONS.md |  3 +--
+ 2 files changed, 33 insertions(+), 2 deletions(-)
+ CONTEXT.md    | 32 ++++++++++++++++++++++++++++++++
+ OPERATIONS.md |  3 +--
+ 2 files changed, 33 insertions(+), 2 deletions(-)
+
++22. **B-075 ΓÇö Gi├í v├áo cß╗ºa lß╗çnh quß║ún l├╜ = gi├í Kß║╛ HOß║áCH, kh├┤ng phß║úi gi├í KHß╗ÜP (27/11).**
++   - ─Éo thß║¡t LIVE: `managed_state.json` giß╗» MOG `entry=0.07926` trong khi s├án b├ío `0.07963`
++     (0,47%) ΓÇö c├╣ng qty 64.7 ΓçÆ 1R, mß╗æc BE/partial v├á cß╗Öt `r` trong journal ─æß╗üu lß╗çch theo tß╗ë lß╗ç ─æ├│.
++   - Nguy├¬n nh├ón: ─æ╞░ß╗¥ng mß╗ƒ lß╗çnh tß║ío `ManagedTrade`/`Position` bß║▒ng `lv["entry"]` (gi├í ─æ├│ng nß║┐n t├¡n 
+hiß╗çu)
++     chß╗⌐ kh├┤ng phß║úi gi├í khß╗¢p trung b├¼nh cß╗ºa lß╗çnh market; kh├┤ng chß╗ù n├áo sß╗¡a lß║íi sau khi khß╗¢p.
++   - V├í: `position_sync.fill_entry(order)` (`average` ΓåÆ `avgPrice` ΓåÆ `price`) ┬╖ `turbo_demo` v├á
+
+

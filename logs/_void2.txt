@@ -1,0 +1,59 @@
+﻿
+build_dashboard.py:86:            + '<script src="d3-fallback-note.js" onerror="void 0"></script>\n<script>\n'
+council_evals.py:203:        avoided = sum(1 for c in veto_matched if not (c.get("outcome") or {}).get("won"))
+council_evals.py:204:        precision = round(avoided / len(veto_matched), 4)
+journal.py:3:Ngoai viec GHI (`log_trade`), file nay con giu phan DO VET `void` (B-073):
+journal.py:6:danh dau `void: true` (KHONG xoa lich su) de moi bo dem bo qua no.
+journal.py:30:    """Doc journal -> (opens, closes), bo qua ban ghi `void` (nhe, khong phu thuoc module)."""
+journal.py:44:            if rec.get("void") is True:
+journal.py:58:    ghi OPEN bi void o B-073) ⇒ vi the DANG MO bi coi la "da dong" ⇒ `adopt` lai ghi
+journal.py:201:         - nhom DA co CLOSE ⇒ la ban ghi LAP (bi void);
+journal.py:261:def void_records(path: str, targets: list, reason: str = "DUP_OPEN",
+journal.py:263:    """Danh dau `void: true` cho cac ban ghi OPEN trung (giu nguyen lich su).
+journal.py:287:                    rec["void"] = True
+journal.py:288:                    rec["void_reason"] = reason
+journal.py:289:                    rec["void_at"] = time.time()
+monitor_report.py:52:    Ban ghi `void: true` (OPEN trung do adopt chay lap — B-073, xem journal.py)
+monitor_report.py:69:            if rec.get("void") is True:
+tools\bug_catalog.py:852:        "guard": "`journal.pending_keys(path)` (key = cặp + hướng + khối lượng + giá vào, khớp 
+với `CLOSE`) · `position_sync.adopt(..., unclosed_fn=...)`: vị thế **đã có OPEN chưa CLOSE** ⇒ KHÔNG ghi lại, đếm vào 
+`rep['journal_skip']` (lỗi đọc journal ⇒ ghi như cũ, không chặn nhầm) · `turbo_demo._open_keys()` cache theo `(path, 
+mtime)` nên mỗi vòng adopt chỉ đọc journal 1 lần · dọn lịch sử: `tools/journal_fix.py --apply` thêm `void: true` (có 
+backup, **không xoá**) và `monitor_report.load_journal` bỏ qua bản ghi `void` ⇒ mọi báo cáo tự sạch",
+tools\bug_catalog.py:854:                  "tools/journal_fix.py", "tests/test_journal_void.py"],
+tools\bug_catalog.py:855:        "tests": 
+["test_journal_void.py::TestFindDuplicateOpens::test_hai_open_cung_gia_va_mot_close_bi_coi_la_trung",
+tools\bug_catalog.py:856:                  
+"test_journal_void.py::TestFindDuplicateOpens::test_hai_vi_the_that_khac_gia_khong_bi_danh_dau",
+tools\bug_catalog.py:857:                  
+"test_journal_void.py::TestFindDuplicateOpens::test_vi_the_con_mo_chi_giu_ban_ghi_cu",
+tools\bug_catalog.py:858:                  
+"test_journal_void.py::TestFindDuplicateOpens::test_hai_ban_ghi_sat_nhau_duoi_30s_khong_bi_coi_la_trung",
+tools\bug_catalog.py:859:                  
+"test_journal_void.py::TestVoidRecords::test_void_ghi_co_void_va_load_journal_bo_qua",
+tools\bug_catalog.py:860:                  "test_journal_void.py::TestVoidRecords::test_dry_run_khong_sua_file",
+tools\bug_catalog.py:861:                  
+"test_journal_void.py::TestPendingKeys::test_pending_chi_gom_vi_the_chua_dong",
+tools\bug_catalog.py:862:                  "test_journal_void.py::TestPendingKeys::test_ban_ghi_void_khong_duoc_tinh",
+tools\bug_catalog.py:863:                  
+"test_journal_void.py::TestAdoptKhongGhiLap::test_khi_da_co_open_thi_khong_ghi_them",
+tools\bug_catalog.py:864:                  "test_journal_void.py::TestAdoptKhongGhiLap::test_chua_co_open_thi_van_ghi"],
+tools\bug_catalog.py:905:                  "test_entry_resync.py::TestPendingPositions::test_ban_ghi_void_khong_tinh",
+tools\bug_catalog.py:930:        "symptom": "Journal LIVE 27/11 co 3 ban ghi `OPEN` luc 11:12 (ETH `1705.46` / XRP 
+`0.9621` / SOL `70.11`) trung voi vi the VAN DANG MO. Chay lai `journal.pending_positions` tren journal truoc 11:12: 71 
+dong nhung KHONG co dong nao cua 3 vi the do — ca 3 deu `LONG`/`SHORT` ma lich su cap do co nhieu CLOSE hon OPEN (CLOSE 
+ghi bu cua `reconcile`, dong tay, OPEN bi void o B-073) ⇒ bo dem ra so AM ⇒ `matches_pending` tra False ⇒ 
+`position_sync.adopt` ghi `OPEN` lan nua moi lan restart",
+tools\journal_fix.py:1:"""Don journal: danh dau OPEN bi ghi TRUNG (B-073) bang `void: true`.
+tools\journal_fix.py:7:Cach xu ly: KHONG xoa lich su, chi them `void: true` vao ban ghi OPEN thua;
+tools\journal_fix.py:8:`monitor_report.load_journal` bo qua ban ghi `void` nen moi bo dem (positions,
+tools\journal_fix.py:59:    Nguoi goi phai coi `n == 0` la KHONG TIN DUOC va khong duoc void gi.
+tools\journal_fix.py:110:    ap = argparse.ArgumentParser(description="Danh dau OPEN trung trong journal (void)")
+tools\journal_fix.py:114:    ap.add_argument("--void-stale", action="store_true",
+tools\journal_fix.py:116:                         "CLOSE (reconcile khong ghi bu duoc) — 
+`void_reason=NO_FILL_EVIDENCE`")
+tools\journal_fix.py:118:                    help="chi void OPEN cu hon N ngay (mac dinh 1)")
+tools\journal_fix.py:140:    rep = journal.void_records(args.journal, [d["open"] for d in dupes],
+tools\journal_fix.py:143:    if args.void_stale:
+
+

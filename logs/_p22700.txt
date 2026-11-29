@@ -1,0 +1,21 @@
+﻿
+
+ProcessId       : 22700
+ParentProcessId : 67120
+CreationDate    : 11/27/2026 12:24:41 PM
+CommandLine     : "C:\Users\User\AppData\Local\Microsoft\WindowsApps\python3.13.exe" 
+                  c:\Users\User\.vscode\Projects\autonomous-trading-bot\turbo_demo.py
+
+ProcessId       : 99240
+ParentProcessId : 43588
+CreationDate    : 11/27/2026 1:26:16 PM
+CommandLine     : C:\Users\User\AppData\Local\Programs\Python\Python312\pythonw.exe run_forever.py
+
+ProcessId       : 9196
+ParentProcessId : 99240
+CreationDate    : 11/27/2026 1:26:16 PM
+CommandLine     : C:\Users\User\AppData\Local\Programs\Python\Python312\pythonw.exe 
+                  C:\Users\User\.vscode\Projects\autonomous-trading-bot\turbo_demo.py
+
+
+

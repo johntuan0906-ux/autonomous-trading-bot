@@ -1,0 +1,5 @@
+﻿2026-11-27 09:39:56,323 WARNING ADOPT DINH KY vong 460: adopted=['XRP/USDT:USDT'] stale=[] da-don-lenh=None
+2026-11-27 09:56:39,034 WARNING ADOPT vi the san: adopted=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] armed=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] skipped=[] errors=[] (state nap=3)
+2026-11-27 10:24:30,627 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 10:51:27,923 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 11:12:26,683 WARNING ADOPT vi the san: adopted=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] armed=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] skipped=[] errors=[] (state nap=3)

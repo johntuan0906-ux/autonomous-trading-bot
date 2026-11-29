@@ -1,0 +1,18 @@
+﻿
+run_forever.py:23:try:                       # doc WATCHDOG_SEC... tu .env (giong config.py)
+run_forever.py:35:HEARTBEAT = ROOT / "logs" / "heartbeat.json"
+run_forever.py:49:# P0-watchdog: bot co the TREO (HTTP khong tra ve) trong khi tien trinh VAN SONG ->
+run_forever.py:51:# (logs/heartbeat.json, turbo_demo.py ghi moi vong) la kenh duy nhat phat hien duoc:
+run_forever.py:52:# qua WATCHDOG_SEC khong co nhip moi -> coi nhu treo -> kill ca cay + restart.
+run_forever.py:53:WATCHDOG_SEC = int(os.getenv("WATCHDOG_SEC", "180"))
+run_forever.py:57:def heartbeat_age(path=None, now=None) -> float | None:
+run_forever.py:59:    p = HEARTBEAT if path is None else path
+run_forever.py:74:def touch_heartbeat(path=None) -> None:
+run_forever.py:75:    """Ghi nhịp tim TRƯỚC khi spawn — để watchdog không kill con MỚI ngay lập tức.
+run_forever.py:81:    p = HEARTBEAT if path is None else path
+run_forever.py:325:    symbol cũ) ⇒ **`.env` đã ghi LIVE nhưng bot vẫn giao dịch demo** (đo được: heartbeat
+run_forever.py:387:                touch_heartbeat()
+run_forever.py:397:                    age = heartbeat_age()
+run_forever.py:398:                    if should_restart(age, True, WATCHDOG_SEC):
+
+

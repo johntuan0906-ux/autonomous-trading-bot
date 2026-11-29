@@ -1,0 +1,11 @@
+﻿ COUNCIL_GAPS.md             |   4 +-
+ LESSONS.md                  | 518 +++++++++-----------------------------------
+ config.py                   |   1 +
+ model_aliases.py            |   1 +
+ ranking.py                  |  15 ++
+ tests/test_model_aliases.py |   1 +
+ tests/test_perf_report.py   |  31 +++
+ tools/perf_report.py        |  21 +-
+ 8 files changed, 168 insertions(+), 424 deletions(-)
+d3018b4 chore(state): cap nhat STATE.md 15/10/2026 15:20:32 (n=562, PF(R)=1.274, LIVE)
+268be17 chore(state): cap nhat STATE.md 26/11/2026 10:16:20 (n=3083, PF(R)=1.848, TESTNET)

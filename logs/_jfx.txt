@@ -1,0 +1,41 @@
+﻿
+> tools\journal_fix.py:1:"""Don journal: danh dau OPEN bi ghi TRUNG (B-073) bang `void: true`.
+  tools\journal_fix.py:2:
+  tools\journal_fix.py:3:Van de: sau khi bot restart / arm lai, buoc ADOPT ghi OPEN lan 2 cho CUNG mot vi
+  tools\journal_fix.py:4:the (B-050) -> journal co 2 OPEN nhung chi co 1 CLOSE -> moi bao cao deu hien
+> tools\journal_fix.py:43:def _t(ts: float) -> str:
+  tools\journal_fix.py:44:    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+  tools\journal_fix.py:45:
+  tools\journal_fix.py:46:
+> tools\journal_fix.py:47:def _row(rec: dict) -> str:
+  tools\journal_fix.py:48:    return ("%s %-22s %-5s qty=%-10.6g entry=%-12.6g %s"
+  tools\journal_fix.py:49:            % (_t(float(rec.get("ts") or 0)), rec.get("pair") or rec.get("symbol"),
+  tools\journal_fix.py:50:               str(rec.get("direction") or "").upper(),
+> tools\journal_fix.py:55:def _live_keys() -> tuple:
+  tools\journal_fix.py:56:    """Key cac vi the DANG MO tren san (doc quyen) + so vi the — (set, n).
+  tools\journal_fix.py:57:
+  tools\journal_fix.py:58:    `n = 0` KHONG co nghia la "khong con vi the nao": co the do loi doc/quyen API.
+> tools\journal_fix.py:88:def _held(rec: dict, live: set) -> bool:
+  tools\journal_fix.py:89:    """OPEN nay co con la vi the dang mo tren san khong (khop cap + qty 2% + gia vao 0.5%).
+  tools\journal_fix.py:90:
+  tools\journal_fix.py:91:    So ca GIA VAO vi mot cap co the co nhieu vi the cung khoi luong
+> tools\journal_fix.py:109:def main(argv: list | None = None) -> int:
+> tools\journal_fix.py:110:    ap = argparse.ArgumentParser(description="Danh dau OPEN trung trong journal (void)")
+  tools\journal_fix.py:111:    ap.add_argument("--journal", default="logs/journal.jsonl")
+  tools\journal_fix.py:112:    ap.add_argument("--apply", action="store_true",
+  tools\journal_fix.py:113:                    help="ghi that (backup journal truoc khi sua)")
+> tools\journal_fix.py:132:        print("Khong co OPEN trung dang danh dau duoc.")
+  tools\journal_fix.py:133:    for d in dupes:
+  tools\journal_fix.py:134:        o, tw = d["open"], d["twin"] or {}
+> tools\journal_fix.py:135:        print("  x TRUNG  " + _row(o))
+> tools\journal_fix.py:136:        print("           ban sao da co CLOSE: " + _row(tw))
+  tools\journal_fix.py:137:    for o in review:
+  tools\journal_fix.py:138:        op = o["open"] if isinstance(o, dict) and "open" in o else o
+  tools\journal_fix.py:139:        print("  ? XEM TAY " + _row(op) + "  (khong co OPEN nao cung gia da duoc CLOSE)")
+> tools\journal_fix.py:166:        print("\nDA DANH DAU %d ban ghi OPEN trung (backup: %s)"
+  tools\journal_fix.py:167:              % (rep["matched"], rep["backup"]))
+  tools\journal_fix.py:168:        o2, c2 = load_journal(args.journal)
+  tools\journal_fix.py:169:        _p2, still2 = match_pairs(o2, c2)
+
+
+

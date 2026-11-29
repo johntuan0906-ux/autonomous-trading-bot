@@ -1,3 +1,40 @@
-﻿1500: unclosed_fn=lambda **kw: journal.rec_key(**kw) in _open_keys(cfg))
-test_journal_void.py
-test_p0_safety.py
+﻿
+2026-11-27 06:12:07,859 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 06:38:01,858 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 07:03:55,507 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 07:29:57,423 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 07:56:07,848 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 08:21:46,896 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 08:47:45,708 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 09:13:43,772 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 09:39:55,124 WARNING ADOPT vi the san: adopted=['XRP/USDT:USDT'] armed=[] KHONG-arm-duoc-tren-san=[] 
+chua-bao-ve=[] skipped=['ETH/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 09:39:56,323 WARNING ADOPT DINH KY vong 460: adopted=['XRP/USDT:USDT'] stale=[] da-don-lenh=None
+2026-11-27 09:56:39,034 WARNING ADOPT vi the san: adopted=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] 
+armed=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] skipped=[] 
+errors=[] (state nap=3)
+2026-11-27 10:24:30,627 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 10:51:27,923 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 11:12:26,683 WARNING ADOPT vi the san: adopted=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] 
+armed=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] skipped=[] 
+errors=[] (state nap=3)
+2026-11-27 11:40:19,045 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 12:06:46,360 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 12:34:43,209 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 13:02:32,679 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+
+

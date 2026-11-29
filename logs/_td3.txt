@@ -1,0 +1,70 @@
+﻿from notify import fmt_close, fmt_kill, fmt_open, send as tg_send
+from managed_state import load as ms_load, load_into as ms_load_into
+from managed_state import save as ms_save
+from trade_mgmt import record_protection
+from portfolio import Position, can_add_risk, planned_risk_usd, risk_cap_base
+from position_sync import ENTRY_RESYNC_PCT, adopt as adopt_positions, fill_entry
+import entries_gate
+import fee_edge
+import freshness
+import reason_codes as RC
+from ranking import Candidate, composite_alpha, econ_event_veto, sentiment_veto
+from reconcile import reconcile as reconcile_journal
+from risk import atr_levels, load_state as load_risk_state, position_size
+from risk import save_state as save_risk_state
+
+SYMBOLS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
+FEE_ROUNDTRIP_PCT = 0.001  # 0.05% x 2 chieu x leverage buffer
+LEARN_MIN_EDGE = -0.30  # nguong hoc: duoi muc nay thi giam size/khong vao
+
+#: (27/11, B-076) Cache danh sach OPEN chua CLOSE theo `(duong dan, mtime)` â€” adopt chay
+#: lai moi vong ADOPT dinh ky nen doc journal moi vong la lang phi; mtime doi khi bot ghi
+#: them ban ghi nen cache tu lam moi.
+_PENDING_CACHE: dict = {}
+JOURNAL_PATH = "logs/journal.jsonl"
+
+
+def _pending_rows(cfg=None) -> list:
+    """[(cap, huong, gia vao)] cua OPEN **chua CLOSE** (so khop MEM â€” `journal.matches_pending`).
+
+    Truoc day cho nay goi `_open_keys(cfg)` â€” mot ham **KHONG TON TAI** â‡’ `NameError`
+    bi `position_sync.adopt` nuot (`except Exception: dup = False`) nen B-073 khong co
+    tac dung tren ban that: moi vong adopt van ghi OPEN lap. Xem B-076.
+    """
+    path = str(getattr(cfg, "journal_path", "") or JOURNAL_PATH)
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        return []
+    key = (path, mt)
+    if key not in _PENDING_CACHE:
+        _PENDING_CACHE.clear()
+        _PENDING_CACHE[key] = journal.pending_positions(path)
+    return _PENDING_CACHE[key]
+
+
+def active_symbols(cfg) -> tuple:
+    """Danh sach cap turbo quet: SYMBOLS mac dinh + EXTRA_SYMBOLS (neu co).
+
+    Gioi han o day KHONG tang risk: moi lenh van 1% risk, tran danh muc
+    MAX_TOTAL_RISK_PCT van chan o 3%. Them cap chi tang CO HOI tim setup dat
+    alpha (valid) khi slot trong, khong ha nguong mo lenh.
+    """
+    base = tuple(getattr(cfg, "symbols", None) or SYMBOLS)
+    extra = tuple(getattr(cfg, "extra_symbols", None) or ())
+    seen: list[str] = []
+    for s in list(base) + list(extra):
+        if s and s not in seen:
+            seen.append(s)
+    return tuple(seen) or SYMBOLS
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("turbo")
+
+_learner = OnlineLearner()
+_last_close: dict[str, float] = {}
+_pending_feats: dict[str, dict] = {}  # symbol -> {feats, direction} cho lan close hoc
+# (19/11, B-068) trang thai cho "do tre khoi dong / sau khi ban het han" + so dot quet
+_scan_seq = 0
+_scan_first = True
+_resume_after_ban = False

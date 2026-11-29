@@ -1,0 +1,12 @@
+﻿WATCHDOG_SEC=360
+222: def heartbeat(extra: dict | None = None, path=None) -> None:
+958: heartbeat({"phase": "entries_paused", "reason": _why[:120]})
+970: heartbeat({"phase": "warmup", "sec": int(_wait)})
+1520: heartbeat({"phase": "adopt"})
+1537: heartbeat({"phase": "adopt_done", "adopted": len(rep["adopted"])})
+1680: heartbeat({"round": n, "phase": "monitor_only"})
+1715: heartbeat({"phase": "monitor_only_end", "round": n,
+1731: heartbeat({"phase": "boot"})
+1790: heartbeat({"round": i, "phase": "start"})
+1800: heartbeat({"round": i, "phase": "api_ban"})
+1914: heartbeat({"round": i, "phase": "end",

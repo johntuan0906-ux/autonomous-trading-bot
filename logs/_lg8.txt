@@ -1,0 +1,13 @@
+﻿
+fix(journal): B-073 chan ADOPT ghi OPEN lap + B-074 reconcile khong bo sot fill cu
+fix(protect): B-072 dat DUNG chan SL/TP con thieu (legs) thay vi bo qua vi the nua bao ve; arm_protection bao THIEU 
+chan; 5 test
+
+
+
+fix(journal): B-073 chan ADOPT ghi OPEN lap + B-074 reconcile khong bo sot fill cu
+fix(protect): B-072 dat DUNG chan SL/TP con thieu (legs) thay vi bo qua vi the nua bao ve; arm_protection bao THIEU 
+chan; 5 test
+fix(rearm): B-071 doc bao ve loi => unknown, khong dat trung SL/TP; fetch_protection them unknown + 5 test
+
+

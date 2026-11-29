@@ -1,0 +1,54 @@
+﻿
+> journal.py:48:def pending_keys(path: str = "logs/journal.jsonl") -> set:
+  journal.py:49:    """Key (cap, huong, qty, gia vao) con OPEN **chua co CLOSE**.
+  journal.py:50:
+  journal.py:51:    Dung de chan ghi OPEN lan 2 cho CUNG mot vi the: `position_sync.adopt` chay
+  journal.py:52:    lai sau moi lan restart (hoac vong ADOPT dinh ky) — B-073. Chi DOC journal.
+  journal.py:53:    """
+  journal.py:54:    opens, closes = _load(path)
+  journal.py:55:    cnt: dict = {}
+  journal.py:56:    for o in opens:
+> journal.py:65:def rec_key(*, pair: str = "", direction: str = "", qty=0.0, entry=0.0) -> tuple:
+  journal.py:66:    """Key dung y het `_group_key` — de so voi `pending_keys()`."""
+  journal.py:67:    return (str(pair or "?"), str(direction or "").upper(),
+> journal.py:68:            round(_f(qty), 10), round(_f(entry), 10))
+  journal.py:69:
+  journal.py:70:
+  journal.py:71:def log_trade(path: str = "logs/journal.jsonl", **fields) -> dict:
+  journal.py:72:    rec = {"ts": time.time(), **fields}
+  journal.py:73:    try:
+  journal.py:74:        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+  journal.py:75:        with open(path, "a", encoding="utf-8") as f:
+  journal.py:76:            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+> journal.py:99:    return (_pair(rec), _dir(rec), round(_f(rec.get("qty")), 10),
+> journal.py:100:            round(_f(rec.get("entry")), 10))
+  journal.py:101:
+  journal.py:102:
+  journal.py:103:def _same_entry(a: float, b: float) -> bool:
+  journal.py:104:    if a <= 0 or b <= 0:
+  journal.py:105:        return a == b
+  journal.py:106:    return abs(a - b) <= max(1e-12, ENTRY_TOL_PCT * max(abs(a), abs(b)))
+  journal.py:107:
+  journal.py:108:
+> journal.py:109:def find_duplicate_opens(opens: list, closes: list) -> dict:
+  journal.py:110:    """Tim OPEN bi ghi TRUNG (B-073) — thuan tinh toan, khong doc/ghi file.
+  journal.py:111:
+  journal.py:112:    Cach lam (KHONG dung FIFO cua monitor_report vi FIFO ghep lech khi thieu
+  journal.py:113:    ban ghi):
+  journal.py:114:      1. Nhom OPEN theo (cap, huong, khoi luong, gia vao).
+  journal.py:115:      2. Trong nhom, gan moi CLOSE cho OPEN GAN NHAT phia truoc (gia vao lech
+  journal.py:116:         <= ENTRY_TOL_PCT, thoi gian <= CLOSE_MAX_LAG_SEC) -> OPEN "da co CLOSE".
+  journal.py:117:      3. OPEN con lai trong nhom:
+> journal.py:173:def _rec_id(rec: dict) -> tuple:
+  journal.py:174:    return (_f(rec.get("ts")), _pair(rec), _dir(rec),
+> journal.py:175:            round(_f(rec.get("qty")), 10), round(_f(rec.get("entry")), 12))
+  journal.py:176:
+  journal.py:177:
+  journal.py:178:def void_records(path: str, targets: list, reason: str = "DUP_OPEN",
+  journal.py:179:                 apply: bool = False) -> dict:
+  journal.py:180:    """Danh dau `void: true` cho cac ban ghi OPEN trung (giu nguyen lich su).
+  journal.py:181:
+  journal.py:182:    `targets` = list ban ghi OPEN (lay tu find_duplicate_opens) — so khop theo
+  journal.py:183:    (ts, cap, huong, khoi luong, gia vao). `apply=False` chi dem, khong ghi file.
+
+

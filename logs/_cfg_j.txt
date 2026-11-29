@@ -1,0 +1,12 @@
+﻿186: # (15/11, B-057) Cooldown THEO CAP sau 1 lenh THUA, doc tu JOURNAL (song qua restart).
+220: # ton 5 cuoc goi moi vong + rac journal.
+229: # ---- P0-reconcile: doi chieu journal voi fill san, ghi bu CLOSE bi thieu ----
+233: # (Duong dan journal KHONG cau hinh qua env: phai trung voi cho bot ghi.)
+234: reconcile_journal: bool = field(
+235: default_factory=lambda: _get_bool("RECONCILE_JOURNAL", True))
+266: # cho du mau journal). Vi du: A_TREND_PULLBACK am ben 14d (n=162) + 30d (n=394).
+272: # ---- (13/10) Lessons gate: chan TO HOP dieu kien co bang chung am tu JOURNAL ----
+274: # strategy x setup_type x market_regime x huong, lay tu chinh journal cua instance
+284: # ghi vao journal (event=AGENT) de do luong ("shadow"). Bat lenh thuc thi
+345: # 1 cuoc goi that bai + 1 phieu abstain (rac journal, doi khi con lam provider
+355: # Van ghi journal (de do tiep), chi KHONG tinh vao ket qua hoi dong.

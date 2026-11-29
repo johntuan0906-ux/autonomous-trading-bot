@@ -1,0 +1,45 @@
+﻿
+  turbo_demo.py:65:
+  turbo_demo.py:66:
+> turbo_demo.py:67:def _pending_rows(cfg=None) -> list:
+> turbo_demo.py:68:    """[(cap, huong, gia vao)] cua OPEN **chua CLOSE** (so khop MEM — `journal.matches_pending`).
+  turbo_demo.py:69:
+  turbo_demo.py:70:    Truoc day cho nay goi `_open_keys(cfg)` — mot ham **KHONG TON TAI** ⇒ `NameError`
+  turbo_demo.py:71:    bi `position_sync.adopt` nuot (`except Exception: dup = False`) nen B-073 khong co
+  turbo_demo.py:72:    tac dung tren ban that: moi vong adopt van ghi OPEN lap. Xem B-076.
+  turbo_demo.py:73:    """
+  turbo_demo.py:74:    path = str(getattr(cfg, "journal_path", "") or JOURNAL_PATH)
+  turbo_demo.py:75:    try:
+  turbo_demo.py:76:        mt = os.path.getmtime(path)
+  turbo_demo.py:77:    except OSError:
+  turbo_demo.py:78:        return []
+  turbo_demo.py:1506:
+  turbo_demo.py:1507:
+> turbo_demo.py:1508:def adopt_now(bot, cfg, ex, log, syms) -> dict:
+  turbo_demo.py:1509:    """ADOPT vi the THAT tren san: nap state + arm lai SL/TP + dong bo equity.
+  turbo_demo.py:1510:
+  turbo_demo.py:1511:    Khong bao gio mo them lenh. Dung o luc khoi dong VA trong monitor-only (02/10) —
+  turbo_demo.py:1512:    muc dich: vi the dang mo luon co nguoi quan ly, ke ca khi kill-switch dang ngung.
+  turbo_demo.py:1513:    """
+  turbo_demo.py:1514:    if not (cfg.adopt_positions and not cfg.dry_run):
+  turbo_demo.py:1515:        return {}
+  turbo_demo.py:1516:    try:
+  turbo_demo.py:1517:        # P0-watchdog: ADOPT goi san nhieu lan (fetch positions + ATR + arm SL/TP)
+  turbo_demo.py:1518:        # -> co the lau hon WATCHDOG_SEC. Nhip tim phai duoc ghi TRUOC/SAU buoc nay,
+  turbo_demo.py:1534:                              # (27/11, B-076) so khop MEM (cap+huong+gia vao ±0,5%, BO qty)
+  turbo_demo.py:1535:                              # vi journal ghi gia KE HOACH va qty da giam sau partial.
+> turbo_demo.py:1536:                              unclosed_fn=lambda **kw: journal.matches_pending(_pending_rows(cfg), 
+**kw))
+  turbo_demo.py:1537:        heartbeat({"phase": "adopt_done", "adopted": len(rep["adopted"])})
+  turbo_demo.py:1538:        if rep.get("ignored"):
+  turbo_demo.py:1539:            # (15/10) Vi the do nguoi dung/bot khac mo (ADOPT_SKIP_SYMBOLS): bot KHONG
+  turbo_demo.py:1540:            # quan ly — khong dat SL/TP, khong chot loi, khong tinh vao slot.
+  turbo_demo.py:1541:            log.warning("ADOPT: BO QUA %d vi the theo ADOPT_SKIP_SYMBOLS: %s",
+  turbo_demo.py:1542:                        len(rep["ignored"]), rep["ignored"])
+  turbo_demo.py:1543:        log.warning("ADOPT vi the san: adopted=%s armed=%s KHONG-arm-duoc-tren-san=%s "
+  turbo_demo.py:1544:                    "chua-bao-ve=%s skipped=%s errors=%s (state nap=%s)",
+  turbo_demo.py:1545:                    rep["adopted"], rep["armed"], rep["unarmed"],
+  turbo_demo.py:1546:                    rep["unmanaged"], rep["skipped"], rep["errors"], n_state)
+
+
+

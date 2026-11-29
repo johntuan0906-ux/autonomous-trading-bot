@@ -1,0 +1,79 @@
+﻿1b136be chore(state): cap nhat STATE.md 27/11/2026 12:42:36 (n=744, PF(R)=1.199, LIVE)
+406213e chore(state): cap nhat STATE.md 27/11/2026 12:12:36 (n=744, PF(R)=1.199, LIVE)
+0081a29 chore(state): cap nhat STATE.md 27/11/2026 11:42:34 (n=744, PF(R)=1.199, LIVE)
+diff --git a/CONTEXT.md b/CONTEXT.md
+index 0179833..f1d3d43 100644
+--- a/CONTEXT.md
++++ b/CONTEXT.md
+@@ -1,4 +1,4 @@
+-# CONTEXT.md ΓÇö Ngß╗» cß║únh hiß╗çn tß║íi cß╗ºa dß╗▒ ├ín (─æß╗ìc file n├áy ─Éß║ªU TI├èN)
++∩╗┐# CONTEXT.md ΓÇö Ngß╗» cß║únh hiß╗çn tß║íi cß╗ºa dß╗▒ ├ín (─æß╗ìc file n├áy ─Éß║ªU TI├èN)
+ 
+ > **Mß╗Ñc ─æ├¡ch**: mß╗Öt chß╗ù duy nhß║Ñt ghi *trß║íng th├íi + kiß║┐n thß╗⌐c ─æ├ú kiß╗âm chß╗⌐ng* cß╗ºa dß╗▒ ├ín, ─æß╗â khi mß╗ƒ lß║íi VS Code / mß╗ƒ phi├¬n chat mß╗¢i (ng╞░ß╗¥i hoß║╖c AI) l├á **nhß╗¢ lß║íi ngay**, kh├┤ng phß║úi suy ─æo├ín lß║íi.
+ > **Cß║¡p nhß║¡t lß║ºn cuß╗æi**: 26/11/2026 (Cline DeepSeek V4.1 Flash 1017 + Antigravity CLI tham gia council TESTNET).
+@@ -856,3 +856,36 @@ Y├¬u cß║ºu: "muß╗æn hß╗Öi ─æß╗ông ─æa dß║íng h╞ín `auto`, d├╣ng th├¬m Cline/Qwen
+    - K├¿m `tools/journal_fix.py --void-stale`: OPEN c┼⌐ (> 1 ng├áy) **kh├┤ng c├▓n vß╗ï thß║┐ tr├¬n s├án** v├á kh├┤ng
+      ghi b├╣ ─æ╞░ß╗úc ΓçÆ `void_reason=NO_FILL_EVIDENCE`; ─æß╗ìc vß╗ï thß║┐ lß╗ùi (0 vß╗ï thß║┐) ΓçÆ **bß╗Å qua** (kh├┤ng void).
+    - 7 test chß╗æt. Catalog **73 lß╗¢p / 299 test chß╗æt**.
++22. **B-075 ΓÇö Gi├í v├áo cß╗ºa lß╗çnh quß║ún l├╜ = gi├í Kß║╛ HOß║áCH, kh├┤ng phß║úi gi├í KHß╗ÜP (27/11).**
++   - ─Éo thß║¡t LIVE: `managed_state.json` giß╗» MOG `entry=0.07926` trong khi s├án b├ío `0.07963`
++     (0,47%) ΓÇö c├╣ng qty 64.7 ΓçÆ 1R, mß╗æc BE/partial v├á cß╗Öt `r` trong journal ─æß╗üu lß╗çch theo tß╗ë lß╗ç ─æ├│.
++   - Nguy├¬n nh├ón: ─æ╞░ß╗¥ng mß╗ƒ lß╗çnh tß║ío `ManagedTrade`/`Position` bß║▒ng `lv["entry"]` (gi├í ─æ├│ng nß║┐n t├¡n hiß╗çu)
++     chß╗⌐ kh├┤ng phß║úi gi├í khß╗¢p trung b├¼nh cß╗ºa lß╗çnh market; kh├┤ng chß╗ù n├áo sß╗¡a lß║íi sau khi khß╗¢p.
++   - V├í: `position_sync.fill_entry(order)` (`average` ΓåÆ `avgPrice` ΓåÆ `price`) ┬╖ `turbo_demo` v├á
++     `bot.Bot.open` d├╣ng gi├í khß╗¢p cho `Position`/`ManagedTrade`/`journal OPEN` ┬╖ `position_sync.sync_entry()`
++     ─æß╗ông bß╗Ö `mt.entry` khi state lß╗çch > `ENTRY_RESYNC_PCT` (0,2%), **giß╗»** `initial_sl`/`init_qty`,
++     ─æß║┐m v├áo `rep["entry_fix"]` + log (kh├┤ng sß╗¡a state trong im lß║╖ng).
++   - 11 test chß╗æt. Catalog **74 lß╗¢p / 310 test chß╗æt**.
++23. **B-076 ΓÇö Chß║╖n `OPEN` lß║╖p cß╗ºa ADOPT kh├┤ng hß╗ü chß║íy: `_open_keys` kh├┤ng tß╗ôn tß║íi (27/11).**
++   - Ph├ít hiß╗çn khi r├á lß║íi ─æ╞░ß╗¥ng d├óy B-073: `adopt_now` gß╗ìi `journal.rec_key(**kw) in _open_keys(cfg)`,
++     nh╞░ng **`_open_keys` kh├┤ng ─æ╞░ß╗úc ─æß╗ïnh ngh─⌐a ß╗ƒ bß║Ñt kß╗│ ─æ├óu** v├á module `journal` c├▓n **kh├┤ng ─æ╞░ß╗úc import**
++     ΓçÆ mß╗ùi lß║ºn gß╗ìi l├á `NameError`, bß╗ï `position_sync.adopt` nuß╗æt (`except Exception: dup = False`)
++     ΓçÆ B-073 **kh├┤ng c├│ t├íc dß╗Ñng tr├¬n bß║ún thß║¡t**, adopt vß║½n ghi `OPEN` lß║╖p mß╗ùi v├▓ng.
++   - Nguy├¬n nh├ón phß╗Ñ: `rec_key` so khß╗¢p **tuyß╗çt ─æß╗æi** cß║ú `qty` ΓçÆ vß╗ï thß║┐ ─æ├ú partial (qty giß║úm) hoß║╖c gi├í
++     journal l├á gi├í kß║┐ hoß║ích (B-075) th├¼ kh├┤ng bao giß╗¥ khß╗¢p ΓçÆ lß║íi ghi `OPEN` lß║ºn 2.
++   - V├í: `turbo_demo._pending_rows(cfg)` (cache theo `(path, mtime)`, tß╗▒ l├ám mß╗¢i khi bot ghi th├¬m) +
++     `journal.pending_positions()` (cß║╖p + h╞░ß╗¢ng + gi├í v├áo, **bß╗Å qty**) + `journal.matches_pending()`
++     (gi├í v├áo lß╗çch Γëñ `ADOPT_ENTRY_TOL_PCT` 0,5%; gi├í kh├┤ng ─æß╗ìc ─æ╞░ß╗úc ΓçÆ coi l├á khß╗¢p) ┬╖ `import journal`
++     ß╗ƒ cß║Ñp module ┬╖ test gß╗ìi **thß║¡t** `_pending_rows()` n├¬n h├ám bß╗ï xo├í/─æß╗òi t├¬n sß║╜ ─æß╗Å ngay.
++   - 11 test chß╗æt. Catalog **75 lß╗¢p / 321 test chß╗æt**.
++24. **B-077 ΓÇö `match_pairs` gh├⌐p `CLOSE` vß╗¢i `OPEN` KH├üC H╞»ß╗ÜNG tr├¬n c├╣ng cß║╖p (27/11).**
++   - ─Éo thß║¡t LIVE 11:12: `live_guard` cß║únh b├ío **22 OPEN ch╞░a c├│ CLOSE** trong khi
++     `positions.py`/`journal_fix` b├ío **3** (─æ├║ng sß╗æ vß╗ï thß║┐ ─æang mß╗ƒ).
++   - Nguy├¬n nh├ón: kho├í gh├⌐p chß╗ë l├á **cß║╖p** (`pending[pair]`) ΓçÆ mß╗Öt `CLOSE` SHORT "─ân" mß║Ñt
++     bß║ún ghi `OPEN` LONG cß╗ºa c├╣ng cß║╖p (v├á ng╞░ß╗úc lß║íi) ΓçÆ vß╗ï thß║┐ ─æ├ú ─æ├│ng bß╗ï coi l├á c├▓n mß╗ƒ,
++     cß║únh b├ío sai mß╗ùi lß║ºn chß║íy `live_guard`/`monitor_report`.
++   - V├í: `monitor_report._match_key(rec)` = **(cß║╖p, h╞░ß╗¢ng)** cho cß║ú hai ph├¡a; bß║ún ghi c┼⌐
++     kh├┤ng c├│ `direction` vß║½n gh├⌐p ─æ╞░ß╗úc vß╗¢i nhau (kho├í `("")` ri├¬ng); vß║½n giß╗» FIFO v├á
++     bß║Ñt biß║┐n `open.ts <= close.ts`.
++   - 3 test chß╗æt. Catalog **76 lß╗¢p / 325 test chß╗æt**.
++
+diff --git a/OPERATIONS.md b/OPERATIONS.md
+index cc47ca1..b39c3f2 100644
+--- a/OPERATIONS.md
++++ b/OPERATIONS.md
+@@ -1,4 +1,4 @@
+-# OPERATIONS.md ΓÇö Vß║¡n h├ánh 2 instance bot (nhanh, ß╗òn ─æß╗ïnh, ├¡t lß╗çnh)
++∩╗┐# OPERATIONS.md ΓÇö Vß║¡n h├ánh 2 instance bot (nhanh, ß╗òn ─æß╗ïnh, ├¡t lß╗çnh)
+ 
+ > Cß║¡p nhß║¡t 12/10/2026. ─Éß╗ìc k├¿m `CONTEXT.md` (┬º0ΓÇô┬º6) v├á `AGENTS.md`.
+ > Mß╗Ñc ti├¬u: mß╗ìi viß╗çc th╞░ß╗¥ng ng├áy chß╗ë cß║ºn **1 lß╗çnh**, kh├┤ng phß║úi mß╗ƒ log bß║▒ng tay,
+@@ -251,7 +251,7 @@ lß╗çnh sau kill lß╗çnh tr╞░ß╗¢c, `Get-Content -Tail` tr├¬n log lß╗¢n l├ám treo p
+ | **Drift t├ái liß╗çu Γåö code** (B-047) | `python tools\drift_docs.py [--check]` ΓÇö so sß╗æ liß╗çu trong t├ái liß╗çu (m├ú l├╜ do, sß╗æ ca/cß╗òng golden, lß╗¢p bug catalog) vß╗¢i code thß║¡t, kiß╗âm mß╗ìi tool c├│ ─æ╞░ß╗úc nhß║»c t├¬n, bß║»t m├ú l├╜ do g├╡ sai (khoß║úng c├ích sß╗¡a Γëñ 2) |
+ | **Audit bß║úo mß║¡t (6 pha)** (B-054/B-055) | `SECURITY_AUDIT.md` = b├ío c├ío; `security/findings.json` = bß║ún m├íy ─æß╗ìc (mß╗ùi ph├ít hiß╗çn c├│ `file`+`line`+`pattern`, `tests`); `python tools\security_audit.py --check` ─æß╗ìc **lß║íi code** ─æß╗â x├íc nhß║¡n: mß║½u c├▓n/─æ├ú mß║Ñt, test chß╗æt tß╗ôn tß║íi thß║¡t, sß╗æ d├▓ng bß║úng trong `.md` khß╗¢p JSON. ─É├ú sß╗¡a: `serve_glow.py` kh├┤ng phß╗Ñc vß╗Ñ `.env` nß╗»a, `telegram_bridge` fail-closed khi thiß║┐u `chat_id`, `redact()` token Telegram khß╗Åi log |
+ | **Web Dashboard trß╗▒c quan (chß╗ë ─æß╗ìc)** | `python dashboard_server.py [--port 8780]` ΓåÆ mß╗ƒ `http://127.0.0.1:8780` (xem cß║ú TESTNET & LIVE song song, 0 gß╗ìi API Binance, chß╗ë ─æß╗ìc file cß╗Ñc bß╗Ö, bind cß╗⌐ng `127.0.0.1`, redact URL ping/token/IP ph├¡a server; giß╗» t├ích cß╗òng vß╗¢i `serve_glow.py` :8770 v├á `vscode_lm_bridge` :8765) |
+-| **Chuß╗ùi kiß╗âm tra tr╞░ß╗¢c khi commit** | `python tools\bug_catalog.py --check` (**73 lß╗¢p / 299 test chß╗æt**) ΓåÆ `python tools\golden_set.py --check` (45 ca / 14 cß╗òng, c├│ DRIFT) ΓåÆ `python tools\drift_docs.py --check` (t├ái liß╗çu Γåö code) ΓåÆ `python tools\security_audit.py --check` (bß║▒ng chß╗⌐ng audit bß║úo mß║¡t) ΓåÆ `python -m unittest discover -s tests -t .` |
++| **Chuß╗ùi kiß╗âm tra tr╞░ß╗¢c khi commit** | `python tools\bug_catalog.py --check` (**76 lß╗¢p / 325 test chß╗æt**) ΓåÆ `python tools\golden_set.py --check` (45 ca / 14 cß╗òng, c├│ DRIFT) ΓåÆ `python tools\drift_docs.py --check` (t├ái liß╗çu Γåö code) ΓåÆ `python tools\security_audit.py --check` (bß║▒ng chß╗⌐ng audit bß║úo mß║¡t) ΓåÆ `python -m unittest discover -s tests -t .` |
+ | **─Éß╗æi so├ít sß╗ò Γåö s├án (LIVE)** (B-050) | `python reconcile.py` (xem tr╞░ß╗¢c) ┬╖ `python reconcile.py --apply` (ghi b├╣ `CLOSE` bß╗ï thiß║┐u, c├│ backup `journal.jsonl.bak-*`) ┬╖ `python positions.py` (3 nguß╗ôn: s├án / journal / `managed_state`) ┬╖ v├▓ng lß╗çnh **kh├┤ng c├│ `OPEN` trong journal** = lß╗çnh do NG╞»ß╗£I ─æß║╖t tay, kh├┤ng phß║úi bot ┬╖ **(B-074)** mß║╖c ─æß╗ïnh chß╗ë qu├⌐t fill cho **cß║╖p c├▓n `OPEN` ch╞░a `CLOSE`** (th├¬m `--all-symbols` ─æß╗â qu├⌐t hß║┐t), qu├⌐t **─æß╗º mß╗ìi cß╗¡a sß╗ò 7 ng├áy** (kh├┤ng dß╗½ng khi mß╗Öt cß╗¡a sß╗ò rß╗ùng), v├á ghep buoc 2 (`exchange_loose`) khi `entry` journal lß╗çch fill <= 3% nh╞░ng cß║╖p/h╞░ß╗¢ng/qty (┬▒2%)/thß╗¥i gian (┬▒10 ph├║t) chß╗ë c├│ **─æ├║ng mß╗Öt** ß╗⌐ng vi├¬n |
+ | **Dß╗ìn OPEN bß╗ï ghi TR├ÖNG** (B-073) | `python tools\journal_fix.py` (xem tr╞░ß╗¢c) ┬╖ `--apply` (th├¬m `void: true` v├áo bß║ún ghi `OPEN` lß║╖p, **c├│ backup**, KH├öNG xo├í lß╗ïch sß╗¡; `monitor_report.load_journal` bß╗Å qua bß║ún ghi `void` n├¬n `positions.py`/`live_ready.py`/`live_guard.py`/`loss_report.py` sß║ích theo) ΓÇö chß╗ë ─æ├ính dß║Ñu khi **c├╣ng cß║╖p + h╞░ß╗¢ng + khß╗æi l╞░ß╗úng + gi├í v├áo** v├á trong nh├│m ─æ├ú c├│ `OPEN` kh├íc ─æ╞░ß╗úc `CLOSE`; viß╗çc chß║╖n t├íi ph├ít nß║▒m ß╗ƒ `position_sync.adopt(unclosed_fn=...)` (mß╗ùi vß╗ï thß║┐ chß╗ë ghi `OPEN` mß╗Öt lß║ºn) ┬╖ `--void-stale` (B-074): ─æ├ính dß║Ñu `NO_FILL_EVIDENCE` cho `OPEN` **c┼⌐ h╞ín `--stale-days` (mß║╖c ─æß╗ïnh 1) m├á tr├¬n s├án KH├öNG c├▓n vß╗ï thß║┐** (khß╗¢p cß║╖p + qty 2% + gi├í v├áo 0,5%) v├á `reconcile` kh├┤ng ghi b├╣ ─æ╞░ß╗úc ΓÇö ─æß╗ìc vß╗ï thß║┐ lß╗ùi (0 vß╗ï thß║┐) th├¼ **bß╗Å qua**, kh├┤ng ─æ├ính dß║Ñu g├¼ |
+ | **─É├│ng vß╗ï thß║┐ DEMO h├áng loß║ít** | `python close_position.py --pair BTC/USDT:USDT` (tß╗½ng cß║╖p) ΓÇö d├╣ng `BinanceFutures.close_position()` ─æß╗â c├│ fallback `-2022 ΓåÆ _close_exact`; vß╗ï thß║┐ **dust** (notional < 5 USDT) c├│ thß╗â KH├öNG ─æ├│ng ─æ╞░ß╗úc (`-2022` + `-4164`) ΓçÆ ghi lß║íi, ─æß╗½ng cß╗æ bß║▒ng tay |
+@@ -356,3 +356,6 @@ Qwen family hiß╗çn ─æ╞░ß╗úc phß╗º bß╗ƒi `qwen3.8-max` + `qwen3.7-plus` trong `AG
+ ─É├ú bß╗ï loß║íi v├¼ l├╜ do n├áy: `minimax-m3` (prec **0,500** = n├⌐m ─æß╗ông xu), `muse-spark-1.3-contributor`
+ (probe OK nh╞░ng **kh├┤ng tß║ío ─æ╞░ß╗úc phiß║┐u**, 3/3 lß║ºn), `local/llama3.2-3b-local` (value_r **ΓêÆ1,303**).
+ 
++
++
++
+9ad5ff0 chore(state): cap nhat STATE.md 27/11/2026 12:14:10 (n=3088, PF(R)=1.851, TESTNET)
+d224952 chore(state): cap nhat STATE.md 27/11/2026 11:44:08 (n=3088, PF(R)=1.851, TESTNET)
+0b9ef2b chore(state): cap nhat STATE.md 27/11/2026 11:14:08 (n=3087, PF(R)=1.849, TESTNET)

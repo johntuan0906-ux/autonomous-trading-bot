@@ -1,0 +1,1 @@
+﻿af69b9f fix(journal): B-075 entry = gia khop that + B-076 chan OPEN lap ADOPT (pending match) + B-077 match_pairs theo huong; 26 test

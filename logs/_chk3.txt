@@ -1,0 +1,90 @@
+﻿    """So manifest da ghi voi danh muc hien tai. Tra {ok, reason, was, now}."""
+    p = Path(path) if path else MANIFEST_PATH
+    now = manifest(catalog)
+    try:
+        was = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"ok": False, "reason": "chua co manifest — chay `--manifest` de ghi",
+                "was": None, "now": now}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "reason": "manifest hong: %s" % str(e)[:120],
+                "was": None, "now": now}
+    if was.get("digest") == now["digest"]:
+        return {"ok": True, "reason": "", "was": was, "now": now}
+    return {"ok": False,
+            "reason": ("danh sach test chot DA DOI (was %s test / now %s test) — neu la thay doi"
+                       " co chu y thi chay `--manifest`; neu khong, co test bi xoa/doi ten"
+                       % (was.get("n_tests"), now["n_tests"])),
+            "was": was, "now": now}
+
+
+def check(catalog=None, tests_dir=None) -> dict:
+    """Xac minh moi `tests` trong danh muc CO THAT. Tra {ok, n, pinned, missing, no_test}."""
+    idx = test_index(tests_dir)
+    missing: list = []
+    no_test: list = []
+    pinned = 0
+    items = list(CLASSES if catalog is None else catalog)
+    for c in items:
+        refs = list(c.get("tests") or [])
+        if not refs:
+            no_test.append(str(c.get("code") or c.get("title")))
+            continue
+        for r in refs:
+            if r in idx["refs"] or r in idx["files"]:
+                pinned += 1
+            else:
+                missing.append("%s -> %s" % (c.get("code"), r))
+    man = check_manifest(catalog=items)
+    return {"ok": not missing and not no_test and man["ok"], "n": len(items),
+            "pinned": pinned, "missing": missing, "no_test": no_test,
+            "tests_scanned": len(idx["files"]), "manifest": man}
+
+
+
+def find(catalog=None, text: str = "") -> list:
+    """Xac minh moi `tests` trong danh muc CO THAT. Tra {ok, n, pinned, missing, no_test}."""
+    idx = test_index(tests_dir)
+    missing: list = []
+    no_test: list = []
+    pinned = 0
+    items = list(CLASSES if catalog is None else catalog)
+    for c in items:
+        refs = list(c.get("tests") or [])
+        if not refs:
+            no_test.append(str(c.get("code") or c.get("title")))
+            continue
+        for r in refs:
+            if r in idx["refs"] or r in idx["files"]:
+                pinned += 1
+            else:
+                missing.append("%s -> %s" % (c.get("code"), r))
+    man = check_manifest(catalog=items)
+    return {"ok": not missing and not no_test and man["ok"], "n": len(items),
+            "pinned": pinned, "missing": missing, "no_test": no_test,
+            "tests_scanned": len(idx["files"]), "manifest": man}
+
+
+
+def find(catalog=None, text: str = "") -> list:
+    """Tim lop loi theo trieu chung/ten/cach chan (bo dau, khong phan biet hoa thuong)."""
+    q = norm(text)
+    items = list(CLASSES if catalog is None else catalog)
+    if not q:
+        return items
+    out = []
+    for c in items:
+        hay = norm(" ".join([str(c.get("code")), str(c.get("title")), str(c.get("symptom")),
+                             str(c.get("guard")), str(c.get("kind")),
+                             " ".join(c.get("files") or [])]))
+        if q in hay:
+            out.append(c)
+    return out
+
+
+
+def table(items: list) -> list:
+    """Bang tom tat (list dong) — gon de doc trong terminal/Telegram."""
+    lines = ["%-6s %-9s %-5s %s" % ("MA", "LOAI", "TEST", "LOP LOI")]
+    for c in items:
+        lines.append("%-6s %-9s %-5d %s"

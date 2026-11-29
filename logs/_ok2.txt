@@ -1,0 +1,11 @@
+﻿40: from notify import fmt_close, fmt_kill, fmt_open, send as tg_send
+140: n_open = len(positions or {})
+141: if n_open >= limit:
+143: "TON TRONG tren LIVE (DEMO moi bo qua)" % (limit, n_open))
+928: # VAN duoc quan ly (manage_open_positions chay o vong khac) — chi khong mo lenh MOI.
+1016: results.append({"symbol": sym, "status": "SKIP_OPEN"})
+1398: tg(cfg, fmt_open(sym, direction, qty, lv["entry"], lv["sl"], lv["tp"],
+1500: unclosed_fn=lambda **kw: journal.rec_key(**kw) in _open_keys(cfg))
+1535: def manage_open_positions(bot, cfg, log) -> dict:
+1653: mng = manage_open_positions(bot, cfg, log)
+1785: mng = manage_open_positions(bot, cfg, log)

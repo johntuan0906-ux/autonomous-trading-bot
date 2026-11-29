@@ -1,0 +1,8 @@
+﻿chore(state): cap nhat STATE.md 27/11/2026 12:44:11 (n=3088, PF(R)=1.851, TESTNET)
+chore(state): cap nhat STATE.md 27/11/2026 12:14:10 (n=3088, PF(R)=1.851, TESTNET)
+chore(state): cap nhat STATE.md 27/11/2026 11:44:08 (n=3088, PF(R)=1.851, TESTNET)
+chore(state): cap nhat STATE.md 27/11/2026 11:14:08 (n=3087, PF(R)=1.849, TESTNET)
+chore(state): cap nhat STATE.md 27/11/2026 11:06:41 (n=3087, PF(R)=1.849, TESTNET)
+chore(state): cap nhat STATE.md 27/11/2026 10:36:39 (n=3087, PF(R)=1.849, TESTNET)
+chore(state): cap nhat STATE.md 27/11/2026 10:06:37 (n=3087, PF(R)=1.849, TESTNET)
+chore(state): cap nhat STATE.md 27/11/2026 09:36:36 (n=3087, PF(R)=1.849, TESTNET)

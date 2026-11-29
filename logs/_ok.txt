@@ -1,0 +1,3 @@
+﻿797: res = _auth(str(getattr(cfg, "agent_journal_path", "logs/journal.jsonl")),
+1402: # Phase 1: agent CHI CO VAN — ghi y kien macro/critic vao journal.
+1500: unclosed_fn=lambda **kw: journal.rec_key(**kw) in _open_keys(cfg))

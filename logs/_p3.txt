@@ -1,0 +1,413 @@
+﻿
+2026-11-27 15:54:05,121 INFO round 39 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'CC/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh 
+muc: dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 
+'RISK_CAP'}, {'symbol': 'CFX/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong 
+STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, 
+{'symbol': 'COMP/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG retest/vol-confirm \u21d2 
+duoi gia (B-067)', 'alpha': 0.2503, 'score100': -4.99, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'CRV/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 216 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'CTSI/USDT:USDT', 'status': 'NO_TRADE', 'reason': 
+'NO-TRADE score -8.68 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.0691, 'score100': -8.68, 'reason_code': 
+'SCORE_LOW'}, {'symbol': 'CYBER/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -7.33 grade NO (<60, muc 
+14: setup khong ro)', 'alpha': 0.091, 'score100': -7.33, 'reason_code': 'SCORE_LOW'}, {'symbol': 'DASH/USDT:USDT', 
+'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 
+0.2335, 'score100': -1.55, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'DOGE/USDT:USDT', 'status': 'BLOCKED_STRAT', 
+'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 
+'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'DOT/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: 
+NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 217 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'DYM/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 218 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'EGLD/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.1903, 'score100': 6.51, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'EIGEN/USDT:USDT', 'status': 
+'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 
+'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'ENA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 106 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'ERA/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG 
+retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': -0.1774, 'score100': 6.45, 'reason_code': 'BREAKOUT_CHASE'}, 
+{'symbol': 'ETC/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 219 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'ETHFI/USDT:USDT', 
+'status': 'NO_TRADE', 'reason': 'NO-TRADE score -38.5 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.0895, 
+'score100': -38.5, 'reason_code': 'SCORE_LOW'}, {'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 220 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'FARTCOIN/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 221 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'FET/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% 
+(MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 
+'FLOW/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 222 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}]
+2026-11-27 15:57:48,011 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] 
+skipped=['FIL/USDT:USDT', 'WIF/USDT:USDT', 'PLUME/USDT:USDT', 'CKB/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 15:57:48,112 INFO round 40 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'GALA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 107 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'GRASS/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 223 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'GTC/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da 
+chan 108 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'GWEI/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | COMPRESSION | LONG avgR=-0.083 n=23 (da chan 33 
+lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'HBAR/USDT:USDT', 'status': 
+'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.2359, 
+'score100': -7.88, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'HUMA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | DOWNTREND | SHORT avgR=-0.053 n=123 (da chan 15 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'HYPE/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE 
+| NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 224 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'INJ/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | BREAKOUT 
+| LONG avgR=-0.177 n=20 (da chan 26 lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'IO/USDT:USDT', 'status': 'WAIT', 'reason': 'alpha -0.0006 < min 0.05', 'reason_code': 'ALPHA_LOW'}, {'symbol': 
+'JCT/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.571, 'score100': -1.51, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'JTO/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 225 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'JUP/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai 
+hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 226 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'KAIA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 227 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'LAB/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 228 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'LA/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 229 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'LDO/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha 
+vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.1987, 'score100': -7.55, 
+'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'LINEA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: 
+NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 109 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'LINK/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG 
+avgR=-0.057 n=87 (da chan 110 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'LSK/USDT:USDT', 
+'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 
+'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 'LTC/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 230 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}]
+2026-11-27 16:01:34,318 INFO round 41 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'LUMIA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 231 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'MAGIC/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 232 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'MANTA/USDT:USDT', 'status': 'WAIT', 'reason': 'alpha -0.0122 < min 0.05', 'reason_code': 'ALPHA_LOW'}, {'symbol': 
+'MEGA/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% 
+(MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 
+'METIS/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -5.0 grade NO (<60, muc 14: setup khong ro)', 
+'alpha': 0.1453, 'score100': -5.0, 'reason_code': 'SCORE_LOW'}, {'symbol': 'MET/USDT:USDT', 'status': 'BLOCKED_LEARN', 
+'reason': 'learner edge -0.38 (da hoc: mo kieu nay hay thua)', 'reason_code': 'LEARN_NEG_EDGE'}, {'symbol': 
+'MINA/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.2253, 'score100': 12.93, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'MON/USDT:USDT', 'status': 
+'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': -0.2075, 
+'score100': 32.51, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'MORPHO/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | COMPRESSION | LONG avgR=-0.083 n=23 (da chan 34 lan)', 'strategy': 
+'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'MOVR/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 233 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'MUBARAK/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: 
+NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 234 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'NEAR/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 235 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'NEO/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu 
+backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'NIGHT/USDT:USDT', 'status': 
+'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.1958, 
+'score100': 10.02, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'NIL/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 111 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'NMR/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 236 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'OGN/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.1557, 'score100': -4.93, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'ONDO/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 237 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'ONE/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran 
+risk danh muc: dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 
+'reason_code': 'RISK_CAP'}, {'symbol': 'ON/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK 
+trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}]
+2026-11-27 16:05:21,610 INFO round 42 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'OP/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 112 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'ORCA/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG 
+retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.214, 'score100': 7.05, 'reason_code': 'BREAKOUT_CHASE'}, 
+{'symbol': 'ORDI/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 238 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'PAXG/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | COMPRESSION | LONG avgR=-0.083 n=23 
+(da chan 35 lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'PENDLE/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 239 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'PENGU/USDT:USDT', 'status': 'SKIP_LESSON', 
+'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 240 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'PHA/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy 
+A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 
+'STRATEGY_BLOCKED'}, {'symbol': 'POL/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 241 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'PYTH/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 242 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'QNT/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 243 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'Q/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE 
+score 1.99 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.1224, 'score100': 1.99, 'reason_code': 'SCORE_LOW'}, 
+{'symbol': 'RAYSOL/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK 
+(bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 
+'RED/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 244 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'RENDER/USDT:USDT', 'status': 
+'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 
+'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'RIVER/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 
+'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 
+'reason_code': 'RISK_CAP'}, {'symbol': 'RLC/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | 
+NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 245 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'ROSE/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 246 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'RSR/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 247 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'RVN/USDT:USDT', 'status': 'SKIP_LESSON', 
+'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 248 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'SAND/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy 
+A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 
+'STRATEGY_BLOCKED'}]
+2026-11-27 16:09:04,023 INFO round 43 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SEI/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 
+'SENTIMENT_BLOCKED'}, {'symbol': 'SENT/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, 
+{'symbol': 'SKL/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'SKY/USDT:USDT', 
+'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'SOL/USDT:USDT', 'status': 'BLOCKED_SENT', 
+'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'SPX/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 
+'SENTIMENT_BLOCKED'}, {'symbol': 'STRK/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, 
+{'symbol': 'STX/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'SUI/USDT:USDT', 
+'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'S/USDT:USDT', 'status': 'BLOCKED_SENT', 
+'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'SXT/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 
+'SENTIMENT_BLOCKED'}, {'symbol': 'SYRUP/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, 
+{'symbol': 'TAO/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'TIA/USDT:USDT', 
+'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'TRB/USDT:USDT', 'status': 'BLOCKED_SENT', 
+'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'TRUMP/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 
+'SENTIMENT_BLOCKED'}, {'symbol': 'TRX/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy D_RANGE_REVERSAL trong 
+STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'D_RANGE_REVERSAL', 'reason_code': 'STRATEGY_BLOCKED'}, 
+{'symbol': 'UNI/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 
+'USELESS/USDT:USDT', 'status': 'BLOCKED_SENT', 'reason_code': 'SENTIMENT_BLOCKED'}, {'symbol': 'US/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | DOWNTREND | SHORT avgR=-0.053 n=123 (da chan 16 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}]
+2026-11-27 16:12:46,227 INFO round 44 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'VIRTUAL/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 249 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'VTHO/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -5.07 grade NO (<60, muc 
+14: setup khong ro)', 'alpha': 0.0823, 'score100': -5.07, 'reason_code': 'SCORE_LOW'}, {'symbol': 'VVV/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 250 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'WAL/USDT:USDT', 'status': 'SKIP_LESSON', 
+'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 113 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'WLD/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | 
+NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 251 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'WLFI/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% 
+(MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 'W/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 114 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'XLM/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha 
+vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.2306, 'score100': 7.06, 
+'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'XMR/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: 
+dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 3.98, 'cap_base': 1000.0, 'reason_code': 
+'RISK_CAP'}, {'symbol': 'XPL/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 
+1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 
+'XRP/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da 
+chan 115 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'ZAMA/USDT:USDT', 'status': 
+'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.2112, 
+'score100': -35.01, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'ZEC/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 116 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'ZEN/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 252 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'ZK/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da 
+chan 117 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'ZRO/USDT:USDT', 'status': 'NO_TRADE', 
+'reason': 'NO-TRADE score -8.49 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.0718, 'score100': -8.49, 
+'reason_code': 'SCORE_LOW'}, {'symbol': '1000BONK/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy 
+A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 
+'STRATEGY_BLOCKED'}, {'symbol': '1000PEPE/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK 
+trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, 
+{'symbol': '1000SHIB/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK 
+(bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 
+'ACE/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -4.89 grade NO (<60, muc 14: setup khong ro)', 
+'alpha': 0.1421, 'score100': -4.89, 'reason_code': 'SCORE_LOW'}]
+2026-11-27 16:16:29,113 INFO round 45 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'ADA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 253 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'AERO/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 254 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'AIN/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da 
+chan 118 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'AIOT/USDT:USDT', 'status': 'WAIT', 
+'reason': 'alpha 0.0303 < min 0.05', 'reason_code': 'ALPHA_LOW'}, {'symbol': 'AKE/USDT:USDT', 'status': 'SKIP_VOL', 
+'reason': 'ATR 2.96% >= 2.00% (bien dong cao)', 'reason_code': 'VOL_EXTREME'}, {'symbol': 'ALGO/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 255 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'ALT/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai 
+hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 256 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'APE/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score 4.99 grade NO (<60, muc 
+14: setup khong ro)', 'alpha': 0.1013, 'score100': 4.99, 'reason_code': 'SCORE_LOW'}, {'symbol': 'APR/USDT:USDT', 
+'status': 'NO_TRADE', 'reason': 'NO-TRADE score 12.06 grade NO (<60, muc 14: setup khong ro)', 'alpha': -0.1047, 
+'score100': 12.06, 'reason_code': 'SCORE_LOW'}, {'symbol': 'APT/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 119 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'ARB/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND 
+| LONG avgR=-0.057 n=87 (da chan 120 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'AR/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.1718, 'score100': -1.51, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'ASTER/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 257 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'ATOM/USDT:USDT', 'status': 'NO_TRADE', 'reason': 
+'NO-TRADE score -23.45 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.1369, 'score100': -23.45, 'reason_code': 
+'SCORE_LOW'}, {'symbol': 'AVAX/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 258 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'AXL/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | COMPRESSION | LONG 
+avgR=-0.083 n=23 (da chan 36 lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'AXS/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 259 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'AZTEC/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 121 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'BANK/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 260 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'BAT/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score 4.95 grade 
+NO (<60, muc 14: setup khong ro)', 'alpha': 0.104, 'score100': 4.95, 'reason_code': 'SCORE_LOW'}]
+2026-11-27 16:20:14,487 INFO round 46 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'BCH/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score 
+-8.29 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.0516, 'score100': -8.29, 'reason_code': 'SCORE_LOW'}, 
+{'symbol': 'BNB/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 261 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'BOME/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 262 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'BR/USDT:USDT', 'status': 'SKIP_LESSON', 
+'reason': 'bai hoc journal: NONE | NONE | DOWNTREND | SHORT avgR=-0.053 n=123 (da chan 17 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'BTR/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | 
+NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 122 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'CAKE/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 263 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'CC/USDT:USDT', 
+'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 
+'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 'CFX/USDT:USDT', 'status': 
+'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.1739, 
+'score100': 9.98, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'COMP/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 264 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'CRV/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | 
+NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 265 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'CTSI/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 266 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'CYBER/USDT:USDT', 
+'status': 'WAIT', 'reason': 'alpha -0.0407 < min 0.05', 'reason_code': 'ALPHA_LOW'}, {'symbol': 'DASH/USDT:USDT', 
+'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 
+0.2297, 'score100': -5.06, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'DOGE/USDT:USDT', 'status': 'BLOCKED_STRAT', 
+'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 
+'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'DOT/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -8.43 
+grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.092, 'score100': -8.43, 'reason_code': 'SCORE_LOW'}, {'symbol': 
+'DYM/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.2418, 'score100': -2.31, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'EGLD/USDT:USDT', 'status': 
+'NO_TRADE', 'reason': 'NO-TRADE score -8.5 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.1123, 'score100': -8.5, 
+'reason_code': 'SCORE_LOW'}, {'symbol': 'EIGEN/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | 
+NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 267 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'ENA/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% 
+(MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 
+'ERA/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% 
+(MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}]
+2026-11-27 16:23:57,753 INFO round 47 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'ETC/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score 
+-8.15 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.0965, 'score100': -8.15, 'reason_code': 'SCORE_LOW'}, 
+{'symbol': 'ETHFI/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -38.49 grade NO (<60, muc 14: setup khong 
+ro)', 'alpha': 0.078, 'score100': -38.49, 'reason_code': 'SCORE_LOW'}, {'symbol': 'ETH/USDT:USDT', 'status': 
+'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 
+'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'FARTCOIN/USDT:USDT', 'status': 'SKIP_LESSON', 
+'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 268 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'FET/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 'tran risk danh muc: dang 
+1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, 
+{'symbol': 'FLOW/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 269 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'GALA/USDT:USDT', 
+'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 
+'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'GRASS/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 270 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'GTC/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha 
+vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.2181, 'score100': -23.48, 
+'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'GWEI/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: 
+NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 271 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'HBAR/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG 
+retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.2124, 'score100': -8.55, 'reason_code': 'BREAKOUT_CHASE'}, 
+{'symbol': 'HUMA/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG retest/vol-confirm \u21d2 
+duoi gia (B-067)', 'alpha': -0.4813, 'score100': -17.44, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'HYPE/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 272 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'INJ/USDT:USDT', 'status': 'SKIP_RISK', 'reason': 
+'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 3.98, 'cap_base': 1000.0, 
+'reason_code': 'RISK_CAP'}, {'symbol': 'IO/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -8.2 grade NO 
+(<60, muc 14: setup khong ro)', 'alpha': 0.0707, 'score100': -8.2, 'reason_code': 'SCORE_LOW'}, {'symbol': 
+'JCT/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | BREAKOUT | LONG 
+avgR=-0.177 n=20 (da chan 27 lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'JTO/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 273 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'JUP/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 274 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'KAIA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 275 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'LAB/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | 
+NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 276 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}]
+2026-11-27 16:27:41,119 INFO round 48 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'LA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 277 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'LDO/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG 
+retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.1992, 'score100': -4.84, 'reason_code': 'BREAKOUT_CHASE'}, 
+{'symbol': 'LINEA/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score -7.46 grade NO (<60, muc 14: setup khong 
+ro)', 'alpha': 0.0952, 'score100': -7.46, 'reason_code': 'SCORE_LOW'}, {'symbol': 'LINK/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 278 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'LSK/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 
+'strategy A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 
+'reason_code': 'STRATEGY_BLOCKED'}, {'symbol': 'LTC/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: 
+NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 279 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'LUMIA/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 280 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'MAGIC/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 281 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'MANTA/USDT:USDT', 'status': 
+'WAIT', 'reason': 'alpha -0.027 < min 0.05', 'reason_code': 'ALPHA_LOW'}, {'symbol': 'MEGA/USDT:USDT', 'status': 
+'SKIP_RISK', 'reason': 'tran risk danh muc: dang 1.41% + moi 0.40% > 1.60% (MAX_TOTAL_RISK_PCT)', 'new_risk_usdt': 4.0, 
+'cap_base': 1000.0, 'reason_code': 'RISK_CAP'}, {'symbol': 'METIS/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai 
+hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 282 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'MET/USDT:USDT', 'status': 'BLOCKED_LEARN', 'reason': 'learner edge -0.38 (da hoc: mo kieu 
+nay hay thua)', 'reason_code': 'LEARN_NEG_EDGE'}, {'symbol': 'MINA/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha 
+vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.2257, 'score100': 10.0, 
+'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'MON/USDT:USDT', 'status': 'NO_TRADE', 'reason': 'NO-TRADE score 38.46 
+grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.1492, 'score100': 38.46, 'reason_code': 'SCORE_LOW'}, {'symbol': 
+'MORPHO/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | COMPRESSION | 
+LONG avgR=-0.083 n=23 (da chan 37 lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'MOVR/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.2132, 'score100': -4.87, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'MUBARAK/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 283 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'NEAR/USDT:USDT', 'status': 'SKIP_LESSON', 
+'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 284 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'NEO/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy 
+A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 
+'STRATEGY_BLOCKED'}, {'symbol': 'NIGHT/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_UP nhung KHONG 
+retest/vol-confirm \u21d2 duoi gia (B-067)', 'alpha': 0.2439, 'score100': -2.48, 'reason_code': 'BREAKOUT_CHASE'}]
+2026-11-27 16:32:01,973 INFO round 49 monitor={} -> [{'symbol': 'CKB/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+'DUP_SYMBOL'}, {'symbol': 'FIL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 
+'PLUME/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'WIF/USDT:USDT', 'status': 
+'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'NIL/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc 
+journal: NONE | NONE | UPTREND | LONG avgR=-0.057 n=87 (da chan 123 lan)', 'strategy': 'NONE', 'reason_code': 
+'LESSONS_GATE'}, {'symbol': 'NMR/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+COMPRESSION | LONG avgR=-0.045 n=130 (da chan 285 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'OGN/USDT:USDT', 'status': 'WAIT', 'reason': 'alpha -0.0035 < min 0.05', 'reason_code': 'ALPHA_LOW'}, {'symbol': 
+'ONDO/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 
+n=130 (da chan 286 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'ONE/USDT:USDT', 'status': 
+'NO_TRADE', 'reason': 'NO-TRADE score -6.38 grade NO (<60, muc 14: setup khong ro)', 'alpha': 0.0866, 'score100': 
+-6.38, 'reason_code': 'SCORE_LOW'}, {'symbol': 'ON/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy 
+A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 
+'STRATEGY_BLOCKED'}, {'symbol': 'OP/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | 
+UPTREND | LONG avgR=-0.057 n=87 (da chan 124 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 
+'ORCA/USDT:USDT', 'status': 'SKIP_CHASE', 'reason': 'pha vung BOS_DOWN nhung KHONG retest/vol-confirm \u21d2 duoi gia 
+(B-067)', 'alpha': 0.1908, 'score100': 7.06, 'reason_code': 'BREAKOUT_CHASE'}, {'symbol': 'ORDI/USDT:USDT', 'status': 
+'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 287 lan)', 
+'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'PAXG/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | COMPRESSION | LONG avgR=-0.083 n=23 (da chan 38 lan)', 'strategy': 
+'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'PENDLE/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 
+'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 288 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'PENGU/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy 
+A_TREND_PULLBACK trong STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 
+'STRATEGY_BLOCKED'}, {'symbol': 'PHA/USDT:USDT', 'status': 'BLOCKED_STRAT', 'reason': 'strategy A_TREND_PULLBACK trong 
+STRATEGY_BLOCK (bang chung am tu backtest)', 'strategy': 'A_TREND_PULLBACK', 'reason_code': 'STRATEGY_BLOCKED'}, 
+{'symbol': 'POL/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 289 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'PYTH/USDT:USDT', 
+'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 290 
+lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, {'symbol': 'QNT/USDT:USDT', 'status': 'SKIP_LESSON', 
+'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 291 lan)', 'strategy': 'NONE', 
+'reason_code': 'LESSONS_GATE'}, {'symbol': 'Q/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | 
+NONE | COMPRESSION | LONG avgR=-0.045 n=130 (da chan 292 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'RAYSOL/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | 
+COMPRESSION | LONG avgR=-0.083 n=23 (da chan 39 lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'RED/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: B_BREAKOUT_RETEST | BOS_UP | 
+COMPRESSION | LONG avgR=-0.083 n=23 (da chan 40 lan)', 'strategy': 'B_BREAKOUT_RETEST', 'reason_code': 'LESSONS_GATE'}, 
+{'symbol': 'RENDER/USDT:USDT', 'status': 'SKIP_LESSON', 'reason': 'bai hoc journal: NONE | NONE | COMPRESSION | LONG 
+avgR=-0.045 n=130 (da chan 293 lan)', 'strategy': 'NONE', 'reason_code': 'LESSONS_GATE'}]
+
+

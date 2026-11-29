@@ -1,0 +1,7 @@
+﻿OPERATIONS.md:254: | **Chuỗi kiểm tra trước khi commit** | `python tools\bug_catalog.py --check` (**73 lớp / 299 test chốt**) → `python tools\golden_set.py --c
+OPERATIONS.md:255: | **Đối soát sổ ↔ sàn (LIVE)** (B-050) | `python reconcile.py` (xem trước) · `python reconcile.py --apply` (ghi bù `CLOSE` bị thiếu, có back
+OPERATIONS.md:256: | **Dọn OPEN bị ghi TRÙNG** (B-073) | `python tools\journal_fix.py` (xem trước) · `--apply` (thêm `void: true` vào bản ghi `OPEN` lặp, **có 
+CONTEXT.md:833: 20. **B-073 — ADOPT ghi `OPEN` lặp cho CÙNG một vị thế ⇒ journal đầy `OPEN` "mồ côi" (26/11).**
+CONTEXT.md:845: - 10 test chốt. Catalog **73 lớp / 299 test chốt**.
+CONTEXT.md:846: 21. **B-074 — `reconcile` bỏ sót fill cũ ⇒ OPEN không bao giờ có CLOSE (26/11).**
+CONTEXT.md:858: - 7 test chốt. Catalog **73 lớp / 299 test chốt**.

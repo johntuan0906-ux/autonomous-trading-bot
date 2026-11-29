@@ -1,0 +1,54 @@
+﻿
+  tools\journal_fix.py:113:                    help="ghi that (backup journal truoc khi sua)")
+> tools\journal_fix.py:114:    ap.add_argument("--void-stale", action="store_true",
+  tools\journal_fix.py:115:                    help="danh dau cac OPEN CU khong con vi the tren san va khong co "
+> tools\journal_fix.py:116:                         "CLOSE (reconcile khong ghi bu duoc) — 
+`void_reason=NO_FILL_EVIDENCE`")
+> tools\journal_fix.py:117:    ap.add_argument("--stale-days", type=float, default=1.0,
+  tools\journal_fix.py:118:                    help="chi void OPEN cu hon N ngay (mac dinh 1)")
+  tools\journal_fix.py:119:    ap.add_argument("--json", default="", help="ghi bao cao JSON ra file")
+  tools\journal_fix.py:120:    args = ap.parse_args(argv)
+  tools\journal_fix.py:121:
+  tools\journal_fix.py:122:    opens, closes = load_journal(args.journal)
+  tools\journal_fix.py:123:    res = journal.find_duplicate_opens(opens, closes)
+  tools\journal_fix.py:141:                               reason="DUP_OPEN", apply=args.apply)
+> tools\journal_fix.py:142:    stale_rep = None
+> tools\journal_fix.py:143:    if args.void_stale:
+  tools\journal_fix.py:144:        live, n_live = _live_keys()
+  tools\journal_fix.py:145:        print("\nVi the DANG MO tren san: %d" % n_live)
+  tools\journal_fix.py:146:        if n_live <= 0:
+  tools\journal_fix.py:147:            # Khong tin duoc (loi API/quyen/khong ket noi) ⇒ KHONG void gi, neu khong
+  tools\journal_fix.py:148:            # se danh dau ca OPEN cua vi the dang mo (roi khi dong lai sinh CLOSE mo coi).
+> tools\journal_fix.py:149:            print("  [!] khong doc duoc vi the nao ⇒ BO QUA --void-stale (an toan)")
+> tools\journal_fix.py:150:            stale_rep = {"matched": 0, "unmatched": 0, "backup": None, "applied": False}
+  tools\journal_fix.py:151:        else:
+> tools\journal_fix.py:152:            cut = time.time() - float(args.stale_days) * 86400.0
+> tools\journal_fix.py:153:            stale = [o for o in still
+  tools\journal_fix.py:154:                     if float(o.get("ts") or 0) <= cut and not _held(o, live)]
+> tools\journal_fix.py:155:            for o in stale:
+  tools\journal_fix.py:156:                print("  x CU     " + _row(o) + "  (khong con vi the tren san)")
+> tools\journal_fix.py:157:            stale_rep = journal.void_records(
+> tools\journal_fix.py:158:                args.journal, stale,
+> tools\journal_fix.py:159:                reason="NO_FILL_EVIDENCE", apply=args.apply)
+  tools\journal_fix.py:160:            if args.apply:
+  tools\journal_fix.py:161:                print("DA DANH DAU %d OPEN cu (backup: %s)"
+> tools\journal_fix.py:162:                      % (stale_rep["matched"], stale_rep["backup"]))
+  tools\journal_fix.py:163:            else:
+> tools\journal_fix.py:164:                print("(se danh dau %d OPEN cu — them --apply)" % stale_rep["matched"])
+  tools\journal_fix.py:165:    if args.apply:
+  tools\journal_fix.py:166:        print("\nDA DANH DAU %d ban ghi OPEN trung (backup: %s)"
+  tools\journal_fix.py:167:              % (rep["matched"], rep["backup"]))
+  tools\journal_fix.py:168:        o2, c2 = load_journal(args.journal)
+  tools\journal_fix.py:169:        _p2, still2 = match_pairs(o2, c2)
+  tools\journal_fix.py:170:        print("Sau khi sua: OPEN=%d CLOSE=%d -> OPEN chua CLOSE (FIFO)=%d"
+  tools\journal_fix.py:179:            json.dump({"dupes": [{"open": d["open"], "twin": d["twin"]} for d in dupes],
+> tools\journal_fix.py:180:                       "review": review, "result": rep, "stale": stale_rep,
+  tools\journal_fix.py:181:                       "still_before": len(still)}, f, ensure_ascii=False, indent=1)
+  tools\journal_fix.py:182:    return 0
+  tools\journal_fix.py:183:
+  tools\journal_fix.py:184:
+  tools\journal_fix.py:185:if __name__ == "__main__":
+  tools\journal_fix.py:186:    raise SystemExit(main())
+
+
+

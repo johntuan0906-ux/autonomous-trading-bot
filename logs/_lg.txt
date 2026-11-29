@@ -1,0 +1,37 @@
+﻿
+  live_guard.py:13:  2. Journal: n(lenh dong) < MIN_TRADES(50) hoac PF(R) < MIN_PF(1.2)
+  live_guard.py:14:  3. MAX_TOTAL_RISK_PCT > 2.0                            (moi len live <= 2%)
+  live_guard.py:15:  4. LEVERAGE > 10
+  live_guard.py:16:  5. LEVERAGE > 8 khi PF < 1.5                           (chua co edge thi khong tang don)
+  live_guard.py:17:  6. Kill-switch dang tripped                            (phai --reset truoc)
+  live_guard.py:18:
+> live_guard.py:19:Warn (KHONG chan): DRY_RUN=true, OPEN chua ghep trong journal.
+  live_guard.py:20:Tat dinh 100%: khong goi LLM, khong goi san, khong sua state — chi DOC va KET LUAN.
+  live_guard.py:21:"""
+  live_guard.py:22:from __future__ import annotations
+  live_guard.py:23:
+  live_guard.py:24:import argparse
+  live_guard.py:25:import json
+  live_guard.py:26:
+  live_guard.py:27:try:  # doc cung .env voi runtime
+  live_guard.py:28:    from dotenv import load_dotenv  # type: ignore
+  live_guard.py:29:    load_dotenv()
+  live_guard.py:109:        if bool(getattr(cfg, "agents_council", False)) and \
+  live_guard.py:110:                not bool(getattr(cfg, "agents_veto_enabled", False)):
+  live_guard.py:111:            warns.append("AGENTS_COUNCIL=true nhung AGENTS_VETO_ENABLED=false — hoi dong chi "
+  live_guard.py:112:                         "CO VAN (khong chan lenh nao). Neu muon hoi dong co quyen chan thi "
+  live_guard.py:113:                         "phai du bang chung (`python agents.py --authority`) roi bat veto.")
+  live_guard.py:114:        if still:
+> live_guard.py:115:            warns.append(f"{len(still)} OPEN chua co CLOSE trong journal (co the la vi the "
+  live_guard.py:116:                         "mo tay hoac lenh dong bi thieu) — xem `python positions.py`")
+  live_guard.py:117:    return facts, blockers, warns, targets
+  live_guard.py:118:
+  live_guard.py:119:
+  live_guard.py:120:def check(cfg, journal_path: str = "logs/journal.jsonl") -> dict:
+  live_guard.py:121:    """Kiem tra dieu kien LIVE. Tra dict(ok, live, blockers, warnings, facts, targets)."""
+  live_guard.py:122:    facts, blockers, warns, targets = _gather(cfg, journal_path)
+  live_guard.py:123:    if facts["testnet"]:
+  live_guard.py:124:        return {"ok": True, "live": False, "blockers": [],
+  live_guard.py:125:                "warnings": ["dang TESTNET (BINANCE_TESTNET=true) -> interlock "
+
+

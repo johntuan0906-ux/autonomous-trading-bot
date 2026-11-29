@@ -1,0 +1,9 @@
+﻿
+FAIL: test_collect_voi_san_gia_va_phat_hien_vi_the_mo_tay 
+(test_live_guard.TestPositionsDiagnostic.test_collect_voi_san_gia_va_phat_hien_vi_the_mo_tay)
+AssertionError: Lists differ: ['BTC/USDT:USDT', 'ETH/USDT:USDT'] != ['ETH/USDT:USDT']
+FAIL: test_journal_orphans_chi_lay_open_chua_ghep 
+(test_live_guard.TestPositionsDiagnostic.test_journal_orphans_chi_lay_open_chua_ghep)
+AssertionError: 2 != 1
+
+

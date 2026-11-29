@@ -1,0 +1,2 @@
+﻿10: class TestJournalLoad(unittest.TestCase):
+27: pairs, still = mr.match_pairs(opens, closes)

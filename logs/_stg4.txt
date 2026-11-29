@@ -1,0 +1,8 @@
+﻿ CONTEXT.md                 | 13 ++++++++-
+ OPERATIONS.md              |  2 +-
+ golden/bug_manifest.json   |  6 ++---
+ journal.py                 | 66 +++++++++++++++++++++++++++++++---------------
+ tests/test_entry_resync.py | 66 ++++++++++++++++++++++++++++++++++++++++++++++
+ tools/bug_catalog.py       | 12 +++++++++
+ 6 files changed, 139 insertions(+), 26 deletions(-)
+a808ef8 fix(journal): B-078 pending_* ghep tung cap ban ghi thay vi dem tho OPEN-CLOSE; 5 test

@@ -1,0 +1,43 @@
+﻿
+
+ProcessId    : 30092
+CreationDate : 11/6/2026 11:36:31 AM
+CommandLine  : "C:\Users\User\AppData\Local\Programs\Python\Python312\pythonw.exe"  
+               "C:\Users\User\.vscode\Projects\autonomous-trading-bot\tools\terminal_hygiene.py" --watch --interval 20 
+               --quiet --min-shells 999 --hide-consoles
+
+ProcessId    : 91128
+CreationDate : 11/27/2026 8:37:51 AM
+CommandLine  : C:\Users\User\AppData\Local\Programs\Python\Python312\python.exe 
+               C:\Users\User\AppData\Local\CopilotClineRelay\relay_server.py
+
+ProcessId    : 52892
+CreationDate : 11/27/2026 9:53:56 AM
+CommandLine  : C:\Users\User\AppData\Local\Programs\Python\Python312\python.exe 
+               C:\Users\User\AppData\Local\CopilotClineRelay\relay_server.py
+
+ProcessId    : 22700
+CreationDate : 11/27/2026 12:24:41 PM
+CommandLine  : "C:\Users\User\AppData\Local\Microsoft\WindowsApps\python3.13.exe" 
+               c:\Users\User\.vscode\Projects\autonomous-trading-bot\turbo_demo.py
+
+ProcessId    : 69908
+CreationDate : 11/27/2026 1:24:41 PM
+CommandLine  : C:\Users\User\AppData\Local\Programs\Python\Python312\pythonw.exe run_forever.py
+
+ProcessId    : 91340
+CreationDate : 11/27/2026 1:24:42 PM
+CommandLine  : C:\Users\User\AppData\Local\Programs\Python\Python312\pythonw.exe 
+               C:\Users\User\.vscode\Projects\atb-live\turbo_demo.py
+
+ProcessId    : 99240
+CreationDate : 11/27/2026 1:26:16 PM
+CommandLine  : C:\Users\User\AppData\Local\Programs\Python\Python312\pythonw.exe run_forever.py
+
+ProcessId    : 9196
+CreationDate : 11/27/2026 1:26:16 PM
+CommandLine  : C:\Users\User\AppData\Local\Programs\Python\Python312\pythonw.exe 
+               C:\Users\User\.vscode\Projects\autonomous-trading-bot\turbo_demo.py
+
+
+

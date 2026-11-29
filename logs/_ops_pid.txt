@@ -1,0 +1,12 @@
+﻿
+tools\ops.py:99:    hb_p = d / "logs" / "heartbeat.json"
+tools\ops.py:104:                    "equity": hb.get("equity"), "pid": hb.get("pid"),
+tools\ops.py:117:        rep["supervisor_pid"] = int((d / "logs" / ".supervisor.lock").read_text().strip())
+tools\ops.py:119:        rep["supervisor_pid"] = 0
+tools\ops.py:163:    print("         supervisor=%s child_pid=%s managed=%s"
+tools\ops.py:164:          % (rep.get("supervisor_pid") or "-", rep.get("pid") or "-",
+tools\ops.py:203:           "# HELP bot_heartbeat_age_seconds Tuoi nhip tim",
+tools\ops.py:204:           "# TYPE bot_heartbeat_age_seconds gauge",
+tools\ops.py:219:        out.append("bot_heartbeat_age_seconds{%s} %.1f"
+
+

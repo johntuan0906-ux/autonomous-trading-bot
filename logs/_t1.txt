@@ -1,0 +1,81 @@
+﻿python : test_chien_luoc_van_song_qua_adopt 
+(tests.test_entry_resync.TestAdoptDongBoEntry.test_chien_luoc_van_song_qua_adopt) ... FAIL
+At line:1 char:61
++ ... ading-bot'; python -m unittest tests.test_entry_resync -v 2>&1 | Out- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_chien_luoc...adopt) ... FAIL:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+test_state_khop_thi_khong_dong_bo (tests.test_entry_resync.TestAdoptDongBoEntry.test_state_khop_thi_khong_dong_bo) ... 
+FAIL
+test_state_lech_thi_dong_bo_theo_san 
+(tests.test_entry_resync.TestAdoptDongBoEntry.test_state_lech_thi_dong_bo_theo_san) ... FAIL
+test_lay_average_truoc (tests.test_entry_resync.TestFillEntry.test_lay_average_truoc) ... ok
+test_response_rong_tra_0 (tests.test_entry_resync.TestFillEntry.test_response_rong_tra_0) ... ok
+test_thieu_average_thi_lay_avgprice (tests.test_entry_resync.TestFillEntry.test_thieu_average_thi_lay_avgprice) ... ok
+test_thieu_het_thi_lay_price (tests.test_entry_resync.TestFillEntry.test_thieu_het_thi_lay_price) ... ok
+test_gia_ke_hoach_lech_nhe_van_khop (tests.test_entry_resync.TestMatchesPending.test_gia_ke_hoach_lech_nhe_van_khop) 
+... ok
+test_gia_vao_khong_ro_thi_coi_la_khop 
+(tests.test_entry_resync.TestMatchesPending.test_gia_vao_khong_ro_thi_coi_la_khop) ... ok
+test_khac_cap_thi_khong_khop (tests.test_entry_resync.TestMatchesPending.test_khac_cap_thi_khong_khop) ... ok
+test_khac_huong_thi_khong_khop (tests.test_entry_resync.TestMatchesPending.test_khac_huong_thi_khong_khop) ... ok
+test_lech_qua_nguong_thi_khong_khop (tests.test_entry_resync.TestMatchesPending.test_lech_qua_nguong_thi_khong_khop) 
+... ok
+test_qty_da_giam_sau_partial_van_khop 
+(tests.test_entry_resync.TestMatchesPending.test_qty_da_giam_sau_partial_van_khop) ... ok
+test_rong_thi_khong_khop (tests.test_entry_resync.TestMatchesPending.test_rong_thi_khong_khop) ... ok
+test_ban_ghi_void_khong_tinh (tests.test_entry_resync.TestPendingPositions.test_ban_ghi_void_khong_tinh) ... ok
+test_chi_gom_open_chua_close (tests.test_entry_resync.TestPendingPositions.test_chi_gom_open_chua_close) ... ok
+test_entry_cu_bang_0_thi_gan_moi (tests.test_entry_resync.TestSyncEntry.test_entry_cu_bang_0_thi_gan_moi) ... ok
+test_gia_khong_doc_duoc_thi_bo_qua (tests.test_entry_resync.TestSyncEntry.test_gia_khong_doc_duoc_thi_bo_qua) ... ok
+test_lech_duoi_nguong_thi_khong_sua (tests.test_entry_resync.TestSyncEntry.test_lech_duoi_nguong_thi_khong_sua) ... ok
+test_lech_lon_thi_dong_bo_va_giu_initial_sl 
+(tests.test_entry_resync.TestSyncEntry.test_lech_lon_thi_dong_bo_va_giu_initial_sl) ... ok
+test_pending_rows_doc_theo_cwd_va_cache_tu_lam_moi 
+(tests.test_entry_resync.TestTurboDemoWiring.test_pending_rows_doc_theo_cwd_va_cache_tu_lam_moi) ... ok
+test_pending_rows_ton_tai_va_goi_duoc 
+(tests.test_entry_resync.TestTurboDemoWiring.test_pending_rows_ton_tai_va_goi_duoc) ... ok
+
+======================================================================
+FAIL: test_chien_luoc_van_song_qua_adopt 
+(tests.test_entry_resync.TestAdoptDongBoEntry.test_chien_luoc_van_song_qua_adopt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\.vscode\Projects\autonomous-trading-bot\tests\test_entry_resync.py", line 149, in 
+test_chien_luoc_van_song_qua_adopt
+    self.assertEqual(bot.managed["MOG/USDT:USDT"].strategy, "B_BREAKOUT_RETEST")
+AssertionError: '' != 'B_BREAKOUT_RETEST'
++ B_BREAKOUT_RETEST
+
+
+======================================================================
+FAIL: test_state_khop_thi_khong_dong_bo (tests.test_entry_resync.TestAdoptDongBoEntry.test_state_khop_thi_khong_dong_bo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\.vscode\Projects\autonomous-trading-bot\tests\test_entry_resync.py", line 144, in 
+test_state_khop_thi_khong_dong_bo
+    self.assertAlmostEqual(bot.managed["MOG/USDT:USDT"].entry, 0.07926)
+AssertionError: 0.0793 != 0.07926 within 7 places (3.999999999999837e-05 difference)
+
+======================================================================
+FAIL: test_state_lech_thi_dong_bo_theo_san 
+(tests.test_entry_resync.TestAdoptDongBoEntry.test_state_lech_thi_dong_bo_theo_san)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\.vscode\Projects\autonomous-trading-bot\tests\test_entry_resync.py", line 134, in 
+test_state_lech_thi_dong_bo_theo_san
+    self.assertEqual(rep["entry_fix"], ["MOG/USDT:USDT"])
+AssertionError: Lists differ: [] != ['MOG/USDT:USDT']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'MOG/USDT:USDT'
+
+- []
++ ['MOG/USDT:USDT']
+
+----------------------------------------------------------------------
+Ran 22 tests in 5.987s
+
+FAILED (failures=3)

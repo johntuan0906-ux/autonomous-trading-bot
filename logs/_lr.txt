@@ -1,1 +1,5 @@
-﻿System.Object[]
+﻿
+live_ready.py:105:    opens, closes = load_journal(journal_path)
+live_ready.py:106:    pairs, still = match_pairs(opens, closes)
+
+

@@ -1,0 +1,8 @@
+﻿git : To https://github.com/johntuan0906-ux/atb-live.git
+At line:1 char:105
++ ... ing utf8 logs\_ps3.txt; git -C atb-live push origin HEAD 2>&1 | Out-F ...
++                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (To https://gith...ux/atb-live.git:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   b2dcf81..a808ef8  HEAD -> master

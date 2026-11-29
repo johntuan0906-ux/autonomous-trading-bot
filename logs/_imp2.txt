@@ -1,0 +1,67 @@
+﻿33: from journal import log_trade
+45: from position_sync import adopt as adopt_positions
+797: res = _auth(str(getattr(cfg, "agent_journal_path", "logs/journal.jsonl")),
+1474: def adopt_now(bot, cfg, ex, log, syms) -> dict:
+1634: adopt_now(bot, cfg, ex, log, syms)          # vi the tren san phai duoc theo doi
+1739: adopt_now(bot, cfg, ex, log, syms0)
+1852: rep = adopt_now(bot, cfg, ex, log, syms0)
+"""Che do TURBO DEMO: bot tu dong mo them vi the tren cac cap con lai
+(BTC/ETH/SOL) de test song song tat ca 4 cap â€” chi dung tren demo!
+
+Chay: python turbo_demo.py [--rounds N]  (mac dinh chay lien tuc 20s/vong)
+Logic: giong bot.step() nhung BO QUA gioi han MAX_POSITIONS â€” CHI o DEMO (xem
+`max_positions_block()`: tren LIVE TON TRONG `MAX_POSITIONS`, bat tay bang
+`TURBO_BYPASS_MAX_POSITIONS=true`),
+van giu: sentiment veto (KHONG noi), ATR SL/TP R:R=1:2, quantize qty, check margin.
+Log day: song song hoa fetch 4 cap + cache BTC regime + het-vong bao Telegram.
+"""
+from __future__ import annotations
+
+import concurrent.futures as _fut
+import json
+import logging
+import os
+import re
+import socket
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from bot import TradingBot
+from agents import (COUNCIL_ROLES, AgentLayer, council_decision,               # noqa: E402
+                    council_summary_text, Decision, multi_model_council,
+                     review_payload, setup_payload)
+from config import Settings
+from derivatives import derivatives_guard, fetch_liquidations, fetch_oi_funding
+from exchange import BinanceFutures, classify_error
+from indicators import (liquidity_sweep, market_regime, mtf_trend, retest_ok,
+                        technical_score, vwap)
+from journal import log_trade
+from live_guard import enforce as live_guard_enforce
+from learner import (OnlineLearner, extract_features, money_label, news_features,
+                     signal_score_100, structure_score)
+from strategy import bump as strat_bump, classify_strategy, report as strat_report, gate_check as strat_gate
+from strategy import is_chase_entry
+import scan_plan as SP
+from notify import fmt_close, fmt_kill, fmt_open, send as tg_send
+from managed_state import load as ms_load, load_into as ms_load_into
+from managed_state import save as ms_save
+from trade_mgmt import record_protection
+from portfolio import Position, can_add_risk, planned_risk_usd, risk_cap_base
+from position_sync import adopt as adopt_positions
+import entries_gate
+import fee_edge
+import freshness
+import reason_codes as RC
+from ranking import Candidate, composite_alpha, econ_event_veto, sentiment_veto
+from reconcile import reconcile as reconcile_journal
+from risk import atr_levels, load_state as load_risk_state, position_size
+from risk import save_state as save_risk_state
+
+SYMBOLS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
+FEE_ROUNDTRIP_PCT = 0.001  # 0.05% x 2 chieu x leverage buffer
+LEARN_MIN_EDGE = -0.30  # nguong hoc: duoi muc nay thi giam size/khong vao
+
+
+def active_symbols(cfg) -> tuple:

@@ -1,0 +1,27 @@
+﻿
+> turbo_demo.py:222:def heartbeat(extra: dict | None = None, path=None) -> None:
+  turbo_demo.py:223:
+  turbo_demo.py:224:    """Ghi nhip tim nguyen tu (tmp + os.replace). Loi -> im lang (khong lam chet bot).
+  turbo_demo.py:225:
+  turbo_demo.py:226:    (19/10) LOP LOI B-021 — ban cu LUON ghi vao `_HEARTBEAT` (state cua instance THAT).
+  turbo_demo.py:227:    Test nao chay nhanh `monitor_only_loop` (`tests/test_p0_safety.py::TestMonitorOnly`) se
+  turbo_demo.py:228:    **GHI DE nhip tim that** bang pid cua tien trinh test: do that 19/10 = `pid 28000`
+  turbo_demo.py:229:    (khong ton tai) + `round 2` => `ops.py`, `deadman`, `harness_audit`, `STATE.md` doc phai
+  turbo_demo.py:230:    so lieu MA, va watchdog co the bi danh lua la bot van song.
+  turbo_demo.py:231:
+  turbo_demo.py:232:    Nay co 3 lop:
+  turbo_demo.py:233:      1. `path` truyen vao (test/tool chi dinh file rieng);
+  turbo_demo.py:234:      2. bien `ATB_HEARTBEAT_PATH` (dat trong setUp cua test);
+  turbo_demo.py:235:      3. dang chay duoi test runner (`unittest`/pytest) ma khong chi dinh => TU DONG ghi vao
+  turbo_demo.py:236:         file tam — KHONG BAO GIO cham vao state that.
+
+
+
+Name               LastWriteTime         
+----               -------------         
+risk_state.json    11/29/2026 11:49:53 AM
+managed_state.json 11/29/2026 11:49:53 AM
+heartbeat.json     11/29/2026 11:50:31 AM
+
+
+

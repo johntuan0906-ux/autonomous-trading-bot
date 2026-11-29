@@ -1,0 +1,28 @@
+﻿
+Name                  LastWriteTime           Length
+----                  -------------           ------
+turbo_err.log         11/27/2026 12:59:45 PM 3013491
+state_sync.log        11/27/2026 12:43:38 PM 1490482
+telegram_bridge.log   11/27/2026 12:41:37 PM   44006
+review_due.log        11/27/2026 9:00:04 AM     3909
+drift_probe.log       11/26/2026 8:30:03 AM     1150
+restart_when_flat.log 10/22/2026 8:17:48 PM   102442
+wait_btw_isolate.log  10/18/2026 3:18:02 PM     4448
+pos_check.txt         10/12/2026 10:34:45 PM    1447
+
+
+
+
+   Id StartTime              ProcessName
+   -- ---------              -----------
+52892 11/27/2026 9:53:56 AM  python     
+91128 11/27/2026 8:37:51 AM  python     
+22700 11/27/2026 12:24:41 PM python3.13 
+26388 11/27/2026 11:13:37 AM pythonw    
+30092 11/6/2026 11:36:31 AM  pythonw    
+40160 11/27/2026 11:12:02 AM pythonw    
+64640 11/27/2026 11:12:02 AM pythonw    
+75844 11/27/2026 11:13:37 AM pythonw    
+
+
+

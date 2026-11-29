@@ -1,0 +1,40 @@
+﻿2026-11-27 10:51:14,792 INFO SCAN batch: 12/37 cap (dot so 19)
+2026-11-27 10:51:26,852 INFO learner state n=457 w={'tech': -0.039, 'sent': 0.021, 'rsi_bias': 0.007, 'trend': -0.149, 'macd': 0.132, 'vol_norm': -0.287, 'vol_conf': 0.106, 'candle': 0.07, 'sr': 0.0, 
+2026-11-27 10:51:26,852 INFO LESSONS: 2 to hop dang chan | da chan 0 lan | chua chan lan nao
+2026-11-27 10:51:27,923 WARNING ADOPT vi the san: adopted=[] armed=[] KHONG-arm-duoc-tren-san=[] chua-bao-ve=[] skipped=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] errors=[] (state nap=0)
+2026-11-27 10:51:28,017 INFO round 20 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+2026-11-27 10:53:55,056 INFO SCAN batch: 12/37 cap (dot so 20)
+2026-11-27 10:54:11,270 INFO round 21 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+2026-11-27 10:56:39,586 INFO SCAN batch: 12/37 cap (dot so 21)
+2026-11-27 10:56:50,847 INFO round 22 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+2026-11-27 10:59:23,929 INFO SCAN batch: 12/37 cap (dot so 22)
+2026-11-27 10:59:28,738 INFO round 23 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+2026-11-27 11:02:05,381 INFO SCAN batch: 12/37 cap (dot so 23)
+2026-11-27 11:02:08,646 INFO round 24 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+2026-11-27 11:04:40,117 INFO SCAN batch: 12/37 cap (dot so 24)
+2026-11-27 11:04:45,848 INFO round 25 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+2026-11-27 11:07:14,922 INFO SCAN batch: 12/37 cap (dot so 25)
+2026-11-27 11:07:26,292 INFO round 26 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+2026-11-27 11:09:55,370 INFO SCAN batch: 12/37 cap (dot so 26)
+2026-11-27 11:10:08,797 INFO round 27 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 
+[supervisor] === supervisor start pid=64640 === 2026-11-27 11:12:02
+[supervisor] [llamafile] already_up (base=http://127.0.0.1:8080/v1, binary=-) 2026-11-27 11:12:02
+[supervisor] turbo start #1 (BINANCE_TESTNET=false, SYMBOLS=1000000MOG/USDT:USDT,1000BONK/USDT:USDT,1000CAT/USDT:USDT,1000PEPE/USDT:USDT,AAVE/USDT:USDT,ADA/USDT:USDT,APT/USDT:USDT,ARB/USDT:USDT,AVAX/U
+2026-11-27 11:12:04,614 WARNING CANH BAO drift nguong kill-switch (auto_reset_hours: file=0.0 -> dung 24.0 (.env))
+2026-11-27 11:12:23,262 WARNING RECONCILE: 223 fill -> 67 vong lenh | khop OPEN=11 | da ghi=9 | ghi bu=0 | bo qua=56
+2026-11-27 11:12:23,263 INFO   reconcile: vong lenh khong co OPEN trong journal: XRP/USDT:USDT LONG qty=19 entry=0.96065 luc 2026-11-20 04:21 -> bo qua
+2026-11-27 11:12:23,263 INFO   reconcile: vong lenh khong co OPEN trong journal: BTC/USDT:USDT SHORT qty=0.002 entry=61434 luc 2026-11-20 04:37 -> bo qua
+2026-11-27 11:12:23,263 INFO   reconcile: vong lenh khong co OPEN trong journal: ETH/USDT:USDT SHORT qty=0.073 entry=1670.33 luc 2026-11-20 04:37 -> bo qua
+2026-11-27 11:12:23,263 INFO   reconcile: vong lenh khong co OPEN trong journal: 1000000MOG/USDT:USDT SHORT qty=64.2 entry=0.07991 luc 2026-11-20 04:53 -> bo qua
+2026-11-27 11:12:23,263 INFO   reconcile: vong lenh khong co OPEN trong journal: SOL/USDT:USDT LONG qty=0.1 entry=72.343 luc 2026-11-20 05:15 -> bo qua
+2026-11-27 11:12:23,317 WARNING LIVE INTERLOCK OK: du dieu kien sang tien that (n=744 PF=1.199 risk=2.0% lev=8)
+2026-11-27 11:12:23,318 WARNING live_guard: 22 OPEN chua co CLOSE trong journal (co the la vi the mo tay hoac lenh dong bi thieu) — xem `python positions.py`
+2026-11-27 11:12:26,683 WARNING ADOPT vi the san: adopted=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] armed=['ETH/USDT:USDT', 'XRP/USDT:USDT', 'SOL/USDT:USDT'] KHONG-arm-duoc-tren-san=[] chua-
+2026-11-27 11:12:27,850 INFO TURBO DEMO start: ('1000000MOG/USDT:USDT', '1000BONK/USDT:USDT', '1000CAT/USDT:USDT', '1000PEPE/USDT:USDT', 'AAVE/USDT:USDT', 'ADA/USDT:USDT', 'APT/USDT:USDT', 'ARB/USDT:U
+2026-11-27 11:12:57,059 WARNING SCAN warmup: cho 120s truoc vong quet (tai trong IP vua reset)
+2026-11-27 11:14:57,062 INFO SCAN batch: 12/37 cap (dot so 0)
+2026-11-27 11:15:36,374 INFO round 1 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': '
+2026-11-27 11:18:08,640 INFO SCAN batch: 12/37 cap (dot so 1)
+2026-11-27 11:18:22,125 INFO round 2 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': '
+2026-11-27 11:20:52,550 INFO SCAN batch: 12/37 cap (dot so 2)
+2026-11-27 11:21:08,769 INFO round 3 monitor={} -> [{'symbol': 'ETH/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': 'DUP_SYMBOL'}, {'symbol': 'SOL/USDT:USDT', 'status': 'SKIP_OPEN', 'reason_code': '

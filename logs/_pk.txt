@@ -1,0 +1,15 @@
+﻿
+tests\test_entry_resync.py:159:            rows = journal.pending_positions(path)
+tests\test_entry_resync.py:167:            self.assertEqual(journal.pending_positions(path), [])
+tests\test_entry_resync.py:178:        self.assertTrue(journal.matches_pending(self.rows, pair="ETH/USDT:USDT",
+tests\test_entry_resync.py:183:        self.assertTrue(journal.matches_pending(self.rows, pair="ETH/USDT:USDT",
+tests\test_entry_resync.py:188:        self.assertFalse(journal.matches_pending(self.rows, pair="ETH/USDT:USDT",
+tests\test_entry_resync.py:192:        self.assertFalse(journal.matches_pending(self.rows, pair="ETH/USDT:USDT",
+tests\test_entry_resync.py:196:        self.assertFalse(journal.matches_pending(self.rows, pair="BTC/USDT:USDT",
+tests\test_entry_resync.py:200:        self.assertTrue(journal.matches_pending(self.rows, pair="ETH/USDT:USDT",
+tests\test_entry_resync.py:204:        self.assertFalse(journal.matches_pending([], pair="ETH/USDT:USDT",
+tests\test_entry_resync.py:229:            self.assertTrue(journal.matches_pending(rows, pair="SOL/USDT:USDT",
+tests\test_journal_void.py:116:            keys = journal.pending_keys(path)
+tests\test_journal_void.py:127:            self.assertEqual(journal.pending_keys(path), set())
+
+

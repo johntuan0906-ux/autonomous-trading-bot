@@ -1,0 +1,16 @@
+﻿== _s7t ==
+Ran 1777 tests in 99.207s
+OK (skipped=4)
+== _s7l ==
+Ran 1775 tests in 71.345s
+OK (skipped=4)
+== _g3t2 ==
+  KET LUAN: tai lieu khop code (so lieu + ten tool + ma deu dung)
+== _g3l2 ==
+  KET LUAN: tai lieu khop code (so lieu + ten tool + ma deu dung)
+== _g1t2 ==
+=== KIEM TRA BUG CATALOG | 75 lop | 321 test chot | 81 file test ===
+  KET LUAN: OK
+== _g1l2 ==
+=== KIEM TRA BUG CATALOG | 75 lop | 321 test chot | 81 file test ===
+  KET LUAN: OK

@@ -1,0 +1,11 @@
+﻿python : .................
+At line:1 char:61
++ ... ading-bot'; python -m unittest tests.test_monitor_report 2>&1 | Selec ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (.................:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+----------------------------------------------------------------------
+Ran 17 tests in 0.065s
+
+OK

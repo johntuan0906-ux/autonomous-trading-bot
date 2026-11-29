@@ -1,0 +1,9 @@
+﻿git : To https://github.com/johntuan0906-ux/atb-live.git
+At line:1 char:125
++ ... xt; "p1=$LASTEXITCODE"; git -C atb-live push origin HEAD 2>&1 | Out-F ...
++                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (To https://gith...ux/atb-live.git:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   1b136be..af69b9f  HEAD -> master
+af69b9f fix(journal): B-075 entry = gia khop that + B-076 chan OPEN lap ADOPT (pending match) + B-077 match_pairs theo huong; 26 test

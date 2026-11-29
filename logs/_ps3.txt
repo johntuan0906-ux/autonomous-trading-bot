@@ -1,0 +1,8 @@
+﻿git : To github.com:johntuan0906-ux/autonomous-trading-bot.git
+At line:1 char:38
++ ... d 'c:\Users\User\.vscode\Projects'; git push origin HEAD 2>&1 | Out-F ...
++                                         ~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (To github.com:j...trading-bot.git:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   b9c5ef0..70ab785  HEAD -> test-ai-agents

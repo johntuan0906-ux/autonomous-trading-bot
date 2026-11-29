@@ -3,9 +3,9 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 30/11/2026 06:27:26 · commit `4422831`
+- **Cập nhật**: 30/11/2026 06:57:26 · commit `cda6928`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22700` · round `3573` · nhịp tim cách đây 36.0s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `22700` · round `3600` · nhịp tim cách đây 31.4s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
@@ -15,11 +15,11 @@
 |---|---|---|---|---|---|---|
 | 7 ngày | 21 | 57.14 | 1.329 | 1.362 | 0.1504 | 13.65 |
 | 14 ngày | 42 | 59.52 | 3.312 | 3.136 | 0.6496 | 96.45 |
-| 30 ngày | 184 | 44.02 | 1.966 | 1.124 | 0.3529 | 44.47 |
+| 30 ngày | 183 | 44.26 | 1.996 | 1.164 | 0.3604 | 56.66 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF($) cua so 30 ngay [lenh BOT] = 1.074 < 1.1
+- `live_ready.py`: **HOAN THANH**
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 

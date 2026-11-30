@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 30/11/2026 12:27:29 · commit `cd50209`
+- **Cập nhật**: 30/11/2026 12:57:30 · commit `96a68d2`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `1130` · nhịp tim cách đây 4.9s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3266.2 USDT
+- **Bot**: pid `9196` · round `1138` · nhịp tim cách đây 12.8s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 3267.25 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3100 lệnh đóng, WR 41.19%, E(R) 0.2362, PnL -963.03$)
@@ -15,11 +15,11 @@
 |---|---|---|---|---|---|---|
 | 7 ngày | 24 | 54.17 | 1.114 | 1.138 | 0.0558 | 6.37 |
 | 14 ngày | 45 | 57.78 | 2.832 | 2.665 | 0.5658 | 89.17 |
-| 30 ngày | 186 | 44.09 | 1.939 | 1.139 | 0.3448 | 49.38 |
+| 30 ngày | 184 | 44.57 | 1.999 | 1.18 | 0.3597 | 61.72 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay [lenh BOT] = 1.061 < 1.2; PF($) cua so 7 ngay [lenh BOT] = 1.080 < 1.1; PF($) cua so 30 ngay [lenh BOT] = 1.091 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay [lenh BOT] = 1.061 < 1.2; PF($) cua so 7 ngay [lenh BOT] = 1.080 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -43,7 +43,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| ACE/USDT:USDT | SHORT | 823.0 | 0.0809 | 0.08576 | 0.07118 | False | False | 0.494 |
+| ACE/USDT:USDT | SHORT | 823.0 | 0.0809 | 0.08576 | 0.07118 | False | False | 0.514 |
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.439 |
 | MORPHO/USDT:USDT | SHORT | 75.2 | 1.5204 | 1.573572 | 1.414056 | False | False | 0.0 |
 | ZRO/USDT:USDT | LONG | 71.0 | 1.1133 | 1.056978 | 1.225944 | False | False | 0.653 |

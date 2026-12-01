@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 01/12/2026 09:57:43 · commit `b46fbd0`
+- **Cập nhật**: 01/12/2026 10:27:44 · commit `958f7bd`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `1474` · nhịp tim cách đây 4.2s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3266.23 USDT
+- **Bot**: pid `22700` · round `5089` · nhịp tim cách đây 11.0s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3100 lệnh đóng, WR 41.19%, E(R) 0.2362, PnL -963.03$)
@@ -44,9 +44,9 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | ACE/USDT:USDT | SHORT | 576.1 | 0.0809 | 0.0808191 | 0.07118 | True | True | 1.872 |
-| APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.469 |
-| MORPHO/USDT:USDT | SHORT | 75.2 | 1.5204 | 1.573572 | 1.414056 | False | False | 0.574 |
-| ZRO/USDT:USDT | LONG | 71.0 | 1.1133 | 1.056978 | 1.225944 | False | False | 0.676 |
+| APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.474 |
+| METIS/USDT:USDT | LONG | 54.75 | 2.149 | 2.07595 | 2.2951 | False | False | 0.0 |
+| ZRO/USDT:USDT | LONG | 71.0 | 1.1133 | 1.056978 | 1.225944 | False | False | 0.723 |
 
 ---
 

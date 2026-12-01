@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/12/2026 04:27:56 · commit `268402f`
+- **Cập nhật**: 02/12/2026 04:57:56 · commit `6e8730e`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22700` · round `6062` · nhịp tim cách đây 0.3s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `22700` · round `6089` · nhịp tim cách đây 2.6s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3101 lệnh đóng, WR 41.21%, E(R) 0.2362, PnL -962.4$)
+## Hiệu suất (journal: 3102 lệnh đóng, WR 41.23%, E(R) 0.2362, PnL -961.12$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 20 | 50.0 | 0.671 | 0.691 | -0.1758 | -13.03 |
-| 14 ngày | 39 | 58.97 | 2.591 | 2.255 | 0.5603 | 67.2 |
-| 30 ngày | 179 | 46.37 | 1.971 | 1.277 | 0.3426 | 87.74 |
+| 7 ngày | 21 | 52.38 | 0.701 | 0.721 | -0.1522 | -11.75 |
+| 14 ngày | 40 | 60.0 | 2.614 | 2.279 | 0.5543 | 68.48 |
+| 30 ngày | 180 | 46.67 | 1.977 | 1.281 | 0.3424 | 89.02 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.671 < 1.2; PF($) cua so 7 ngay = 0.691 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.701 < 1.2; PF($) cua so 7 ngay = 0.721 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 792 lần cập nhật trọng số · Hội đồng AI: **3 model**
+- Learner: 793 lần cập nhật trọng số · Hội đồng AI: **3 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -39,14 +39,13 @@
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
-## Vị thế đang quản lý (4)
+## Vị thế đang quản lý (3)
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | ACE/USDT:USDT | LONG | 575.0 | 0.0808 | 0.075734 | 0.096632 | False | False | 0.829 |
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.538 |
 | METIS/USDT:USDT | LONG | 54.75 | 2.149 | 2.07595 | 2.2951 | False | False | 0.356 |
-| ZRO/USDT:USDT | LONG | 49.7 | 1.1133 | 1.1144133 | 1.225944 | True | True | 1.026 |
 
 ---
 

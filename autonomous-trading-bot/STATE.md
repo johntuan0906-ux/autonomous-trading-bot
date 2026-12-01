@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 01/12/2026 15:27:47 · commit `988fb98`
+- **Cập nhật**: 01/12/2026 15:57:47 · commit `0a0a2a1`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `1562` · nhịp tim cách đây 23.4s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3262.32 USDT
+- **Bot**: pid `22700` · round `5387` · nhịp tim cách đây 8.1s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3100 lệnh đóng, WR 41.19%, E(R) 0.2362, PnL -963.03$)
+## Hiệu suất (journal: 3101 lệnh đóng, WR 41.21%, E(R) 0.2362, PnL -962.4$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 20 | 50.0 | 0.841 | 0.863 | -0.0849 | -5.77 |
-| 14 ngày | 38 | 57.89 | 2.579 | 2.243 | 0.5709 | 66.57 |
-| 30 ngày | 178 | 46.07 | 1.969 | 1.275 | 0.3436 | 87.11 |
+| 7 ngày | 21 | 52.38 | 0.856 | 0.878 | -0.0734 | -5.14 |
+| 14 ngày | 39 | 58.97 | 2.591 | 2.255 | 0.5603 | 67.2 |
+| 30 ngày | 179 | 46.37 | 1.971 | 1.277 | 0.3426 | 87.74 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.841 < 1.2; PF($) cua so 7 ngay = 0.863 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.856 < 1.2; PF($) cua so 7 ngay = 0.878 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 791 lần cập nhật trọng số · Hội đồng AI: **3 model**
+- Learner: 792 lần cập nhật trọng số · Hội đồng AI: **3 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -43,7 +43,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| ACE/USDT:USDT | SHORT | 576.1 | 0.0809 | 0.0808191 | 0.07118 | True | True | 1.872 |
+| ACE/USDT:USDT | LONG | 575.0 | 0.0808 | 0.075734 | 0.096632 | False | False | 0.0 |
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.538 |
 | METIS/USDT:USDT | LONG | 54.75 | 2.149 | 2.07595 | 2.2951 | False | False | 0.151 |
 | ZRO/USDT:USDT | LONG | 71.0 | 1.1133 | 1.056978 | 1.225944 | False | False | 0.948 |

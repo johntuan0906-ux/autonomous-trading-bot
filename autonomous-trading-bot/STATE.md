@@ -3,9 +3,9 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 01/12/2026 16:57:48 · commit `d8b87c6`
+- **Cập nhật**: 01/12/2026 17:27:48 · commit `013fd87`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22700` · round `5441` · nhịp tim cách đây 23.7s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `22700` · round `5468` · nhịp tim cách đây 38.5s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
@@ -13,13 +13,13 @@
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 21 | 52.38 | 0.856 | 0.878 | -0.0734 | -5.14 |
+| 7 ngày | 20 | 50.0 | 0.671 | 0.691 | -0.1758 | -13.03 |
 | 14 ngày | 39 | 58.97 | 2.591 | 2.255 | 0.5603 | 67.2 |
 | 30 ngày | 179 | 46.37 | 1.971 | 1.277 | 0.3426 | 87.74 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.856 < 1.2; PF($) cua so 7 ngay = 0.878 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.671 < 1.2; PF($) cua so 7 ngay = 0.691 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 

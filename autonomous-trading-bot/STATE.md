@@ -3,9 +3,9 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 01/12/2026 20:57:50 · commit `6185168`
+- **Cập nhật**: 01/12/2026 21:27:50 · commit `08bb6d6`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22700` · round `5656` · nhịp tim cách đây 38.4s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `22700` · round `5683` · nhịp tim cách đây 39.3s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
@@ -43,7 +43,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| ACE/USDT:USDT | LONG | 575.0 | 0.0808 | 0.075734 | 0.096632 | False | False | 0.493 |
+| ACE/USDT:USDT | LONG | 575.0 | 0.0808 | 0.075734 | 0.096632 | False | False | 0.829 |
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.538 |
 | METIS/USDT:USDT | LONG | 54.75 | 2.149 | 2.07595 | 2.2951 | False | False | 0.356 |
 | ZRO/USDT:USDT | LONG | 49.7 | 1.1133 | 1.1144133 | 1.225944 | True | True | 1.026 |

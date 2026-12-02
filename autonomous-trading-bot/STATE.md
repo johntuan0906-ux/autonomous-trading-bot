@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/12/2026 17:58:05 · commit `0f57793`
+- **Cập nhật**: 02/12/2026 18:28:05 · commit `12249dd`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `1984` · nhịp tim cách đây 87.2s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3261.08 USDT
+- **Bot**: pid `9196` · round `1992` · nhịp tim cách đây 98.0s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 3259.46 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3103 lệnh đóng, WR 41.22%, E(R) 0.2358, PnL -965.17$)
+## Hiệu suất (journal: 3104 lệnh đóng, WR 41.24%, E(R) 0.2358, PnL -964.33$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 21 | 52.38 | 0.701 | 0.72 | -0.1528 | -11.8 |
-| 14 ngày | 41 | 58.54 | 2.435 | 2.119 | 0.5161 | 64.43 |
-| 30 ngày | 181 | 46.41 | 1.945 | 1.265 | 0.3349 | 84.97 |
+| 7 ngày | 22 | 54.55 | 0.727 | 0.74 | -0.1327 | -10.96 |
+| 14 ngày | 42 | 59.52 | 2.454 | 2.133 | 0.5106 | 65.27 |
+| 30 ngày | 182 | 46.7 | 1.95 | 1.267 | 0.3347 | 85.81 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.701 < 1.2; PF($) cua so 7 ngay = 0.720 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay [lenh BOT] = 0.669 < 1.2; PF($) cua so 7 ngay [lenh BOT] = 0.676 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -43,9 +43,9 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| ACE/USDT:USDT | LONG | 402.5 | 0.0808 | 0.0808808 | 0.096632 | True | True | 1.698 |
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.689 |
 | STRK/USDT:USDT | SHORT | 3944.7 | 0.0265 | 0.027514 | 0.024472 | False | False | 0.0 |
+| TRB/USDT:USDT | LONG | 7.1 | 13.449 | 12.888498 | 14.570004 | False | False | 0.0 |
 | VVV/USDT:USDT | SHORT | 3.78 | 24.705 | 25.761102 | 22.592796 | False | False | 0.365 |
 
 ---

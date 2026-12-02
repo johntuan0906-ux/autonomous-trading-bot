@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/12/2026 20:58:07 · commit `cd8725f`
+- **Cập nhật**: 02/12/2026 21:28:08 · commit `01427d4`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `2032` · nhịp tim cách đây 49.2s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3259.69 USDT
+- **Bot**: pid `9196` · round `2040` · nhịp tim cách đây 13.7s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 3260.18 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3107 lệnh đóng, WR 41.2%, E(R) 0.2355, PnL -964.33$)
@@ -44,8 +44,8 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.689 |
-| STRK/USDT:USDT | SHORT | 3944.7 | 0.0265 | 0.027514 | 0.024472 | False | False | 0.197 |
-| TRB/USDT:USDT | LONG | 7.1 | 13.449 | 12.888498 | 14.570004 | False | False | 0.141 |
+| STRK/USDT:USDT | SHORT | 3944.7 | 0.0265 | 0.027514 | 0.024472 | False | False | 0.296 |
+| TRB/USDT:USDT | LONG | 7.1 | 13.449 | 12.888498 | 14.570004 | False | False | 0.178 |
 | VVV/USDT:USDT | SHORT | 3.78 | 24.705 | 25.761102 | 22.592796 | False | False | 0.365 |
 
 ---

@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/12/2026 15:28:04 · commit `8fd9cb0`
+- **Cập nhật**: 02/12/2026 15:58:04 · commit `bf2c0fa`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `1944` · nhịp tim cách đây 86.9s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3264.5 USDT
+- **Bot**: pid `9196` · round `1952` · nhịp tim cách đây 86.6s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 3263.37 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3102 lệnh đóng, WR 41.23%, E(R) 0.2362, PnL -961.12$)
@@ -44,7 +44,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | ACE/USDT:USDT | LONG | 402.5 | 0.0808 | 0.0808808 | 0.096632 | True | True | 1.698 |
-| APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.646 |
+| APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.689 |
 | METIS/USDT:USDT | LONG | 54.75 | 2.149 | 2.07595 | 2.2951 | False | False | 0.356 |
 | VVV/USDT:USDT | SHORT | 3.78 | 24.705 | 25.761102 | 22.592796 | False | False | 0.365 |
 

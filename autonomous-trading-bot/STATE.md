@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 03/12/2026 16:28:24 · commit `eb543ad`
+- **Cập nhật**: 03/12/2026 16:58:24 · commit `5acfd16`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `2343` · nhịp tim cách đây 8.4s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3280.3 USDT
+- **Bot**: pid `9196` · round `2351` · nhịp tim cách đây 22.2s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 3285.14 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3111 lệnh đóng, WR 41.18%, E(R) 0.2379, PnL -957.41$)
+## Hiệu suất (journal: 3114 lệnh đóng, WR 41.23%, E(R) 0.239, PnL -941.42$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 25 | 48.0 | 1.874 | 1.032 | 0.2675 | 0.97 |
-| 14 ngày | 49 | 53.06 | 2.992 | 2.253 | 0.6048 | 72.19 |
-| 30 ngày | 187 | 45.45 | 2.081 | 1.273 | 0.3657 | 84.16 |
+| 7 ngày | 28 | 53.57 | 2.396 | 1.563 | 0.3816 | 16.96 |
+| 14 ngày | 52 | 55.77 | 3.261 | 2.531 | 0.6468 | 88.17 |
+| 30 ngày | 190 | 46.32 | 2.145 | 1.324 | 0.381 | 100.14 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF($) cua so 7 ngay = 1.032 < 1.1
+- `live_ready.py`: **HOAN THANH**
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 795 lần cập nhật trọng số · Hội đồng AI: **2 model**
+- Learner: 797 lần cập nhật trọng số · Hội đồng AI: **2 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -39,14 +39,16 @@
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
-## Vị thế đang quản lý (4)
+## Vị thế đang quản lý (6)
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.909 |
-| DOT/USDT:USDT | SHORT | 124.67 | 0.6595 | 0.6588404999999999 | 0.614584 | True | True | 1.198 |
-| LDO/USDT:USDT | SHORT | 359.0 | 0.2246 | 0.235724 | 0.202352 | False | False | 0.009 |
-| S/USDT:USDT | SHORT | 2681.7 | 0.0277 | 0.0276723 | 0.025612 | True | True | 1.628 |
+| DOT/USDT:USDT | SHORT | 0.1 | 0.6595 | 0.6588404999999999 | 0.614584 | True | True | 1.741 |
+| LDO/USDT:USDT | SHORT | 359.0 | 0.2246 | 0.235724 | 0.202352 | False | False | 0.728 |
+| MAGIC/USDT:USDT | SHORT | 1010.1 | 0.064 | 0.06796 | 0.05608 | False | False | 0.202 |
+| MUBARAK/USDT:USDT | SHORT | 2732.0 | 0.02203 | 0.023494 | 0.019102 | False | False | 0.116 |
+| S/USDT:USDT | SHORT | 1.0 | 0.0277 | 0.02736 | 0.02178 | False | False | 0.0 |
 
 ---
 

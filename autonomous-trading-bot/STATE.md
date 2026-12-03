@@ -3,19 +3,19 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 03/12/2026 17:58:25 · commit `b951615`
+- **Cập nhật**: 03/12/2026 18:28:25 · commit `b448000`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `2367` · nhịp tim cách đây 39.2s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3282.5 USDT
+- **Bot**: pid `68644` · round `237` · nhịp tim cách đây 29.8s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3116 lệnh đóng, WR 41.27%, E(R) 0.239, PnL -938.62$)
+## Hiệu suất (journal: 3117 lệnh đóng, WR 41.26%, E(R) 0.2386, PnL -942.63$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 30 | 56.67 | 2.488 | 1.657 | 0.3796 | 19.76 |
-| 14 ngày | 54 | 57.41 | 3.308 | 2.58 | 0.6359 | 90.98 |
-| 30 ngày | 192 | 46.88 | 2.156 | 1.333 | 0.3807 | 102.95 |
+| 7 ngày | 31 | 54.84 | 2.2 | 1.462 | 0.335 | 15.75 |
+| 14 ngày | 55 | 56.36 | 3.099 | 2.412 | 0.6061 | 86.97 |
+| 30 ngày | 193 | 46.63 | 2.122 | 1.316 | 0.3735 | 98.94 |
 
 ## Cổng sang LIVE
 
@@ -26,7 +26,7 @@
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 797 lần cập nhật trọng số · Hội đồng AI: **2 model**
+- Learner: 798 lần cập nhật trọng số · Hội đồng AI: **2 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -39,11 +39,10 @@
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
-## Vị thế đang quản lý (4)
+## Vị thế đang quản lý (3)
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.909 |
 | LDO/USDT:USDT | SHORT | 359.0 | 0.2246 | 0.235724 | 0.202352 | False | False | 0.728 |
 | MAGIC/USDT:USDT | SHORT | 1010.1 | 0.064 | 0.06796 | 0.05608 | False | False | 0.227 |
 | MUBARAK/USDT:USDT | SHORT | 2732.0 | 0.02203 | 0.023494 | 0.019102 | False | False | 0.273 |

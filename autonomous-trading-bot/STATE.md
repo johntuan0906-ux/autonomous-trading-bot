@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 03/12/2026 17:28:25 · commit `73fb0a0`
+- **Cập nhật**: 03/12/2026 17:58:25 · commit `b951615`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `2359` · nhịp tim cách đây 27.9s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3281.58 USDT
+- **Bot**: pid `9196` · round `2367` · nhịp tim cách đây 39.2s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 3282.5 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3116 lệnh đóng, WR 41.27%, E(R) 0.239, PnL -938.62$)
@@ -45,8 +45,8 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 |---|---|---|---|---|---|---|---|---|
 | APR/USDT:USDT | LONG | 1722.0 | 0.02969 | 0.027368 | 0.034334 | False | False | 0.909 |
 | LDO/USDT:USDT | SHORT | 359.0 | 0.2246 | 0.235724 | 0.202352 | False | False | 0.728 |
-| MAGIC/USDT:USDT | SHORT | 1010.1 | 0.064 | 0.06796 | 0.05608 | False | False | 0.202 |
-| MUBARAK/USDT:USDT | SHORT | 2732.0 | 0.02203 | 0.023494 | 0.019102 | False | False | 0.143 |
+| MAGIC/USDT:USDT | SHORT | 1010.1 | 0.064 | 0.06796 | 0.05608 | False | False | 0.227 |
+| MUBARAK/USDT:USDT | SHORT | 2732.0 | 0.02203 | 0.023494 | 0.019102 | False | False | 0.273 |
 
 ---
 

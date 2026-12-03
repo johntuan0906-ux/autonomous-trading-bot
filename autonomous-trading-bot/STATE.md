@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 03/12/2026 13:58:22 · commit `29c1b57`
+- **Cập nhật**: 03/12/2026 14:28:23 · commit `084418d`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9196` · round `2303` · nhịp tim cách đây 83.7s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3279.26 USDT
+- **Bot**: pid `68644` · round `21` · nhịp tim cách đây 27.0s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 1000.0 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3111 lệnh đóng, WR 41.18%, E(R) 0.2379, PnL -957.41$)
@@ -26,7 +26,7 @@
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 795 lần cập nhật trọng số · Hội đồng AI: **3 model**
+- Learner: 795 lần cập nhật trọng số · Hội đồng AI: **2 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 

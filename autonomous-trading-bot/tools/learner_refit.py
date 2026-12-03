@@ -24,8 +24,10 @@ Chi dung stdlib (hoi dong da quyet "khong them phu thuoc ngoai").
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
+import os
 import shutil
 import sys
 import time
@@ -44,6 +46,9 @@ DEFAULT_HOLDOUT = 0.2
 DEFAULT_L2 = 0.01
 DEFAULT_ITERS = 600
 DEFAULT_LR = 0.5
+DEFAULT_L2_GRID = (0.01, 0.05, 0.2, 0.5, 1.0, 2.0)
+DEFAULT_K_GRID = (1, 3, 5, 10, len(FEATURES))
+DEFAULT_WORKERS = max(1, min(8, os.cpu_count() or 4))
 #: Duoi so lenh nay thi KHONG fit (khong du du lieu ⇒ giu trung tinh).
 MIN_TRAIN = 80
 
@@ -109,27 +114,80 @@ def vector(feats: dict, direction: str) -> dict:
 
 
 def fit(rows: list, *, l2: float = DEFAULT_L2, iters: int = DEFAULT_ITERS,
-        lr: float = DEFAULT_LR) -> dict:
+        lr: float = DEFAULT_LR, active_features=None) -> dict:
     """Logistic regression (L2) bang gradient batch. Tra {w, b, loss}.
 
     Dung `.get(k, 0.0)` khi doc feature ⇒ chiu duoc vector THIEU khoa (test/du lieu cu).
     """
+    active = tuple(active_features) if active_features is not None else FEATURES
     w = {k: 0.0 for k in FEATURES}
     b = 0.0
     n = max(len(rows), 1)
+    step = float(lr) / max(1.0, 1.0 + float(lr) * max(0.0, float(l2)))
     for _ in range(int(iters)):
-        gw = {k: 0.0 for k in FEATURES}
+        gw = {k: 0.0 for k in active}
         gb = 0.0
         for f, y in rows:
-            p = sigmoid(b + sum(w[k] * f.get(k, 0.0) for k in FEATURES))
+            p = sigmoid(b + sum(w[k] * f.get(k, 0.0) for k in active))
             err = y - p
-            for k in FEATURES:
+            for k in active:
                 gw[k] += err * f.get(k, 0.0)
             gb += err
-        for k in FEATURES:
-            w[k] += lr * (gw[k] / n - l2 * w[k])
-        b += lr * (gb / n)
+        for k in active:
+            w[k] += step * (gw[k] / n - l2 * w[k])
+        b += step * (gb / n)
     return {"w": w, "b": b, "loss": logloss(rows, w, b)}
+
+
+def rank_features(rows: list) -> list:
+    """Xep hang FEATURES theo do tuong quan don bien tren tap `rows` (khong nhin holdout)."""
+    if not rows:
+        return list(FEATURES)
+    n = len(rows)
+    y_bar = sum(y for _f, y in rows) / n
+    scores = {}
+    for k in FEATURES:
+        cov = sum(float(f.get(k, 0.0) or 0.0) * (y - y_bar) for f, y in rows) / n
+        scores[k] = abs(cov)
+    return [k for k, _ in sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+def tune_walk_forward(train: list, *, l2_grid=DEFAULT_L2_GRID, k_grid=DEFAULT_K_GRID,
+                      iters: int = 250, lr: float = DEFAULT_LR,
+                      workers: int = DEFAULT_WORKERS) -> dict:
+    """Quet da luong CPU (walk-forward 2 fold tren `train`) chon `(l2, top_k_features)` tot nhat."""
+    n = len(train)
+    if n < 30:
+        m = fit(train, l2=DEFAULT_L2, iters=iters, lr=lr)
+        return {**m, "best_l2": DEFAULT_L2, "best_k": len(FEATURES), "wf_logloss": m["loss"]}
+    c1, c2 = int(n * 0.5), int(n * 0.75)
+    folds = [(train[:c1], train[c1:c2]), (train[:c2], train[c2:])]
+    folds = [(tr, va) for tr, va in folds if tr and va]
+    cands = [(float(l2), min(len(FEATURES), max(1, int(k))))
+             for l2 in l2_grid for k in k_grid]
+
+    def _eval_cand(cand: tuple) -> tuple:
+        l2_v, k_v = cand
+        tot, w_sum = 0.0, 0
+        for tr_f, va_f in folds:
+            ranked_f = rank_features(tr_f)[:k_v]
+            m_f = fit(tr_f, l2=l2_v, iters=iters, lr=lr, active_features=ranked_f)
+            tot += logloss(va_f, m_f["w"], m_f["b"]) * len(va_f)
+            w_sum += len(va_f)
+        return (tot / max(1, w_sum), l2_v, k_v)
+
+    max_w = max(1, min(int(workers or 1), len(cands)))
+    if max_w > 1:
+        with ThreadPoolExecutor(max_workers=max_w) as ex:
+            scored = list(ex.map(_eval_cand, cands))
+    else:
+        scored = [_eval_cand(c) for c in cands]
+    wf_loss, best_l2, best_k = min(scored, key=lambda x: (round(x[0], 6), -x[1], x[2]))
+    active = rank_features(train)[:best_k]
+    m_final = fit(train, l2=best_l2, iters=iters, lr=lr, active_features=active)
+    return {**m_final, "best_l2": best_l2, "best_k": best_k,
+            "active_features": active, "wf_logloss": round(wf_loss, 4)}
+
 
 
 def logloss(rows: list, w: dict, b: float) -> float:
@@ -151,7 +209,8 @@ def edge_of(f: dict, w: dict, b: float) -> float:
 
 def refit_one(name: str, base: Path, *, holdout: float = DEFAULT_HOLDOUT,
               l2: float = DEFAULT_L2, iters: int = DEFAULT_ITERS, lr: float = DEFAULT_LR,
-              min_train: int = MIN_TRAIN, write: bool = False) -> dict:
+              min_train: int = MIN_TRAIN, write: bool = False,
+              tune: bool = False, workers: int = DEFAULT_WORKERS) -> dict:
     """Fit + kiem dinh 1 instance. Tra bao cao (chi ghi khi `write=True`)."""
     prs = load_pairs(Path(base) / "logs" / "journal.jsonl")
     rows = [(vector(f, d), 1.0 if pnl > 0 else 0.0) for f, d, pnl in prs]
@@ -168,10 +227,19 @@ def refit_one(name: str, base: Path, *, holdout: float = DEFAULT_HOLDOUT,
         base_tr = sum(y for _f, y in train) / len(train)
         base_te = sum(y for _f, y in test) / len(test)
         rep["base_rate_train"], rep["base_rate_test"] = round(base_tr, 4), round(base_te, 4)
-        m = fit(train, l2=l2, iters=iters, lr=lr)
+        if tune:
+            m = tune_walk_forward(train, iters=min(int(iters), 250), lr=lr, workers=workers)
+            rep["best_l2"] = m.get("best_l2", l2)
+            rep["best_k"] = m.get("best_k", len(FEATURES))
+            min_gain = 0.002
+        else:
+            m = fit(train, l2=l2, iters=iters, lr=lr)
+            rep["best_l2"] = l2
+            rep["best_k"] = len(FEATURES)
+            min_gain = 0.0
         w, b = m["w"], m["b"]
         ll_model, ll_base = logloss(test, w, b), logloss(test, {}, logit(base_tr))
-        if ll_model >= ll_base:
+        if ll_model >= ll_base - min_gain:
             # LUOI AN TOAN: khong thang duoc "luon doan base-rate" ⇒ TRUNG TINH, khong chan ai.
             w, b = {k: 0.0 for k in FEATURES}, logit(base_tr)
             rep["neutral"] = True
@@ -193,7 +261,9 @@ def refit_one(name: str, base: Path, *, holdout: float = DEFAULT_HOLDOUT,
                 "ts": time.time(),
                 "refit": {"neutral": bool(rep["neutral"]), "holdout": float(holdout),
                           "logloss_model": rep.get("logloss_model"),
-                          "logloss_base": rep.get("logloss_base")}}
+                          "logloss_base": rep.get("logloss_base"),
+                          "best_l2": rep.get("best_l2"),
+                          "best_k": rep.get("best_k")}}
         lp.parent.mkdir(parents=True, exist_ok=True)
         lp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         rep["written"] = str(lp)
@@ -245,6 +315,10 @@ def main(argv=None) -> int:
     ap.add_argument("--iters", type=int, default=DEFAULT_ITERS)
     ap.add_argument("--lr", type=float, default=DEFAULT_LR)
     ap.add_argument("--min-train", type=int, default=MIN_TRAIN)
+    ap.add_argument("--tune", action="store_true",
+                    help="quet da luong CPU (walk-forward L2 + top-K feature) tren tap train")
+    ap.add_argument("--workers", type=int, default=DEFAULT_WORKERS,
+                    help="so luong CPU cho --tune (mac dinh %d)" % DEFAULT_WORKERS)
     ap.add_argument("--write", action="store_true", help="ghi logs/learner.json (co backup)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
@@ -255,7 +329,8 @@ def main(argv=None) -> int:
     elif args.target == "live":
         dirs = {"LIVE": live_dir()}
     reps = [refit_one(n, b, holdout=args.holdout, l2=args.l2, iters=args.iters, lr=args.lr,
-                      min_train=args.min_train, write=args.write) for n, b in dirs.items()]
+                      min_train=args.min_train, write=args.write,
+                      tune=args.tune, workers=args.workers) for n, b in dirs.items()]
     if args.json:
         print(json.dumps(reps, ensure_ascii=False, indent=1))
     else:

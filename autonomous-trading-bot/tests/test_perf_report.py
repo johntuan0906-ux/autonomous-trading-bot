@@ -80,6 +80,18 @@ class TestChiSo(unittest.TestCase):
         self.assertEqual(PR.calmar(30.0, 0.01), 0.0)
         self.assertTrue(any("Calmar" in n for n in PR._notes([0.1, -0.1], 0.01)))
 
+    def test_deflated_sharpe_chong_overfit_nhieu_trial(self):
+        self.assertEqual(PR.deflated_sharpe([0.01, 0.02]), 0.0, "< 3 mau => 0")
+        self.assertEqual(PR.deflated_sharpe([0.01, 0.01, 0.01]), 0.0, "sd=0 => 0")
+        rets = [0.012, 0.015, -0.004, 0.018, 0.009, 0.014, -0.002, 0.011, 0.016, 0.013]
+        dsr_1 = PR.deflated_sharpe(rets, n_trials=1)
+        dsr_8 = PR.deflated_sharpe(rets, n_trials=8)
+        dsr_100 = PR.deflated_sharpe(rets, n_trials=100)
+        self.assertGreater(dsr_1, dsr_8, "thu nhieu setup hon => DSR phai giam")
+        self.assertGreater(dsr_8, dsr_100)
+        self.assertGreaterEqual(dsr_100, 0.0)
+        self.assertLessEqual(dsr_1, 1.0)
+
 
 class TestJournalThat(unittest.TestCase):
     def setUp(self):

@@ -126,6 +126,64 @@ class TestFloorMinNotional(unittest.TestCase):
         self.assertEqual(TD.qty_for_min_notional(1.0, 5.0, 0.0), 0.0)
 
 
+class TestBoQuaViTheTrungLapNgoaiBot(unittest.TestCase):
+    """Vi the mo tay/ngoai bot tren san: bo qua cap trung lap, KHONG chiem slot MAX_POSITIONS,
+    de bot tiep tuc xet cap khac con phang.
+    """
+
+    def test_phan_biet_state_bot_va_lenh_tay(self):
+        import position_sync as PS
+        self.assertTrue(PS.is_bot_state({"qty": 0.08, "strategy": "NONE"}))
+        self.assertTrue(PS.is_bot_state({"qty": 10.0, "strategy": "B_BREAKOUT_RETEST"}))
+        self.assertFalse(PS.is_bot_state({"qty": 0.09, "strategy": ""}))
+        self.assertFalse(PS.is_bot_state({"qty": 0.0, "strategy": "NONE"}))
+        self.assertFalse(PS.is_bot_state(None))
+
+        payload = {"trades": {
+            "HYPE/USDT:USDT": {"qty": 0.08, "strategy": "NONE"},
+            "SOL/USDT:USDT": {"qty": 0.09, "strategy": ""},
+        }}
+        filtered = TD.filter_bot_managed(payload, adopt_external=False)
+        self.assertEqual(list(filtered["trades"]), ["HYPE/USDT:USDT"])
+
+    def test_adopt_external_false_bo_qua_lenh_tay_va_giu_slot_cho_cap_khac(self):
+        import position_sync as PS
+        ex = SimpleNamespace(
+            fetch_protection=lambda s: {"sl": 60.0, "tp": 75.0},
+            stop_tp_orders=lambda *a, **kw: {"sl_id": "s1", "tp_id": "t1"},
+            position_qty=lambda s, direction=None: 1.0,
+        )
+        bot = SimpleNamespace(
+            cfg=SimpleNamespace(sl_atr_mult=6.0, tp_atr_mult=12.0),
+            exchange=ex,
+            portfolio=SimpleNamespace(positions={}),
+            managed={},
+        )
+        rows = [
+            {"symbol": "HYPE/USDT:USDT", "side": "long", "contracts": 0.08, "entryPrice": 64.5},
+            {"symbol": "SOL/USDT:USDT", "side": "long", "contracts": 0.09, "entryPrice": 73.7},
+            {"symbol": "ETH/USDT:USDT", "side": "long", "contracts": 0.005, "entryPrice": 1669.0},
+        ]
+        managed = {
+            "HYPE/USDT:USDT": {"entry": 64.5, "qty": 0.08, "sl": 61.5, "tp": 72.6,
+                               "initial_sl": 61.5, "init_qty": 0.08, "direction": "LONG",
+                               "strategy": "NONE"},
+            "SOL/USDT:USDT": {"entry": 73.7, "qty": 0.09, "sl": 71.0, "tp": 78.0,
+                              "initial_sl": 71.0, "init_qty": 0.09, "direction": "LONG",
+                              "strategy": ""},
+        }
+        rep = PS.adopt(bot, rows, managed=managed, adopt_external=False)
+        self.assertEqual(rep["adopted"], ["HYPE/USDT:USDT"])
+        self.assertEqual(sorted(rep["external"]), ["ETH/USDT:USDT", "SOL/USDT:USDT"])
+        self.assertEqual(list(bot.portfolio.positions), ["HYPE/USDT:USDT"])
+        ext = TD.external_open_symbols(rows, bot.portfolio.positions)
+        self.assertEqual(ext, {"SOL/USDT:USDT", "ETH/USDT:USDT"})
+        # MAX_POSITIONS=4: bot chi dang giu 1 vi the cua rieng minh => con 3 slot xet cap khac
+        blocked, _ = TD.max_positions_block(_cfg(max_positions=4),
+                                            bot.portfolio.positions, "ADA/USDT:USDT")
+        self.assertFalse(blocked)
+
+
 if __name__ == "__main__":
     unittest.main()
 

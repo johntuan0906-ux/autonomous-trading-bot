@@ -772,8 +772,11 @@ class BinanceFutures:
         if self._client is None or self.dry_run:
             return []
         try:
-            return list(self._client.fetch_positions(symbols) or [])
-        except Exception:
+            res = list(self._client.fetch_positions(symbols) or [])
+            self.last_error = ""
+            return res
+        except Exception as e:
+            self.last_error = str(e)
             return []
 
     def position_qty(self, symbol: str, direction: str | None = None) -> float | None:

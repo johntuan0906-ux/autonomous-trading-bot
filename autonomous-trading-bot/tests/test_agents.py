@@ -76,6 +76,81 @@ def _layer(provider=None, tmp=None, **kw):
                         state_path=os.path.join(d, "state.json"))
 
 
+class TestRoleProviderRouting(unittest.TestCase):
+    def test_roles_use_configured_providers_and_keep_default_for_others(self):
+        tmp = tempfile.mkdtemp()
+        cfg = _cfg(agent_provider="stub", agent_model="base-model",
+                   agent_role_arbiter_provider="copilot_cli",
+                   agent_role_arbiter_model="",
+                   agent_role_reflect_provider="antigravity",
+                   agent_role_reflect_model="gemini-4-hydrogen-high")
+        primary = _FixedProvider('{"action":"ALLOW","confidence":0.8}',
+                                 model="base-model")
+        built = []
+        original = A.build_provider
+
+        def fake_build_provider(role_cfg, log=None):
+            built.append((role_cfg.agent_provider, role_cfg.agent_model))
+            provider = _FixedProvider('{"action":"ALLOW","confidence":0.8}',
+                                      model=role_cfg.agent_model)
+            provider.name = role_cfg.agent_provider
+            return provider
+
+        A.build_provider = fake_build_provider
+        try:
+            layer = A.AgentLayer(cfg, provider=primary,
+                                 journal=os.path.join(tmp, "journal.jsonl"),
+                                 state_path=os.path.join(tmp, "state.json"))
+            arbiter = layer.vote("arbiter", {"case": "arbiter"})
+            reflect = layer.vote("reflect", {"case": "reflect"})
+            critic = layer.vote("critic", {"case": "critic"})
+        finally:
+            A.build_provider = original
+
+        self.assertEqual(built, [("copilot_cli", ""),
+                                 ("antigravity", "gemini-4-hydrogen-high")])
+        self.assertEqual((arbiter.provider, arbiter.model), ("copilot_cli", ""))
+        self.assertEqual((reflect.provider, reflect.model),
+                         ("antigravity", "gemini-4-hydrogen-high"))
+        self.assertEqual((critic.provider, critic.model), ("fixed", "base-model"))
+
+    def test_antigravity_provider_can_be_built(self):
+        provider = A.build_provider(SimpleNamespace(
+            agent_provider="antigravity", agent_model="gemini-4-hydrogen-high",
+            agent_antigravity_bin="agy"))
+        self.assertIsInstance(provider, A.AntigravityCliProvider)
+        self.assertEqual(provider.model, "gemini-4-hydrogen-high")
+
+    def test_role_provider_pause_fails_open_without_call(self):
+        tmp = tempfile.mkdtemp()
+        cfg = _cfg(agent_role_arbiter_provider="copilot_cli")
+        built = []
+        original_build = A.build_provider
+        original_blocked = A._provider_blocked
+
+        def fake_build_provider(role_cfg, log=None):
+            provider = _FixedProvider('{"action":"VETO","confidence":1.0}',
+                                      model=role_cfg.agent_model)
+            provider.name = role_cfg.agent_provider
+            built.append(provider)
+            return provider
+
+        A.build_provider = fake_build_provider
+        A._provider_blocked = lambda provider, cfg: "paused"
+        try:
+            layer = A.AgentLayer(cfg, provider=_FixedProvider("{}"),
+                                 journal=os.path.join(tmp, "journal.jsonl"),
+                                 state_path=os.path.join(tmp, "state.json"))
+            decision = layer.vote("arbiter", {"case": "paused"})
+        finally:
+            A.build_provider = original_build
+            A._provider_blocked = original_blocked
+
+        self.assertEqual(decision.action, "NO_OPINION")
+        self.assertIn("paused", decision.note)
+        self.assertEqual(built[0].calls, 0)
+
+
 class TestParseDecision(unittest.TestCase):
     def test_json_hop_le(self):
         out = A.parse_decision(json.dumps({"action": "VETO", "confidence": 0.8,

@@ -1286,6 +1286,15 @@ def build_provider(cfg=None, log=None):
     """
     name = str(getattr(cfg, "agent_provider", "stub") or "stub").lower()
     model = str(getattr(cfg, "agent_model", "") or "")
+    if name == "antigravity":
+        try:
+            return AntigravityCliProvider(
+                model=model,
+                bin_path=str(getattr(cfg, "agent_antigravity_bin", "agy") or "agy"))
+        except Exception as e:  # noqa: BLE001
+            if log:
+                log.warning("agents: antigravity loi (%s) -> stub", e)
+            return StubProvider()
     if name in ("copilot_cli", "vscode_lm", "qwen_cli", "muse_cli"):
         try:
             if name == "copilot_cli":
@@ -1723,6 +1732,7 @@ class AgentLayer:
         self.max_prompt_tokens = max(200, _i(get("agent_max_prompt_tokens", 1200)))
         self.provider = provider if provider is not None else build_provider(cfg, log)
         self.model = str(getattr(self.provider, "model", "") or "")
+        self._role_providers: dict = {}
         self.budget = budget if budget is not None else AgentBudget(
             path=state_path, daily_calls=_i(get("agent_daily_calls", 200)),
             daily_budget_usd=_f(get("agent_daily_budget_usd", 1.0), 1.0),
@@ -1749,6 +1759,25 @@ class AgentLayer:
                 "budget": self.budget.snapshot(), "logged": self.logged,
                 "cache_size": len(self._cache)}
 
+    def _provider_for_role(self, role: str):
+        role_provider = str(getattr(self.cfg, f"agent_role_{role}_provider", "") or "").strip()
+        role_model = str(getattr(self.cfg, f"agent_role_{role}_model", "") or "").strip()
+        if not role_provider and not role_model:
+            return self.provider, self.model, self.timeout
+
+        provider_name = role_provider or str(
+            getattr(self.cfg, "agent_provider", "stub") or "stub")
+        model = role_model if role_provider else (role_model or self.model)
+        if role not in self._role_providers:
+            role_cfg = _CfgOverride(self.cfg, agent_provider=provider_name,
+                                    agent_model=model)
+            self._role_providers[role] = build_provider(role_cfg, self.log)
+        provider = self._role_providers[role]
+        timeout_model = model
+        if provider_name == "antigravity" and model and not model.startswith(ANTIGRAVITY_PREFIX):
+            timeout_model = ANTIGRAVITY_PREFIX + model
+        return provider, model, _timeout_for_model(self.cfg, timeout_model)
+
     # -- API chinh
     def vote(self, role: str, payload: dict) -> Decision:
         """Xin y kien 1 agent. LUON tra Decision (khong bao gio nem loi)."""
@@ -1759,7 +1788,18 @@ class AgentLayer:
         if not self.enabled():
             base.note = "agents_enabled=false"
             return base
-        key = _cache_key(role, self.model, payload or {})
+        provider, model, timeout = self._provider_for_role(role)
+        base.provider = getattr(provider, "name", "?")
+        base.model = model
+        _prov = str(getattr(provider, "name", "") or "")
+        role_route = bool(
+            str(getattr(self.cfg, f"agent_role_{role}_provider", "") or "").strip()
+            or str(getattr(self.cfg, f"agent_role_{role}_model", "") or "").strip())
+        blocked = _provider_blocked(_prov, self.cfg) if role_route else ""
+        if blocked:
+            base.note = f"provider '{_prov}' dang TAT: {blocked}"
+            return base
+        key = _cache_key(role, model, payload or {})
         hit = self._cached(key)
         if hit is not None:
             d = hit.to_dict()
@@ -1767,8 +1807,7 @@ class AgentLayer:
                       "cost_usd": 0.0})
             return Decision(**d)
         system, user = build_prompt(role, payload or {}, self.max_prompt_tokens)
-        est = cost_usd(self.model, approx_tokens(system + user), 160)
-        _prov = str(getattr(self.provider, "name", "") or "")
+        est = cost_usd(model, approx_tokens(system + user), 160)
         ok, why = self.budget.can_spend(est_cost=est, provider=_prov)
         if not ok:
             base.note = why
@@ -1777,7 +1816,7 @@ class AgentLayer:
         try:
             attempts = max(1, _i(getattr(self.cfg, "agent_retry_attempts", 2)))
             res, used_attempts = _complete_with_retry(
-                self.provider, system, user, timeout=self.timeout, attempts=attempts)
+                provider, system, user, timeout=timeout, attempts=attempts)
             parsed = parse_decision(res.get("text", ""), role=role, agent=base.agent)
             repairs = 0
             # (08/10) JSON REPAIR: model tra van ban/markdown thay vi JSON -> hoi lai 1 lan
@@ -1788,8 +1827,8 @@ class AgentLayer:
                 ok_r, _why_r = self.budget.can_spend(est_cost=est, provider=_prov)
                 if ok_r:
                     res2, used2 = _complete_with_retry(
-                        self.provider, system, user + _STRICT_SUFFIX,
-                        timeout=self.timeout, attempts=1)
+                        provider, system, user + _STRICT_SUFFIX,
+                        timeout=timeout, attempts=1)
                     used_attempts += used2
                     repairs = 1
                     parsed2 = parse_decision(res2.get("text", ""), role=role,
@@ -1803,7 +1842,7 @@ class AgentLayer:
             base.risk_flags = parsed["risk_flags"]
             base.tokens_in = _i(res.get("tokens_in"))
             base.tokens_out = _i(res.get("tokens_out"))
-            base.cost_usd = cost_usd(self.model, base.tokens_in, base.tokens_out)
+            base.cost_usd = cost_usd(model, base.tokens_in, base.tokens_out)
             base.note = "parse=" + str(parsed.get("parse"))
             if repairs:
                 base.note += f" (repair x{repairs})"

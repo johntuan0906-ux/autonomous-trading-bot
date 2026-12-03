@@ -205,6 +205,11 @@ class Settings:
     # `BTW/USDT:USDT,SOL/USDT:USDT` (nhan ca 2 dang ten).
     adopt_skip_symbols: str = field(
         default_factory=lambda: _get("ADOPT_SKIP_SYMBOLS", ""))
+    # Khi False: vi the mo tay/ngoai bot tren san chi duoc danh dau DUP_SYMBOL de BO QUA
+    # (khong mo trung, khong chiem slot MAX_POSITIONS, khong can thiep SL/TP tay), bot tiep tuc
+    # xet cac cap khac con phang de vao du slot cua rieng bot.
+    adopt_external_positions: bool = field(
+        default_factory=lambda: _get_bool("ADOPT_EXTERNAL_POSITIONS", True))
     # (16/10) 'ISOLATED' = tach margin tung vi the (dat ngay truoc khi vao lenh) de vi the
     # do NGUOI DUNG/bot khac mo o che do CROSS khong keo vi the cua bot vao thanh ly.
     # Rong = khong doi (giu nguyen che do san dang co).
@@ -288,6 +293,14 @@ class Settings:
     # stub = offline (khong can key) | openai | anthropic (REST, can key trong .env)
     agent_provider: str = field(default_factory=lambda: _get("AGENT_PROVIDER", "stub"))
     agent_model: str = field(default_factory=lambda: _get("AGENT_MODEL", ""))
+    agent_role_arbiter_provider: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_ARBITER_PROVIDER", ""))
+    agent_role_arbiter_model: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_ARBITER_MODEL", ""))
+    agent_role_reflect_provider: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_REFLECT_PROVIDER", ""))
+    agent_role_reflect_model: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_REFLECT_MODEL", ""))
     agent_timeout_sec: int = field(default_factory=lambda: _get_int("AGENT_TIMEOUT_SEC", 6))
     agent_antigravity_bin: str = field(
         default_factory=lambda: _get("AGENT_ANTIGRAVITY_BIN", "agy"))

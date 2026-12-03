@@ -110,6 +110,17 @@ def _sym_in_ignore(sym: str, ignore: set) -> bool:
     return bool(ignore) and (s in ignore or s.split("/")[0] in ignore)
 
 
+def is_bot_state(state: dict | None) -> bool:
+    """State trong `managed_state.json` la lenh DO BOT MO (`qty > 0` va co `strategy` ro rang)?"""
+    if not isinstance(state, dict):
+        return False
+    try:
+        qty = float(state.get("qty") or 0)
+    except (TypeError, ValueError):
+        qty = 0.0
+    return qty > 0 and bool(str(state.get("strategy") or "").strip())
+
+
 # ---- B-024: vi the "bui CHET" (khong the dong) — ghi lai de khoi lap lai moi vong ----
 
 DUST_SKIP_PATH = "logs/dust_skip.json"
@@ -169,10 +180,10 @@ def add_dust_skip(sym: str, why: str = "", path=None, now=None) -> dict:
 
 
 def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
-          journal_fn=None, unclosed_fn=None) -> dict:
+          journal_fn=None, unclosed_fn=None, adopt_external: bool = True) -> dict:
     """Gan vi the san vao `bot.portfolio` + `bot.managed`; arm lai SL/TP khi can.
 
-    Tra bao cao: {adopted, armed, unmanaged, skipped, ignored, errors}.
+    Tra bao cao: {adopted, armed, unmanaged, skipped, ignored, external, errors}.
 
     `skip_symbols` (15/10): vi the do NGUOI DUNG/bot KHAC mo -> BO QUA HOAN TOAN (khong
     nap state, khong arm SL/TP, khong tinh vao slot). Truoc day chi co the "bo qua" khi
@@ -183,7 +194,7 @@ def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
     ex = bot.exchange
     rep: dict = {"adopted": [], "armed": [], "unarmed": [], "unmanaged": [],
                  "skipped": [], "errors": [], "stale": [], "ignored": [],
-                 "journal_skip": [], "entry_fix": []}
+                 "external": [], "journal_skip": [], "entry_fix": []}
     ignore = {str(s).strip().upper() for s in (skip_symbols or ()) if str(s).strip()}
     # (20/10) B-024: vi the bui "CHET" (notional < 5 USDT ⇒ san khong cho dong bang bat ky
     # lenh nao) da duoc bot BO QUAN LY ⇒ phai bo qua o day nua, neu khong moi vong adopt lai
@@ -195,6 +206,8 @@ def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
     for p in normalize(rows):
         sym, d, qty, entry = p["symbol"], p["direction"], p["qty"], p["entry"]
         if _sym_in_ignore(sym, ignore):
+            getattr(getattr(bot, "portfolio", None), "positions", {}).pop(sym, None)
+            getattr(bot, "managed", {}).pop(sym, None)
             rep["ignored"].append(sym)
             continue
         if sym in bot.portfolio.positions:
@@ -202,6 +215,10 @@ def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
             continue
         try:
             state = (managed or {}).get(sym)
+            if not adopt_external and not is_bot_state(state):
+                getattr(bot, "managed", {}).pop(sym, None)
+                rep["external"].append(sym)
+                continue
             if state is not None and float(state.get("qty") or 0) <= 0:
                 # State 'xac': lenh cu da dong het (vi du XRP qty=0 sau khi chot so).
                 # KHONG duoc dung lam moc 1R cho vi the MOI tren cung cap — co the la

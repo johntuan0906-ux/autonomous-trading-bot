@@ -174,6 +174,54 @@ def sharpe(rets: list, periods: float = PERIODS) -> float:
     return 0.0 if sd <= 0 else statistics.fmean(rets) / sd * math.sqrt(periods)
 
 
+def _norm_cdf(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(float(z) / math.sqrt(2.0)))
+
+
+def _norm_ppf(p: float) -> float:
+    """Xap xi Beasley-Springer-Moro / Acklam cho inverse normal CDF tren (0, 1) — chi stdlib."""
+    p = min(max(float(p), 1e-9), 1.0 - 1e-9)
+    lo, hi = -8.0, 8.0
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        if _norm_cdf(mid) < p:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def deflated_sharpe(rets: list, n_trials: int = 8) -> float:
+    """Deflated Sharpe Ratio (Bailey & Lopez de Prado 2014, Systematic-Trading-System).
+
+    Tra xac suat [0..1] rang Sharpe quan sat vuot nguong ky vong cua `n_trials` lan thu
+    (da hieu chinh skewness va fat-tail kurtosis). < 0.95 => chua du bang chung vuot nhieu.
+    """
+    t = len(rets or [])
+    if t < 3:
+        return 0.0
+    mean = statistics.fmean(rets)
+    sd = statistics.pstdev(rets)
+    if sd <= 0:
+        return 0.0
+    sr = mean / sd
+    zs = [(float(x) - mean) / sd for x in rets]
+    skew = sum(z ** 3 for z in zs) / t
+    kurt = sum(z ** 4 for z in zs) / t
+    n_tr = max(1, int(n_trials or 1))
+    if n_tr <= 1:
+        sr0 = 0.0
+    else:
+        euler_gamma = 0.5772156649015329
+        z1 = _norm_ppf(1.0 - 1.0 / n_tr)
+        z2 = _norm_ppf(1.0 - 1.0 / (n_tr * math.e))
+        sr0 = math.sqrt(1.0 / (t - 1.0)) * ((1.0 - euler_gamma) * z1 + euler_gamma * z2)
+    var_term = max(1e-9, 1.0 - skew * sr + ((kurt - 1.0) / 4.0) * (sr ** 2))
+    z_stat = (sr - sr0) * math.sqrt(t - 1.0) / math.sqrt(var_term)
+    return round(_norm_cdf(z_stat), 4)
+
+
+
 def sortino(rets: list, periods: float = PERIODS) -> float:
     """Sortino: chi phat bien dong AM (downside deviation), khong phat bien dong len.
 
@@ -246,8 +294,9 @@ def split_by(close_rows: list, key: str) -> dict:
 
 
 def build(close_rows: list, start_balance: float = DEFAULT_BALANCE,
-          days: float = 30.0, now: float = None, bot_only: bool = False) -> dict:
-    """Tinh toan bo 8 chi so + tach nhom. `close_rows` da gan context (`attach_context`).
+          days: float = 30.0, now: float = None, bot_only: bool = False,
+          n_trials: int = 8) -> dict:
+    """Tinh toan bo 8 chi so + Deflated Sharpe + tach nhom. `close_rows` da gan context (`attach_context`).
 
     `bot_only=True` (15/11, RESEARCH_1115): chi tinh lenh co OPEN tuong ung — loai lenh tay.
     """
@@ -273,7 +322,9 @@ def build(close_rows: list, start_balance: float = DEFAULT_BALANCE,
         "days": span, "trades": base["n"], "start_balance": float(start_balance),
         "end_balance": end, "return_pct": (end / start_balance - 1.0) * 100.0
         if start_balance else 0.0,
-        "cagr_pct": cg, "sharpe": sharpe(rets), "sortino": sortino(rets),
+        "cagr_pct": cg, "sharpe": sharpe(rets),
+        "deflated_sharpe": deflated_sharpe(rets, n_trials=n_trials),
+        "sortino": sortino(rets),
         "calmar": calmar(cg, mdd), "max_dd_pct": mdd, "ulcer_pct": ulcer_index(eq),
         "pf": base["pf"], "winrate": base["winrate"], "exp_r": base["exp_r"],
         "exp_pnl": base["exp_pnl"], "pnl": base["pnl"],
@@ -299,8 +350,9 @@ def render(rep: dict) -> str:
     L = ["=== PERF | %d ngay | %d lenh | von %.0f -> %.2f USDT (%.2f%%) ==="
          % (rep["days"], rep["trades"], rep["start_balance"], rep["end_balance"],
             rep["return_pct"]),
-         "  CAGR %s%% · Sharpe %s · Sortino %s · Calmar %s"
-         % (_num(rep["cagr_pct"]), _num(rep["sharpe"]), _num(rep["sortino"]),
+         "  CAGR %s%% · Sharpe %s (DSR %s) · Sortino %s · Calmar %s"
+         % (_num(rep["cagr_pct"]), _num(rep["sharpe"]),
+            _num(rep.get("deflated_sharpe", 0.0), 3), _num(rep["sortino"]),
             _num(rep["calmar"])),
          "  MaxDD %s%% · Ulcer %s%% · PF %s · WR %s%% · ky vong %sR/lenh (%s USDT)"
          % (_num(rep["max_dd_pct"]), _num(rep["ulcer_pct"]), _num(rep["pf"]),

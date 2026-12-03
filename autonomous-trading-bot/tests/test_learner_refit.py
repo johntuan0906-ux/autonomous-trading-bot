@@ -127,6 +127,18 @@ class TestFitVaKiemDinh(unittest.TestCase):
             self.assertEqual(r["n"], 0)
             self.assertTrue(r["neutral"])
 
+    def test_walk_forward_da_luong_loc_nhieu_chon_dung_feature(self):
+        with tempfile.TemporaryDirectory() as t:
+            base = _mk(Path(t), n=300, signal=True, seed=42)
+            prs = LR.load_pairs(base / "logs" / "journal.jsonl")
+            rows = [(LR.vector(f, d), 1.0 if pnl > 0 else 0.0) for f, d, pnl in prs]
+            ranked = LR.rank_features(rows[:200])
+            self.assertEqual(ranked[0], "tech", "tech co tin hieu phai xep dau")
+            m = LR.tune_walk_forward(rows[:220], iters=200, workers=4)
+            self.assertIn("tech", m["active_features"])
+            self.assertGreater(m["w"]["tech"], 0.0)
+
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,7 +43,8 @@ from managed_state import load as ms_load, load_into as ms_load_into
 from managed_state import save as ms_save
 from trade_mgmt import record_protection
 from portfolio import Position, can_add_risk, planned_risk_usd, risk_cap_base
-from position_sync import ENTRY_RESYNC_PCT, adopt as adopt_positions, fill_entry
+from position_sync import (ENTRY_RESYNC_PCT, adopt as adopt_positions, fill_entry,
+                           is_bot_state, normalize as normalize_positions)
 import entries_gate
 import fee_edge
 import freshness
@@ -168,6 +169,20 @@ def max_positions_block(cfg, positions, symbol: str, bypass=None) -> tuple[bool,
         return True, ("max positions %d reached (%d dang mo) — MAX_POSITIONS duoc "
                       "TON TRONG tren LIVE (DEMO moi bo qua)" % (limit, n_open))
     return False, ""
+
+
+def external_open_symbols(rows, bot_positions) -> set[str]:
+    """Tap symbol dang co vi the MO tren san nhung KHONG nam trong `bot_positions`."""
+    owned = set(bot_positions or {})
+    return {p["symbol"] for p in normalize_positions(rows) if p["symbol"] not in owned}
+
+
+def filter_bot_managed(payload: dict, adopt_external: bool = True) -> dict:
+    """Khi `adopt_external=False`, chi giu lai lenh do BOT mo (`is_bot_state`) khi nap state."""
+    if adopt_external or not isinstance(payload, dict):
+        return payload or {}
+    trades = {s: d for s, d in (payload.get("trades") or {}).items() if is_bot_state(d)}
+    return {**payload, "trades": trades}
 
 
 BAN_PATH = "logs/api_ban.json"
@@ -972,14 +987,22 @@ def turbo_round(bot: TradingBot) -> list[dict]:
     _scan_first = False
     _resume_after_ban = False
     syms = active_symbols(cfg)  # SYMBOLS + EXTRA_SYMBOLS (env) — giu nguong mo lenh nguyen
+    if not cfg.dry_run and (not bool(getattr(cfg, "adopt_external_positions", True))
+                            or str(getattr(cfg, "adopt_skip_symbols", "") or "").strip()):
+        _ex_rows = bot.exchange.fetch_positions()
+        if _ex_rows or not getattr(bot.exchange, "last_error", ""):
+            bot._external_open = external_open_symbols(_ex_rows, bot.portfolio.positions)
+    busy_syms = set(bot.portfolio.positions) | (
+        set(getattr(bot, "_external_open", ()) or ()) & set(syms)
+    )
     # (19/11, B-068) Chia danh sach thanh TUNG DOT: 2 instance chung 1 IP, 40 cap/vong lam
     # tai trong weight sat tran ⇒ `-1003` (moi request trong luc bi chan lai cong gio).
-    # `SCAN_BATCH` (0 = quet het nhu cu); vi the dang mo luon duoc quet.
+    # `SCAN_BATCH` (0 = quet het nhu cu); vi the dang mo / cap trung lap khong chiem dot quet.
     _batch = int(getattr(cfg, "scan_batch", 0) or 0)
-    todo_all = [s for s in syms if s not in bot.portfolio.positions]
+    todo_all = [s for s in syms if s not in busy_syms]
     if _batch > 0 and len(todo_all) > _batch:
         todo = SP.pick_scan_batch(todo_all, _batch, _scan_seq)
-        _scan_list = [s for s in syms if s in bot.portfolio.positions] + todo
+        _scan_list = [s for s in syms if s in busy_syms] + todo
         log.info("SCAN batch: %d/%d cap (dot so %d)", len(todo), len(todo_all), _scan_seq)
     else:
         todo = todo_all
@@ -1040,6 +1063,11 @@ def turbo_round(bot: TradingBot) -> list[dict]:
     for sym in _scan_list:
         if sym in bot.portfolio.positions:
             results.append({"symbol": sym, "status": "SKIP_OPEN"})
+            continue
+        if sym in busy_syms:
+            results.append({"symbol": sym, "status": "SKIP_OPEN",
+                            "reason": "da co vi the ngoai bot tren san — bo qua de xet cap khac",
+                            "reason_code": "DUP_SYMBOL"})
             continue
         # Cooldown: tranh vao lai ngay sau khi SL/TP tren cung cap (chong overtrade).
         if sym in _last_close and (time.time() - _last_close[sym]) < cfg.cooldown_sec:
@@ -1393,7 +1421,7 @@ def turbo_round(bot: TradingBot) -> list[dict]:
             # (02/10) managed tao ngay tu luc mo -> co initial_sl/init_qty dung va ghi
             # duoc clientOrderId cua lenh bao ve vao state (doi soat moi vong).
             _mng = bot._managed_for(sym, bot.portfolio.positions[sym])
-            _mng.strategy = str(strat or "")      # (19/11, B-060) song qua restart
+            _mng.strategy = str(strat or "NONE")  # (19/11, B-060) song qua restart
             _pending_feats[sym] = {"feats": feats, "direction": direction,
                                    "strategy": strat, "entry": lv["entry"],
                                    "sl": lv["sl"], "tp": lv["tp"],
@@ -1460,7 +1488,7 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                 pos = Position(sym, direction, lv["entry"], landed, lv["sl"], lv["tp"])
                 bot.portfolio.positions[sym] = pos
                 _mng = bot._managed_for(sym, pos)
-                _mng.strategy = str(strat or "")   # (19/11, B-060) song qua restart
+                _mng.strategy = str(strat or "NONE")  # (19/11, B-060) song qua restart
                 _pending_feats[sym] = {"feats": feats, "direction": direction,
                                        "strategy": strat, "entry": lv["entry"],
                                        "sl": lv["sl"], "tp": lv["tp"],
@@ -1518,7 +1546,13 @@ def adopt_now(bot, cfg, ex, log, syms) -> dict:
         # -> co the lau hon WATCHDOG_SEC. Nhip tim phai duoc ghi TRUOC/SAU buoc nay,
         # neu khong supervisor se kill bot dang lam viec that (da xay ra 01/10).
         heartbeat({"phase": "adopt"})
-        _ms = ms_load(cfg.managed_state_path)
+        _adopt_ext = bool(getattr(cfg, "adopt_external_positions", True))
+        _ms = filter_bot_managed(ms_load(cfg.managed_state_path), _adopt_ext)
+        if not _adopt_ext:
+            for _s, _mt in list(getattr(bot, "managed", {}).items()):
+                if not str(getattr(_mt, "strategy", "") or "").strip():
+                    bot.managed.pop(_s, None)
+                    bot.portfolio.positions.pop(_s, None)
         n_state = ms_load_into(bot, _ms)
         rep = adopt_positions(bot, ex.fetch_positions(list(syms)),
                               atr_fn=lambda s: atr_of(ex, cfg, s),
@@ -1533,8 +1567,13 @@ def adopt_now(bot, cfg, ex, log, syms) -> dict:
                               # CLOSE — chan ban ghi lap moi lan restart / vong ADOPT
                               # (27/11, B-076) so khop MEM (cap+huong+gia vao ±0,5%, BO qty)
                               # vi journal ghi gia KE HOACH va qty da giam sau partial.
-                              unclosed_fn=lambda **kw: journal.matches_pending(_pending_rows(cfg), **kw))
+                              unclosed_fn=lambda **kw: journal.matches_pending(_pending_rows(cfg), **kw),
+                              adopt_external=_adopt_ext)
+        bot._external_open = set(rep.get("external") or ()) | set(rep.get("ignored") or ())
         heartbeat({"phase": "adopt_done", "adopted": len(rep["adopted"])})
+        if rep.get("external"):
+            log.warning("ADOPT: BO QUA %d vi the ngoai bot (khong chiem slot, bo qua de xet cap khac): %s",
+                        len(rep["external"]), rep["external"])
         if rep.get("ignored"):
             # (15/10) Vi the do nguoi dung/bot khac mo (ADOPT_SKIP_SYMBOLS): bot KHONG
             # quan ly — khong dat SL/TP, khong chot loi, khong tinh vao slot.

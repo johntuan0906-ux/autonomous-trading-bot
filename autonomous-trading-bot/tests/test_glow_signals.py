@@ -787,7 +787,7 @@ class TestToolCLI(unittest.TestCase):
         self.assertIn("strategy", (r.stderr or "") + (r.stdout or ""))
 
     def test_any_ai_hook_records_an_event(self):
-        r = self._run("retrieval_hook.py", "--agent", "cline",
+        r = self._run("retrieval_hook.py", "--agent", "test_agent",
                       "--model", "test-model", "--query", "tim kiem rule risk",
                       "--hits", "risk.py::stop_loss,strategy.py::rsi_signal",
                       "--ms", "42.5", "--tokens", "300", "--baseline", "4000",
@@ -796,7 +796,7 @@ class TestToolCLI(unittest.TestCase):
         evs = R.read_events(self.log)
         self.assertEqual(len(evs), 1)
         e = evs[0]
-        self.assertEqual(e["agent"], "cline")
+        self.assertEqual(e["agent"], "test_agent")
         self.assertEqual(e["n_hits"], 2)
         self.assertEqual(e["tokens_saved"], 3700)
         self.assertEqual(e["saved_pct"], 92.5)

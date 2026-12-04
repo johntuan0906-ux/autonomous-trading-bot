@@ -28,7 +28,6 @@
 `tools/ops.py` (taskkill/khởi động), `state_sync.py` (ghi `.env`).
 
 **Khoá và bí mật nằm ở đâu:** tất cả trong `.env` của từng instance (`BINANCE_API_KEY/_SECRET`,
-`BINANCE_LIVE_API_KEY/_SECRET`, `TELEGRAM_BOT_TOKEN`, token Cline/Copilot trong `~/.cline*`, `~/.copilot`).
 `.env` + `logs/` **đã** bị git-ignore (`C-02`) — đây là lý do vụ `serve_glow` bên dưới phải tính là *rò rỉ
 cục bộ*, không phải rò rỉ qua GitHub.
 

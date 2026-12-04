@@ -258,7 +258,7 @@ class TestGuardrails(unittest.TestCase):
         """(13/10) Cau dao theo TUNG provider: provider loi bi tat, KHONG keo ca hoi dong.
 
         Loi that: 5 loi lien tiep tu Copilot (het quota thang) da tat CA file state ->
-        moi provider (cline-pass mien phi, local) bi chan suot ngay => hoi dong im lang
+        moi provider (Qwen, local) bi chan suot ngay => hoi dong im lang
         (do 48h: 328 ban ghi AGENT, 0 VETO/0 ALLOW).
         """
         p = _BoomProvider()
@@ -352,12 +352,12 @@ class TestShadowIsolation(unittest.TestCase):
         jp = os.path.join(tmp, "journal.jsonl")
         lyr = A.AgentLayer(_cfg(), provider=_FixedProvider('{"action":"ALLOW"}'),
                            journal=jp, state_path=os.path.join(tmp, "st.json"))
-        as_dict = {"role": "critic", "agent": "cline-pass/mimo-v2.6-pro",
+        as_dict = {"role": "critic", "agent": "qwen/mimo-v2.6-pro",
                    "action": "VETO", "confidence": 0.8, "reasons": ["nguoc xu huong"],
                    "risk_flags": [], "shadow": True}
         rec = lyr.log_decision(as_dict, extra={"symbol": "ETH/USDT:USDT",
                                                "status": "COUNCIL",
-                                               "model": "cline-pass/mimo-v2.6-pro"})
+                                               "model": "qwen/mimo-v2.6-pro"})
         self.assertEqual(rec.get("event"), "AGENT", "phieu dang dict phai duoc ghi")
         self.assertEqual(rec.get("action"), "VETO")
         self.assertEqual(A.count_agent_events(jp), {"critic:VETO": 1})
@@ -587,55 +587,47 @@ class TestMultiModelCouncil(unittest.TestCase):
         self.assertEqual(set(res["votes"]), {"model-a", "model-b"})
 
     def test_model_bi_danh_sach_skip_hien_dien_trong_abstained(self):
-        """(15/10) Model bị `CLINE_SKIP_MODELS` loại phải HIỆN DIỆN trong `abstained` kèm
-        lý do — trước đây nó bị loại ngay khi đọc cấu hình nên **biến mất im lặng**
-        (`votes` rỗng + `abstained` rỗng, không ai biết vì sao thiếu phiếu)."""
+        """(15/10) Model bi `QWEN_SKIP_MODELS` loai phai HIEN DIEN trong `abstained` kem ly do."""
         import unittest.mock as _mock
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"),
-                   agent_council_cline="good,bad")
-        factory = self._factory({"cline-pass/good": {"action": "ALLOW", "confidence": 0.7}})
-        with _mock.patch.dict(os.environ, {"CLINE_SKIP_MODELS": "cline-pass/bad"}):
+                   agent_council_qwen="good,bad")
+        factory = self._factory({"qwen/good": {"action": "ALLOW", "confidence": 0.7}})
+        with _mock.patch.dict(os.environ, {"QWEN_SKIP_MODELS": "qwen/bad"}):
             res = A.multi_model_council(cfg, {"symbol": "BTC/USDT:USDT"}, role="critic",
                                         provider_factory=factory)
-        self.assertEqual(set(res["votes"]), {"cline-pass/good"})
-        self.assertIn("cline-pass/bad", res["abstained"])
-        self.assertEqual(res["skipped"], {"cline-pass/bad": "CLINE_SKIP_MODELS"})
+        self.assertEqual(set(res["votes"]), {"qwen/good"})
+        self.assertIn("qwen/bad", res["abstained"])
+        self.assertEqual(res["skipped"], {"qwen/bad": "QWEN_SKIP_MODELS"})
 
     def test_liet_ke_model_bi_skip(self):
         import unittest.mock as _mock
-        cfg = _cfg(agent_council_cline="mimo-v2.6-pro,glm-5.3")
-        with _mock.patch.dict(os.environ, {"CLINE_SKIP_MODELS": "cline-pass/glm-5.3"}):
+        cfg = _cfg(agent_council_qwen="qwen3.8-max,glm-5.3")
+        with _mock.patch.dict(os.environ, {"QWEN_SKIP_MODELS": "qwen/glm-5.3"}):
             self.assertEqual(A._skipped_council_models(cfg),
-                             [("cline-pass/glm-5.3", "CLINE_SKIP_MODELS")])
-
-    def test_all_thi_khong_liet_ke_truoc_duoc(self):
-        import unittest.mock as _mock
-        cfg = _cfg(agent_council_cline="all")
-        with _mock.patch.dict(os.environ, {"CLINE_SKIP_MODELS": "cline-pass/x"}):
-            self.assertEqual(A._skipped_council_models(cfg), [])
+                             [("qwen/glm-5.3", "QWEN_SKIP_MODELS")])
 
     def test_tier_lite_khong_tra_ve_model_bi_ignore(self):
         """(16/10) Tier `lite` KHONG duoc tra ve model nam trong `AGENT_COUNCIL_IGNORE`.
 
-        Do that o LIVE: moi model Cline dang lam duoc phieu deu bi xep tier `hard`
+        Do that o LIVE: model pro/max/plus deu bi xep tier `hard`
         (ten chua pro/max/plus) => tier lite chi con model local (bi IGNORE) => `_tally`
         loc di => **0 phieu** ("hoi dong 1 model: 0A / 0V") => hoi dong im lang tren
         duong vao lenh.
         """
-        cfg = _cfg(agent_council_cline="mimo-v2.6-pro,qwen3.7-max",
+        cfg = _cfg(agent_council_models="mimo-v2.6-pro,qwen3.7-max",
                    agent_council_local="llama3.2-3b-local",
                    agent_local_base_url="http://127.0.0.1:11434/v1",
                    agent_council_ignore="local/llama3.2-3b-local")
         names = A._council_models_by_tier(cfg, "lite")
-        self.assertIn("cline-pass/mimo-v2.6-pro", names)
+        self.assertIn("mimo-v2.6-pro", names)
         self.assertNotIn("local/llama3.2-3b-local", names)
         self.assertGreaterEqual(len(names), 2)
 
     def test_tier_lite_van_tra_du_model_khi_khong_co_ignore(self):
-        cfg = _cfg(agent_council_cline="mimo-v2.6-pro,qwen3.7-max")
+        cfg = _cfg(agent_council_models="mimo-v2.6-pro,qwen3.7-max")
         names = A._council_models_by_tier(cfg, "lite")
-        self.assertEqual(set(names), {"cline-pass/mimo-v2.6-pro", "cline-pass/qwen3.7-max"})
+        self.assertEqual(set(names), {"mimo-v2.6-pro", "qwen3.7-max"})
 
     def test_khong_co_model_nao_duoc_chon_dai_dien_quorum_quyet_dinh(self):
         tmp = tempfile.mkdtemp()
@@ -723,34 +715,6 @@ class TestMultiModelCouncil(unittest.TestCase):
         self.assertFalse(res["escalated"])
         self.assertEqual(res["action"], "NO_OPINION")
         self.assertIn("model-c", res["abstained"])
-
-    def test_cline_models_ngoi_chung_hoi_dong_voi_copilot(self):
-        import unittest.mock as _mock
-        cfg = self._cfg_mm(tempfile.mkdtemp())
-        cfg.agent_council_cline = "all"
-        with _mock.patch.dict(os.environ, {"CLINE_API_KEY": "k", "CLINE_SKIP_MODELS":
-                                           "cline-pass/glm-5.3-flash"}):
-            names = A._council_models(cfg)
-        cline = [m for m in names if m.startswith("cline-pass/")]
-        self.assertEqual(len(cline), 13, "14 model tru 1 model bi skip")
-        self.assertTrue(set(A.COUNCIL_MULTI_MODELS) <= set(names))
-        with _mock.patch.dict(os.environ, {"CLINE_API_KEY": ""}):
-            self.assertEqual(A._cline_council_models(cfg), [], "thieu key -> bo qua Cline")
-
-    def test_provider_dinh_tuyen_theo_tien_to_model(self):
-        import unittest.mock as _mock
-        cfg = self._cfg_mm(tempfile.mkdtemp())
-        seen = {}
-
-        def fake_complete(self, system, user, *, timeout=8.0):
-            seen[self.name] = self.model
-            return {"text": '{"action":"ALLOW","confidence":0.7}', "tokens_in": 1, "tokens_out": 1}
-        with _mock.patch.object(A.ClineProvider, "complete", fake_complete), \
-             _mock.patch.object(A.CopilotCliProvider, "complete", fake_complete):
-            res = A.multi_model_council(cfg, {"symbol": "BTC/USDT:USDT"}, role="critic",
-                                        models=["cline-pass/kimi-k3", "kimi-k3"])
-        self.assertEqual(seen, {"cline": "cline-pass/kimi-k3", "copilot_cli": "kimi-k3"})
-        self.assertEqual(set(res["votes"]), {"cline-pass/kimi-k3", "kimi-k3"})
 
     def test_agents_enabled_false_thi_khong_goi_model_nao(self):
         tmp = tempfile.mkdtemp()
@@ -1070,13 +1034,12 @@ class TestEnableFlag(unittest.TestCase):
 
 
 class TestNhanProviderTheoTienTo(unittest.TestCase):
-    """(14/10) Truoc day moi model khong phai `cline-pass/` deu bi ghi la `copilot`
+    """(14/10) Truoc day moi model khong phai provider-prefixed deu bi ghi la `copilot`
     (ke ca `qwen/`, `local/`) -> journal/bao cao nhom sai provider."""
 
     def test_nhan_dung_theo_tien_to(self):
         import turbo_demo as T
-        cases = {"cline-pass/qwen3.7-plus": "cline",
-                 "qwen/cline-pass/qwen3.8-max": "qwen",
+        cases = {"qwen/qwen3.7-plus": "qwen",
                  "local/llama3.2-3b-local": "local",
                  "muse/muse-spark-1.2": "muse",
                  "muse-cli/muse-spark-1.2": "muse_cli",
@@ -1089,9 +1052,9 @@ class TestNhanProviderTheoTienTo(unittest.TestCase):
 class TestProviderLoiThanhToan(unittest.TestCase):
     """(18/10) Loi THANH TOAN/HET CREDIT phai chan DAI + bao nguoi van hanh.
 
-    Do that o LIVE: gateway Cline tra `402 Payment Required` cho moi model => hoi dong goi
+    Do that o LIVE: gateway tra `402 Payment Required` cho moi model => hoi dong goi
     5 model moi vong roi tat ca abstain; `pause` 30 phut vo nghia vi loi thanh toan khong
-    tu het (agent_state: `disabled_by.cline = "loi lien tiep 9 lan (... 402 ...)"`).
+    tu het (agent_state ghi provider bi pause sau loi thanh toan).
     """
 
     def _dec(self, note: str):
@@ -1111,10 +1074,10 @@ class TestProviderLoiThanhToan(unittest.TestCase):
         try:
             cfg = SimpleNamespace(agent_provider_pause_sec=1800.0,
                                   agent_provider_billing_pause_sec=43200.0)
-            decs = {"cline-pass/a": self._dec("402 Payment Required"),
-                    "cline-pass/b": self._dec("402 Payment Required")}
+            decs = {"qwen/a": self._dec("402 Payment Required"),
+                    "qwen/b": self._dec("402 Payment Required")}
             A._mark_provider_exhausted(decs, log=None, cfg=cfg)
-            blk = A._PROVIDER_BLOCKED.get("cline")
+            blk = A._PROVIDER_BLOCKED.get("qwen")
             self.assertTrue(str(blk).startswith("pause:"), "phai la pause co thoi han")
             until = float(str(blk).split(":", 1)[1])
             self.assertGreater(until - __import__("time").time(), 11 * 3600,
@@ -1130,10 +1093,10 @@ class TestProviderLoiThanhToan(unittest.TestCase):
         try:
             cfg = SimpleNamespace(agent_provider_pause_sec=1800.0,
                                   agent_provider_billing_pause_sec=43200.0)
-            decs = {"cline-pass/a": self._dec("treo/loi/het gio"),
-                    "cline-pass/b": self._dec("treo/loi/het gio")}
+            decs = {"qwen/a": self._dec("treo/loi/het gio"),
+                    "qwen/b": self._dec("treo/loi/het gio")}
             A._mark_provider_exhausted(decs, log=None, cfg=cfg)
-            until = float(str(A._PROVIDER_BLOCKED["cline"]).split(":", 1)[1])
+            until = float(str(A._PROVIDER_BLOCKED["qwen"]).split(":", 1)[1])
             self.assertLess(until - __import__("time").time(), 3600,
                             "loi thuong chi pause ngan (mac dinh 30 phut)")
         finally:
@@ -1219,11 +1182,11 @@ class TestTurboAgentWiring(unittest.TestCase):
                              journal=jp, state_path=os.path.join(tmp, "st.json"))
         self.T._AGENTS["layer"] = layer
         fake = {
-            "votes": {"cline-pass/mimo-v2.6-pro": {
-                "role": "critic", "agent": "cline-pass/mimo-v2.6-pro", "action": "VETO",
+            "votes": {"qwen/mimo-v2.6-pro": {
+                "role": "critic", "agent": "qwen/mimo-v2.6-pro", "action": "VETO",
                 "confidence": 0.8, "reasons": ["nguoc regime"], "risk_flags": [],
                 "shadow": True, "cache_hit": False}},
-            "abstained": ["cline-pass/minimax-m3"], "action": "VETO", "confidence": 0.8,
+            "abstained": ["qwen/minimax-m3"], "action": "VETO", "confidence": 0.8,
             "why": "test hoi dong", "escalated": False, "debated": False}
         cfg = _cfg(agents_council=True, agents_council_multi_model=True)
         with _mock.patch.object(self.T, "multi_model_council", lambda *a, **k: fake):
@@ -1237,8 +1200,8 @@ class TestTurboAgentWiring(unittest.TestCase):
             rows = [_json.loads(l) for l in f if l.strip()]
         votes = [r for r in rows if r.get("action") == "VETO" and not r.get("abstained")]
         self.assertTrue(votes, "phieu VETO cua hoi dong PHAI duoc ghi vao journal")
-        self.assertEqual(votes[-1].get("model"), "cline-pass/mimo-v2.6-pro")
-        self.assertEqual(votes[-1].get("provider"), "cline", "nhan provider dung tien to")
+        self.assertEqual(votes[-1].get("model"), "qwen/mimo-v2.6-pro")
+        self.assertEqual(votes[-1].get("provider"), "qwen", "nhan provider dung tien to")
         self.assertEqual(votes[-1].get("status"), "COUNCIL")
         # model treo van duoc ghi de co so lieu day du
         self.assertTrue([r for r in rows if r.get("abstained")])
@@ -1614,16 +1577,16 @@ class TestTierDifficulty(unittest.TestCase):
         self.A._PROVIDER_BLOCKED.clear()
 
     def test_lite_flash(self):
-        self.assertEqual(self.A.model_tier("cline-pass/mimo-v2.6-flash"), "lite")
+        self.assertEqual(self.A.model_tier("qwen/qwen3-coder-flash"), "lite")
         self.assertEqual(self.A.model_tier("claude-haiku-4.5"), "lite")
 
     def test_hard_pro_max(self):
-        self.assertEqual(self.A.model_tier("cline-pass/deepseek-v4-pro"), "hard")
-        self.assertEqual(self.A.model_tier("cline-pass/qwen3.8-max"), "hard")
+        self.assertEqual(self.A.model_tier("qwen/deepseek-v4-pro"), "hard")
+        self.assertEqual(self.A.model_tier("qwen/qwen3.8-max"), "hard")
         self.assertEqual(self.A.model_tier("claude-sonnet-5.5"), "hard")
 
     def test_core_con_lai(self):
-        self.assertEqual(self.A.model_tier("cline-pass/glm-5.3"), "core")
+        self.assertEqual(self.A.model_tier("qwen/glm-5.3"), "core")
 
     def test_do_kho_de(self):
         s, _ = self.A.council_difficulty({"rsi": 55, "atr_pct": 0.01,
@@ -1649,7 +1612,7 @@ class TestTierDifficulty(unittest.TestCase):
     def test_is_muse_model(self):
         self.assertTrue(self.A._is_muse_model("muse/muse-spark-1.3"))
         self.assertTrue(self.A._is_muse_model("muse/muse-glimmer-30b"))
-        self.assertFalse(self.A._is_muse_model("cline-pass/deepseek-v4-pro"))
+        self.assertFalse(self.A._is_muse_model("qwen/deepseek-v4-pro"))
         self.assertFalse(self.A._is_muse_model("claude-sonnet-5.5"))
 
 
@@ -1726,7 +1689,7 @@ class TestCouncilProviderFallback(unittest.TestCase):
         from config import Settings
         c = Settings()
         # (08/10) Pin muse/muse_cli/qwen/local = "" de cac test nay chi kiem tra Copilot vs
-        # Cline (truoc day .env chua co cac provider nay nen khong can).
+        # Copilot vs Muse (truoc day .env chua co cac provider nay nen khong can).
         object.__setattr__(c, "agent_council_muse", "")
         object.__setattr__(c, "agent_council_muse_cli", "")
         object.__setattr__(c, "agent_council_qwen", "")
@@ -1737,37 +1700,9 @@ class TestCouncilProviderFallback(unittest.TestCase):
             object.__setattr__(c, k, v)
         return c
 
-    def test_date_block_copilot_chi_con_cline(self):
-        cfg = self._cfg(agent_council_copilot_until="2999-01-01",
-                        agent_council_cline_until="")
-        models = self.A._council_models(cfg)
-        self.assertTrue(models, "clines van con")
-        self.assertTrue(all(m.startswith(self.A.CLINE_PREFIX) for m in models),
-                        "Copilot bi chan -> chi con model cline")
-
-    def test_date_block_cline_chi_con_copilot(self):
-        cfg = self._cfg(agent_council_cline_until="2999-01-01",
-                        agent_council_copilot_until="")
-        models = self.A._council_models(cfg)
-        self.assertTrue(models)
-        self.assertTrue(all(not m.startswith(self.A.CLINE_PREFIX) for m in models),
-                        "Cline bi chan -> chi con model copilot")
-
-    def test_khong_ro_ri_model_cua_provider_bi_chan(self):
-        """(13/10) `AGENT_COUNCIL_MODELS` co the chua `cline-pass/...`: khi Cline bi chan
-        thi KHONG duoc dung chung (truoc day ten hong `qwen/cline-pass/x` che mat loi)."""
-        cfg = self._cfg(agent_council_cline_until="2999-01-01",
-                        agent_council_copilot_until="",
-                        agent_council_models="cline-pass/qwen3.8-max,claude-sonnet-5.5")
-        models = self.A._council_models(cfg)
-        self.assertTrue(models)
-        self.assertTrue(all(not m.startswith(self.A.CLINE_PREFIX) for m in models),
-                        "model cline trong danh sach chung phai bi loc khi Cline bi chan")
-        self.assertIn("claude-sonnet-5.5", models)
-
     def test_ca_hai_deu_chan_van_khong_crash(self):
         cfg = self._cfg(agent_council_copilot_until="2999-01-01",
-                        agent_council_cline_until="2999-01-01")
+                        agent_council_muse_until="2999-01-01")
         models = self.A._council_models(cfg)
         self.assertTrue(models, "ca 2 chan van tra danh sach de khong crash")
 
@@ -1784,10 +1719,6 @@ class TestCouncilProviderFallback(unittest.TestCase):
         self.A._mark_provider_exhausted(decs)
         self.assertIn("copilot", self.A._PROVIDER_BLOCKED,
                       "toan bo copilot abstain -> phai danh dau")
-        # sau do _council_models phai bo copilot (session block)
-        models = self.A._council_models(self._cfg(agent_council_models="m1,m2,m3",
-                                                   agent_council_cline="all"))
-        self.assertTrue(all(m.startswith(self.A.CLINE_PREFIX) for m in models))
 
     def test_khong_block_khi_van_con_model_hoạt_dong(self):
         decs = {
@@ -1977,11 +1908,11 @@ class TestFallbackChain(unittest.TestCase):
     def test_env_fallback_ghi_de(self):
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"),
-                   agent_council_fallbacks="cline-pass/a>cline-pass/c")
-        models = ["cline-pass/a", "cline-pass/b", "cline-pass/c"]
+                   agent_council_fallbacks="qwen/a>qwen/c")
+        models = ["qwen/a", "qwen/b", "qwen/c"]
         chains = A._fallback_chains(models, cfg)
-        self.assertIn("cline-pass/c", chains["cline-pass/a"])
-        self.assertIn("cline-pass/b", chains["cline-pass/a"], "chain tu dong van duoc gop")
+        self.assertIn("qwen/c", chains["qwen/a"])
+        self.assertIn("qwen/b", chains["qwen/a"], "chain tu dong van duoc gop")
 
     def test_model_khong_tien_to_khong_tu_dong_co_chain(self):
         chains = A._fallback_chains(["model-a", "model-b"])
@@ -2027,7 +1958,7 @@ class TestQwenProvider(unittest.TestCase):
 
     def test_is_qwen_model(self):
         self.assertTrue(A._is_qwen_model("qwen/qwen3-coder-plus"))
-        self.assertFalse(A._is_qwen_model("cline-pass/kimi-k3"))
+        self.assertFalse(A._is_qwen_model("copilot/kimi-k3"))
 
     def test_tier_qwen(self):
         self.assertEqual(A.model_tier("qwen/qwen3-coder-plus"), "hard")   # 'plus'
@@ -2276,7 +2207,7 @@ class TestLocalProvider(unittest.TestCase):
         """(08/10) Local chay CPU ~10-30s/cau -> phai dung AGENT_LOCAL_TIMEOUT_SEC."""
         cfg = SimpleNamespace(agent_timeout_sec=6, agent_local_timeout_sec=180)
         self.assertEqual(A._timeout_for_model(cfg, "local/llama3.2:3b"), 180)
-        self.assertEqual(A._timeout_for_model(cfg, "cline-pass/kimi-k3"), 6)
+        self.assertEqual(A._timeout_for_model(cfg, "copilot/kimi-k3"), 6)
 
     def test_timeout_mac_dinh_khi_thieu_cau_hinh(self):
         cfg = SimpleNamespace()
@@ -2292,24 +2223,6 @@ class TestProviderAgentDon(unittest.TestCase):
     "loi provider: copilot CLI rc=1: You have exceeded your monthly quota") => khong rut
     duoc bai hoc nao tu lenh LIVE.
     """
-
-    def test_chon_cline_lam_provider_agent_don(self):
-        cfg = _cfg(agent_provider="cline", agent_model="mimo-v2.6-pro")
-        p = A.build_provider(cfg)
-        self.assertEqual(type(p).__name__, "ClineProvider")
-        self.assertEqual(p.model, "mimo-v2.6-pro")
-        self.assertEqual(p.name, "cline")
-
-    def test_cline_mac_dinh_khi_thieu_agent_model(self):
-        cfg = _cfg(agent_provider="cline", agent_model="")
-        p = A.build_provider(cfg)
-        self.assertEqual(type(p).__name__, "ClineProvider")
-        self.assertTrue(p.model, "phai co model mac dinh dung gateway")
-
-    def test_ten_khac_nhau_cua_cline(self):
-        for name in ("clinepass", "cline_pass", "CLINE"):
-            cfg = _cfg(agent_provider=name, agent_model="qwen3.7-plus")
-            self.assertEqual(type(A.build_provider(cfg)).__name__, "ClineProvider", name)
 
     def test_provider_la_van_tra_stub(self):
         cfg = _cfg(agent_provider="khong_ton_tai", agent_model="x")
@@ -2343,7 +2256,7 @@ class TestAntigravityCliProvider(unittest.TestCase):
 
         cfg = SimpleNamespace(
             agent_council_models="auto", agent_council_models_candidates="",
-            agent_council_cline="", agent_council_antigravity="gemini-3.8-flash-medium",
+                   agent_council_antigravity="gemini-3.8-flash-medium",
             agent_council_muse="", agent_council_muse_cli="", agent_council_qwen="",
             agent_council_local="")
         with mock.patch.dict(os.environ, {"ANTIGRAVITY_SKIP_MODELS": ""}), \

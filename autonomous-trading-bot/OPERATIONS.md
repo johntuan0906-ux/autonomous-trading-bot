@@ -41,11 +41,11 @@ subprocess.run(["git", "status"], **winproc.hide_kwargs())   # CREATE_NO_WINDOW 
 
 Đã áp cho: `state_sync.py` (git + taskkill), `run_forever.py` (taskkill/tasklist),
 `restart_when_flat.py`, `status.py`, `memory_graph.py`, `memory_agent.py`,
-`serve_glow.py`, `bench_retrieval.py`, `clinepass_review.py`, `agents.py`, và
+`serve_glow.py`, `bench_retrieval.py`, `agents.py`, và
 `tools/restart_bot.py`. Test chốt: `tests/test_ops_tools.py::TestWinproc`.
 
 **Cửa sổ console MỒ CÔI của agent (06/11 — B-042).** `winproc` chỉ ẩn được cửa sổ do **tiến trình con của bot** sinh ra.
-Cline (và mọi agent) tạo **1 shell cho mỗi lệnh**, shell rỗng vẫn mở **cửa sổ PowerShell THẬT ngoài VS Code**; khi shell đó
+Các tiện ích có thể để lại **shell rỗng ngoài VS Code**; khi shell đó
 treo, Windows bật hộp thoại **"The window is no longer responding (Keep waiting / Reopen / Close)"** liên tục.
 Hai lớp xử lý (chạy tự động, không cần bấm):
 
@@ -58,7 +58,7 @@ python tools/terminal_hygiene.py --hide-consoles             # XOÁ shell rác +
   `powershell/pwsh/cmd/conhost/OpenConsole/WindowsTerminal` — không đụng VS Code/trình duyệt.
 * Chạy nền vĩnh viễn: **`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\ATB-HideConsoles.vbs`** (quét 20 giây/lần,
   ẩn hoàn toàn). Dùng Startup **vì `schtasks /Create` bị `Access is denied`** (cần quyền admin) — đã thử 06/11.
-* Trong VS Code: task **"Cline: theo doi don terminal (nen)"** đã bật `--hide-consoles` (2 phút/lần).
+* Trong VS Code: task **"Ops: theo doi don terminal (nen)"** đã bật `--hide-consoles` (2 phút/lần).
 
 ---
 
@@ -233,10 +233,8 @@ lệnh sau kill lệnh trước, `Get-Content -Tail` trên log lớn làm treo p
 | Đo quyền veto (luật VETO-vs-baseline) | `python agents.py --authority --rule baseline` |
 | **Sức khoẻ hội đồng** (model nào treo) | `python agents.py --council-health --hours 48` |
 | **Lý do thật từng phiếu** (model nào treo vì gì) | `python tools/journal_tail.py 40 [live]` |
-| Dò model hội đồng nào thật sự chạy (song song) | `python tools/probe_cline.py` (Cline) · `python tools/probe_cline.py --copilot` (Copilot CLI: in mã `OK`/`MODEL_GATED`/`AUTH`/`QUOTA`; tài khoản hiện tại **chỉ cho `auto`** — 15/15 tên model khác bị chặn theo gói, xem B-051) |
+| Dò model Copilot CLI | `python tools/provider_probe.py --copilot` (in mã `OK`/`MODEL_GATED`/`AUTH`/`QUOTA`; xem B-051) |
 | Kill-switch LIVE + chạy lại (dừng → xoá risk_state → chạy) | `python tools/restart_bot.py --target live --reset` |
-| **Hội đồng đọc tài liệu/diff và cho ý kiến** | `python clinepass_review.py --task strategy_review --bundle none --file <tài liệu>.md --engine clinepass --provider clinepass --model cline-pass/mimo-v2.6-pro --concurrency 3 --output-dir logs/council_review` |
-| Model nào còn chạy được (dò song song, tốn quota) | `python tools/probe_cline.py` — hoặc `python clinepass_review.py --check` |
 | **Chấm điểm TỪNG model hội đồng** (theo kết quả thật) | `python tools/council_eval.py [--target live] [--hours 336] [--min-n 8] [--json]` |
 | **Sao lưu có kiểm chứng** (.env + journal + state) | `python tools/backup.py [--target live] [--keep 14]` → `backups/*.zip` |
 | **Đăng ký backup hằng ngày** (Task Scheduler) | `python tools/backup.py --install-task [--task-time 03:30]` / gỡ: `--uninstall-task` |
@@ -251,7 +249,7 @@ lệnh sau kill lệnh trước, `Get-Content -Tail` trên log lớn làm treo p
 | **Drift tài liệu ↔ code** (B-047) | `python tools\drift_docs.py [--check]` — so số liệu trong tài liệu (mã lý do, số ca/cổng golden, lớp bug catalog) với code thật, kiểm mọi tool có được nhắc tên, bắt mã lý do gõ sai (khoảng cách sửa ≤ 2) |
 | **Audit bảo mật (6 pha)** (B-054/B-055) | `SECURITY_AUDIT.md` = báo cáo; `security/findings.json` = bản máy đọc (mỗi phát hiện có `file`+`line`+`pattern`, `tests`); `python tools\security_audit.py --check` đọc **lại code** để xác nhận: mẫu còn/đã mất, test chốt tồn tại thật, số dòng bảng trong `.md` khớp JSON. Đã sửa: `serve_glow.py` không phục vụ `.env` nữa, `telegram_bridge` fail-closed khi thiếu `chat_id`, `redact()` token Telegram khỏi log |
 | **Web Dashboard trực quan (chỉ đọc)** | `python dashboard_server.py [--port 8780]` → mở `http://127.0.0.1:8780` (xem cả TESTNET & LIVE song song, 0 gọi API Binance, chỉ đọc file cục bộ, bind cứng `127.0.0.1`, redact URL ping/token/IP phía server; giữ tách cổng với `serve_glow.py` :8770 và `vscode_lm_bridge` :8765) |
-| **Chuỗi kiểm tra trước khi commit** | `python tools\bug_catalog.py --check` (**77 lớp / 330 test chốt**) → `python tools\golden_set.py --check` (45 ca / 14 cổng, có DRIFT) → `python tools\drift_docs.py --check` (tài liệu ↔ code) → `python tools\security_audit.py --check` (bằng chứng audit bảo mật) → `python -m unittest discover -s tests -t .` |
+| **Chuỗi kiểm tra trước khi commit** | `python tools\bug_catalog.py --check` (**77 lớp / 328 test chốt**) → `python tools\golden_set.py --check` (45 ca / 14 cổng, có DRIFT) → `python tools\drift_docs.py --check` (tài liệu ↔ code) → `python tools\security_audit.py --check` (bằng chứng audit bảo mật) → `python -m unittest discover -s tests -t .` |
 | **Đối soát sổ ↔ sàn (LIVE)** (B-050) | `python reconcile.py` (xem trước) · `python reconcile.py --apply` (ghi bù `CLOSE` bị thiếu, có backup `journal.jsonl.bak-*`) · `python positions.py` (3 nguồn: sàn / journal / `managed_state`) · vòng lệnh **không có `OPEN` trong journal** = lệnh do NGƯỜI đặt tay, không phải bot · **(B-074)** mặc định chỉ quét fill cho **cặp còn `OPEN` chưa `CLOSE`** (thêm `--all-symbols` để quét hết), quét **đủ mọi cửa sổ 7 ngày** (không dừng khi một cửa sổ rỗng), và ghep buoc 2 (`exchange_loose`) khi `entry` journal lệch fill <= 3% nhưng cặp/hướng/qty (±2%)/thời gian (±10 phút) chỉ có **đúng một** ứng viên |
 | **Dọn OPEN bị ghi TRÙNG** (B-073) | `python tools\journal_fix.py` (xem trước) · `--apply` (thêm `void: true` vào bản ghi `OPEN` lặp, **có backup**, KHÔNG xoá lịch sử; `monitor_report.load_journal` bỏ qua bản ghi `void` nên `positions.py`/`live_ready.py`/`live_guard.py`/`loss_report.py` sạch theo) — chỉ đánh dấu khi **cùng cặp + hướng + khối lượng + giá vào** và trong nhóm đã có `OPEN` khác được `CLOSE`; việc chặn tái phát nằm ở `position_sync.adopt(unclosed_fn=...)` (mỗi vị thế chỉ ghi `OPEN` một lần) · `--void-stale` (B-074): đánh dấu `NO_FILL_EVIDENCE` cho `OPEN` **cũ hơn `--stale-days` (mặc định 1) mà trên sàn KHÔNG còn vị thế** (khớp cặp + qty 2% + giá vào 0,5%) và `reconcile` không ghi bù được — đọc vị thế lỗi (0 vị thế) thì **bỏ qua**, không đánh dấu gì |
 | **Đóng vị thế DEMO hàng loạt** | `python close_position.py --pair BTC/USDT:USDT` (từng cặp) — dùng `BinanceFutures.close_position()` để có fallback `-2022 → _close_exact`; vị thế **dust** (notional < 5 USDT) có thể KHÔNG đóng được (`-2022` + `-4164`) ⇒ ghi lại, đừng cố bằng tay |
@@ -275,7 +273,6 @@ lệnh sau kill lệnh trước, `Get-Content -Tail` trên log lớn làm treo p
 > ⚠️ Task Scheduler phải gọi **`pythonw.exe`** (không phải `python.exe`), nếu không cứ mỗi chu kỳ sẽ hiện 1 cửa sổ cmd đen. `--install-task` đã tự chọn `pythonw.exe` (`backup.hidden_python()`); vì không có console nên lỗi được ghi vào `logs/backup_task.log` / `logs/deadman_task.log`.
 | **`/evolve`** (rút kỹ năng có tên từ tổ hợp) | `python tools/learn_review.py --dry --evolve` |
 | **`/prune`** (trục xuất tổ hợp cũ khỏi lessons.json) | `python tools/learn_review.py --prune --stale-days 30` |
-| Kiểm chứng 1 model qua gateway | `python -c "from agents import ClineProvider as C; print(C(model='cline-pass/qwen3.7-plus').complete('sys','Tra loi JSON: {\"action\":\"ALLOW\"}'))"` |
 | Quét ngưỡng lessons | `python tools/learn_review.py --target live --sweep` |
 | Đổi model local (llamafile ↔ ollama) | `python tools/switch_local_model.py .env llamafile` |
 | Metrics cho Prometheus | `python tools/ops.py --prom` → `logs/metrics.prom` |
@@ -319,39 +316,12 @@ Muốn đúng 100% phải sửa `trade_mgmt` (partial không dời SL).
 **không bao giờ** adopt/dời SL/chốt — kiểm chứng: dòng `ADOPT vi the san: ... skipped=[...]`.
 
 
-## 8. Hội đồng đa dạng hơn: 3 việc rõ ràng (12/11, B-052)
+## 8. Provider checks
 
-**Hiện trạng đo được**: `auto` (Copilot) = **1 phiếu thật**; 4 model Cline chỉ có phiếu khi gateway còn
-credit — 12/11 đo được **5/5 trả `402 Payment Required`**. Muốn biết chắc, chạy 3 lệnh đo:
-
-| Việc | Lệnh | Kết quả |
-|---|---|---|
-| Đo lại Copilot | `python tools/probe_cline.py --copilot` | in mã từng model + **ghi cache** `logs/model_probe.json` |
-| Đo lại Cline | `python tools/probe_cline.py` | `OK` / `PAYMENT` (hết credit) / `LOI` |
-| Đo lại Qwen CLI | `python tools/probe_cline.py --qwen openai/<id>` | `MODEL_FORMAT` = id sai định dạng |
-
-**A. Nạp credit Cline (việc của người vận hành)** — nạp tại cline.bot. Bot tự gỡ chặn thanh toán sau
-12 giờ (`AGENT_PROVIDER_BILLING_PAUSE_SEC=43200`) nên **không bắt buộc restart**; muốn có phiếu ngay thì
-`python tools/restart_bot.py --target both` (restart là sạch trạng thái session).
-
-**B. Nâng gói Copilot (đã thiết lập sẵn — KHÔNG phải sửa `.env`)** — sau khi nâng gói chỉ chạy:
-
-    python tools/probe_cline.py --copilot --candidates
-
-rồi kiểm bằng `python agents.py --council-health --hours 1` (hoặc đọc dòng log `hoi dong N model`).
-Hội đồng tự thêm bất kỳ model nào cache ghi `OK` trong 7 ngày (`AGENT_COUNCIL_PROBE_TTL_DAYS`); danh
-sách model được đọc lại **mỗi vòng** nên **không cần restart**.
-
-**C. Qwen** — hiện KHÔNG thể vì 2 chặn thật: (1) OAuth miễn phí đã ngừng 15/04/2026; (2) `~/.qwen/.env`
-trỏ vào gateway Cline mà gateway dùng id **có dấu `/`** (`xiaomi/mimo-v2.6-pro`) trong khi Qwen CLI bắt
-buộc `modelType/model`. Khi có provider id không có dấu `/` (DashScope / OpenRouter / gói Qwen Coding
-Plan) thì điền 1 dòng:
-
-    AGENT_COUNCIL_QWEN=openai/qwen3-max
-
-Qwen family hiện được phủ bởi `qwen3.8-max` + `qwen3.7-plus` trong `AGENT_COUNCIL_CLINE` (có số đo).
-
-**Nguyên tắc: KHÔNG thêm model chỉ để "đông".** Trước khi thêm, đo
-`python tools/council_eval.py --hours 720`: model phải có `prec` > 0,5 và đủ mẫu (`n_ghep` ≥ 8).
-Đã bị loại vì lý do này: `minimax-m3` (prec **0,500** = ném đồng xu), `muse-spark-1.3-contributor`
-(probe OK nhưng **không tạo được phiếu**, 3/3 lần), `local/llama3.2-3b-local` (value_r **−1,303**).
+- Copilot CLI: `python tools/provider_probe.py --copilot`; candidate models are cached for
+   `AGENT_COUNCIL_PROBE_TTL_DAYS` and re-read each council round.
+- Qwen CLI: `python tools/provider_probe.py --qwen <model>`; `MODEL_FORMAT` means the model id
+   does not match the CLI's required format.
+- Council health: `python agents.py --council-health --hours 1`.
+- Before adding models, review `python tools/council_eval.py --hours 720`; require `prec > 0.5`
+   and at least 8 matched cases.

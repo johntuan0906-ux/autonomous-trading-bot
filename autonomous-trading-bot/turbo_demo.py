@@ -675,12 +675,11 @@ def agent_layer(cfg):
 def _provider_label(model: str) -> str:
     """Nhan provider THAT theo tien to model (14/10).
 
-    Truoc day moi model khong phai `cline-pass/` deu bi ghi la `copilot` (ke ca
     `qwen/...`, `local/...`) -> journal/bao cao nhom sai provider, de gay hieu nham
     "copilot van dang lam viec" trong khi copilot da het quota tu lau.
     """
     m = str(model or "")
-    for pref, name in (("cline-pass/", "cline"), ("muse-cli/", "muse_cli"),
+    for pref, name in (("muse-cli/", "muse_cli"),
                        ("muse/", "muse"), ("qwen/", "qwen"), ("local/", "local")):
         if m.startswith(pref):
             return name
@@ -737,7 +736,6 @@ def agent_vote_setup(cfg, sym: str, direction: str, alpha: float, strat: str,
             pass
 
     if use_council and bool(getattr(cfg, "agents_council_multi_model", False)):
-        # (05/10) HOI DONG NHIEU MODEL THAT (Copilot + Cline) chay SONG SONG — thay
         # cho council_decision 1 model 3 vai. Model treo/loi = phieu trang (fail-open).
         # Ket qua ghi vao journal voi status="COUNCIL" de tich luy bang chung cap
         # quyen veto. Van la SHADOW (agents_shadow=true, khong chan lenh).

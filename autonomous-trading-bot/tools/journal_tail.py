@@ -6,7 +6,6 @@
 
 Vi sao can: `agents.py --council-health` cho biet TY LE treo theo model, con cong cu
 nay cho biet LY DO that (`note=treo/loi/het gio`, `loi provider: ... quota`, ...).
-13/10: nho no moi thay `cline-pass/deepseek-v4.1-flash` treo lien tuc trong san xuat.
 """
 from __future__ import annotations
 

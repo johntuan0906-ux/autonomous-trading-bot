@@ -1,13 +1,10 @@
-"""Do model hoi dong qua CHINH code cua bot (ClineProvider) — chay SONG SONG.
+"""Do model hoi dong qua CLI cua Copilot / Qwen (chay headless, co phan loai loi).
 
-    python tools/_probe_cline.py                      # bo mac dinh
-    python tools/_probe_cline.py cline-pass/x cline-pass/y
-
-Dung de chon danh sach tuong minh cho AGENT_COUNCIL_CLINE: chi giu model tra JSON that.
+    python tools/provider_probe.py --copilot auto
+    python tools/provider_probe.py --qwen
 """
 from __future__ import annotations
 
-import concurrent.futures as _fut
 import sys
 import time
 from pathlib import Path
@@ -19,26 +16,6 @@ try:                      # doc .env (COPILOT_GITHUB_TOKEN, AGENT_COPILOT_*) nhu
     load_dotenv(ROOT / ".env")
 except Exception:  # noqa: BLE001
     pass
-
-PROMPT = ('Ban la chuyen gia rui ro giao dich. Tra loi DUNG mot JSON:\n'
-          '{"action":"ALLOW","confidence":0.7,"reasons":["ok"]}')
-DEFAULT = ["cline-pass/mimo-v2.6-pro", "cline-pass/qwen3.7-plus",
-           "cline-pass/qwen3.7-max", "cline-pass/qwen3.8-max",
-           "cline-pass/deepseek-v4-pro", "cline-pass/minimax-m3",
-           "cline-pass/mimo-v2.5-pro", "cline-pass/muse-spark-1.3-contributor"]
-
-
-def probe(mid: str, timeout: float = 75.0) -> tuple:
-    from agents import ClineProvider
-    p = ClineProvider(model=mid)
-    t0 = time.time()
-    try:
-        out = p.complete("Ban la chuyen gia rui ro. Tra loi DUNG JSON.", PROMPT,
-                         timeout=timeout)
-        return (mid, p.api_model, True, "%.0fs" % (time.time() - t0),
-                out["text"][:60].replace("\n", " "))
-    except Exception as e:  # noqa: BLE001
-        return (mid, p.api_model, False, "%.0fs" % (time.time() - t0), str(e)[:70])
 
 
 def copilot_cmd(model: str, prompt: str, env: dict | None = None) -> list:
@@ -155,8 +132,7 @@ def main(argv: list | None = None) -> int:
             print("Da ghi cache: %s (%d model) -> hoi dong tu them model OK o lan do sau."
                   % (p, len(rows)))
         if not ok:
-            print("Goi y: dat AGENT_COUNCIL_MODELS=auto (tai khoan nay chi cho 'auto'),"
-                  " va de hoi dong da dang bang AGENT_COUNCIL_CLINE.")
+            print("Goi y: dat AGENT_COUNCIL_MODELS=auto (tai khoan nay chi cho 'auto').")
         return 0 if ok else 1
     if "--qwen" in argv:
         argv.remove("--qwen")
@@ -169,19 +145,8 @@ def main(argv: list | None = None) -> int:
               " sai dinh dang `openai/<id>` (id KHONG duoc chua dau '/')."
               % (time.time() - t0))
         return 0
-    models = argv or DEFAULT
-    t0 = time.time()
-    with _fut.ThreadPoolExecutor(max_workers=len(models)) as ex:
-        rows = list(ex.map(probe, models))
-    ok = []
-    for mid, api, good, secs, info in rows:
-        print("%-34s -> %-4s %-6s gui=%-26s %s"
-              % (mid, "OK" if good else "LOI", secs, api, info))
-        if good:
-            ok.append(mid)
-    print("\nCHAY DUOC (%d/%d) sau %.0fs: %s" % (len(ok), len(models), time.time() - t0,
-                                                 ",".join(ok)))
-    return 0
+    print("Dung: --copilot <model,...> [--no-cache] [--candidates] | --qwen [model ...]")
+    return 2
 
 
 if __name__ == "__main__":

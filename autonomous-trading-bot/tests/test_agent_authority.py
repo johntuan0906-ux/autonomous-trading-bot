@@ -160,8 +160,7 @@ class TestChotChanNguocDauTrongBot(unittest.TestCase):
 class TestCouncilHealth(unittest.TestCase):
     """(13/10) Do that 48h: 328 ban ghi AGENT, **0 VETO/0 ALLOW** — hoi dong im lang.
 
-    Nguyen nhan: `cline-pass/mimo-v2.6-flash` treo 144/144 (45% tong so treo) + cac
-    ban ghi review dung provider Copilot het quota. Cong cu nay lam viec do LAP LAI duoc.
+        ban ghi review dung provider Qwen het quota. Cong cu nay lam viec do LAP LAI duoc.
     """
 
     NOW = 1_800_000_000.0
@@ -179,15 +178,15 @@ class TestCouncilHealth(unittest.TestCase):
                 "note": note, "ts": self.NOW - 3600 if ts is None else ts}
 
     def test_phat_hien_model_treo_va_de_xuat_bo(self):
-        rows = ([self._rec("cline-pass/dead", "NO_OPINION", abstained=True,
+        rows = ([self._rec("qwen/dead", "NO_OPINION", abstained=True,
                            note="treo/loi/het gio") for _ in range(10)]
-                + [self._rec("cline-pass/good", "VETO") for _ in range(3)])
+                + [self._rec("qwen/good", "VETO") for _ in range(3)])
         h = AG.council_health(str(self._j(rows)), hours=48, now=self.NOW)
         self.assertEqual(h["records"], 13)
-        self.assertIn("cline-pass/dead", h["dead"])
-        self.assertIn("cline-pass/good", h["live"])
-        self.assertNotIn("cline-pass/good", h["dead"])
-        self.assertTrue(any("CLINE_SKIP_MODELS" in ln and "cline-pass/dead" in ln
+        self.assertIn("qwen/dead", h["dead"])
+        self.assertIn("qwen/good", h["live"])
+        self.assertNotIn("qwen/good", h["dead"])
+        self.assertTrue(any("QWEN_SKIP_MODELS" in ln and "qwen/dead" in ln
                             for ln in h["skip_lines"]))
 
     def test_bo_qua_ban_ghi_ngoai_cua_so(self):
@@ -232,7 +231,7 @@ class TestCouncilHealth(unittest.TestCase):
 
     def test_khong_de_xuat_bo_VAI_agent(self):
         """(13/10) `review_agent` la VAI (provider chet), khong phai model -> de xuat
-        `CLINE_SKIP_MODELS=review_agent` la SAI (nguoi van hanh dien rac vao .env)."""
+        skip list cho vai la SAI (nguoi van hanh dien rac vao .env)."""
         rows = [self._rec("review_agent", "NO_OPINION", abstained=True,
                           model="claude-sonnet-5.5", status="CLOSED")
                 for _ in range(10)]
@@ -278,7 +277,6 @@ class TestChuanHoaTenProvider(unittest.TestCase):
 
 class TestCauDaoTheoProvider(unittest.TestCase):
     """(13/10) LOI THAT: 5 loi lien tiep tu Copilot (het quota thang) da `disable`
-    CA FILE state -> moi provider (cline-pass mien phi, local) bi chan suot ngay =>
     hoi dong im lang hoan toan (do 48h: 328 ban ghi AGENT, 0 VETO/0 ALLOW)."""
 
     def _b(self, tmp: str, max_errors: int = 3):
@@ -296,7 +294,7 @@ class TestCauDaoTheoProvider(unittest.TestCase):
             ok_c, why_c = b.can_spend(provider="copilot")
             self.assertFalse(ok_c)
             self.assertIn("copilot", why_c)
-            ok_k, _ = b.can_spend(provider="cline")
+            ok_k, _ = b.can_spend(provider="qwen")
             self.assertTrue(ok_k, "provider khac VAN phai goi duoc")
             ok_l, _ = b.can_spend(provider="local")
             self.assertTrue(ok_l, "local (mien phi) VAN phai goi duoc")
@@ -304,11 +302,11 @@ class TestCauDaoTheoProvider(unittest.TestCase):
     def test_thanh_cong_thi_xoa_dem_loi_cua_provider(self):
         with tempfile.TemporaryDirectory() as d:
             b = self._b(d, max_errors=3)
-            b.note(ok=False, reason="x", provider="cline")
-            b.note(ok=False, reason="x", provider="cline")
-            b.note(ok=True, provider="cline")
-            b.note(ok=False, reason="x", provider="cline")
-            self.assertEqual(b.provider_disabled("cline"), "",
+            b.note(ok=False, reason="x", provider="qwen")
+            b.note(ok=False, reason="x", provider="qwen")
+            b.note(ok=True, provider="qwen")
+            b.note(ok=False, reason="x", provider="qwen")
+            self.assertEqual(b.provider_disabled("qwen"), "",
                              "thanh cong phai reset dem loi cua provider")
 
     def test_loi_KHONG_co_provider_van_tat_toan_cuc(self):
@@ -317,7 +315,7 @@ class TestCauDaoTheoProvider(unittest.TestCase):
             b.note(ok=False, reason="loi noi bo")
             b.note(ok=False, reason="loi noi bo")
             self.assertTrue(b.disabled(), "loi noi bo (khong ro provider) van fail-closed")
-            self.assertFalse(b.can_spend(provider="cline")[0])
+            self.assertFalse(b.can_spend(provider="qwen")[0])
 
     def test_enable_go_ca_toan_cuc_lan_theo_provider(self):
         with tempfile.TemporaryDirectory() as d:

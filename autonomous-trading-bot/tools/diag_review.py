@@ -49,7 +49,7 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001
         print("  ngan sach: khong doc duoc (%s)" % str(e)[:60])
     norm = getattr(AG, "_provider_label", None)
-    cands = [prov, prov.replace("_cli", ""), "copilot", "copilot_cli", "cline", "cline-pass"]
+    cands = [prov, prov.replace("_cli", ""), "copilot", "copilot_cli"]
     if callable(norm):
         cands.insert(1, norm(prov))
     for name in dict.fromkeys(cands):

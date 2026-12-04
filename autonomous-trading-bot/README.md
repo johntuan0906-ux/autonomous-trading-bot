@@ -294,60 +294,18 @@ provider phát hiện shim, báo lỗi rõ, fail-open ⇒ bot không thể treo.
 | 4 | **Cấp quyền hành động** cho agent — chỉ khi có bằng chứng shadow | ✅ cơ chế xong, đang **khoá** (chưa đủ bằng chứng) |
 | 5 | **Interlock LIVE** — chặn cứng khi sang tiền thật (`live_guard.py`) | ✅ xong (đã nối vào `turbo_demo.main()`) |
 
-### Multi-AI ClinePass — 14 model cùng làm 1 việc (code/phân tích, KHÔNG dùng để trade)
+### Multi-Agent Lab
 
-`Multi_AI_Agent/` là harness: gửi **1 nhiệm vụ** cho **14 model ClinePass song song** (mỗi model 1 vai:
-phân rã yêu cầu, phản biện logic, thiết kế API, ca kiểm thử, an toàn dữ liệu…) rồi **1 finalizer**
-(`cline-pass/glm-5.3`) đọc tất cả báo cáo và tổng hợp thành `report.md`. Nó **không chạy code** và
-**không tự sửa file** — kết quả là đề xuất để người dùng (hoặc Cline) triển khai.
+`Multi_AI_Agent/` là harness CLI dùng cho Group Chat, Hand-off, Parallel và Consensus. Chạy `doctor` để
+kiểm tra cấu hình; `run --provider mock` chạy offline, còn `--provider openai` dùng OpenAI API.
 
-Wrapper của dự án `clinepass_review.py` gom **dữ liệu thật của bot** làm context rồi gọi harness:
-
-```bash
-python clinepass_review.py --list                      # xem task/bundle có sẵn
-python clinepass_review.py --task safety_audit --bundle safety      # mock (offline, 0 quota)
-python clinepass_review.py --task code_review --file turbo_demo.py --provider clinepass --tg
-python clinepass_review.py --task strategy_review --bundle strategy --group all
-python clinepass_review.py --engine lab --mode consensus --task live_readiness --provider openai
+```powershell
+python Multi_AI_Agent/main.py --help
+python Multi_AI_Agent/main.py doctor
+python Multi_AI_Agent/main.py run --provider mock --mode handoff --task-file Multi_AI_Agent/examples/task.txt
 ```
 
-| Thành phần | Ý nghĩa |
-|---|---|
-| `--task` | `code_review` / `strategy_review` / `safety_audit` / `live_readiness` (mẫu trong `tasks/*.txt`) |
-| `--bundle` | gom dữ liệu bot: `bot_state` (journal + monitor + log) / `strategy` / `safety` (risk, agent votes) / `none` |
-| `--engine` | `clinepass` (14 model) hoặc `lab` (`Multi_AI_Agent/main.py`, 4 chế độ group/handoff/parallel/consensus) |
-| `--provider` | `mock` (**mặc định**, offline) · `clinepass` (cần `CLINE_API_KEY`) · `openai` (lab, cần key) |
-| `--file` | thêm file context (lặp lại được), ví dụ `--file exchange.py --file bot.py` (đường dẫn tương đối tính từ gốc dự án) |
-| `--max-context N` | nâng giới hạn ký tự context cho lần chạy (mặc định theo `CLINE_MAX_CONTEXT_CHARS`) |
-| `--tg` | gửi tóm tắt `report.md` lên Telegram |
-
-- Kết quả: `logs/clinepass/outputs/clinepass_<ts>_<id>/report.md` (+ `run.json`, `events.jsonl`);
-  bundle: `logs/clinepass/bundle_<kind>_<ts>.md` (đã bị `.gitignore` chặn).
-- **Bí mật**: bundle **không bao giờ** chứa API key (có test khẳng định) và harness tự từ chối file
-  `.env*`/`secret`/`credential`.
-- **Giới hạn cần biết**: harness nhận ≤ 20.000 ký tự context (biến `CLINE_MAX_CONTEXT_CHARS`) và
-  ≤ 6.000 ký tự nhiệm vụ; file context phải là `.py/.md/.txt/.json/.toml/.yaml/.yml/.csv`.
-- Cài đặt: `python -m pip install -r Multi_AI_Agent/requirements-clinepass.txt` (httpx, dotenv).
-  Engine `lab` cần thêm `-r Multi_AI_Agent/requirements.txt` (openai, pydantic).
-  Kiểm tra harness còn nguyên vẹn: `cd Multi_AI_Agent && python -m unittest discover -s tests -t .`
-  (31 test; trên Windows nên đặt `PYTHONUTF8=1` để đọc/ghi file UTF-8 đúng).
-- **Một key dùng cho hai việc**: `CLINE_API_KEY` vừa chạy hội đồng 14 model, vừa có thể làm provider
-  cho hội đồng trading nội bộ (`AGENT_PROVIDER=openai_compat` + `AGENT_COMPAT_*`, xem `.env.example`).
-
-#### Kinh nghiệm chạy thật (01/10/2026)
-
-| Quan sát | Cách xử lý đã áp dụng |
-|---|---|
-| Gateway Cline bọc kết quả trong `{"data": {...}, "success": true}` → client cũ báo *"Phản hồi không đúng định dạng Chat Completions"* | `agent_lab/clinepass.unwrap_envelope()` nhận **cả hai** dạng (có test) |
-| Gateway **giới hạn ~4096 token output**; model nào "suy nghĩ" nhiều sẽ bị `finish_reason=length` → nhánh tính là lỗi | Rút ngắn yêu cầu trong prompt hệ thống (chuyên gia ≤450 từ, tổng hợp ≤800 từ) + tự thêm ràng buộc độ dài vào nhiệm vụ (`clinepass_review.LENGTH_FOOTER`) |
-| `cline-pass/glm-5.3` luôn chạm trần 4096 khi làm **finalizer** (không bao giờ có bản tổng hợp) | Đổi `finalizer_model` sang `cline-pass/deepseek-v4-pro` trong `Multi_AI_Agent/models.clinepass.json` (đã kiểm chứng hoàn thành >8000 token) |
-| Model chậm vượt 180s/ request | `CLINE_REQUEST_TIMEOUT=300`, `CLINE_RUN_TIMEOUT=1200` |
-| Báo cáo dài làm finalizer quá tải | `CLINE_SUMMARY_CHARS_PER_AGENT=1500` (finalizer ghi chú `excerpt_clipped=true`) |
-
-**Thời gian đo được**: `--check --group all` 14 model ≈ 18s · `--group core` (4+1) ≈ 2,5 phút ·
-`--group all` (14+1) ≈ 20–25 phút, có thể `partial` nếu model chậm/cắt output.
-
-**Đối chiếu nhanh**: `python clinepass_review.py --check --group all` (chỉ kiểm tra kết nối, không gọi finalizer).
+Lab chỉ tạo báo cáo; không tự thực thi mã được sinh hay thay đổi file bot.
 
 #### Hội đồng chỉ ra gì → đã sửa gì (02/10/2026)
 
@@ -532,9 +490,7 @@ chuyển ra **`c:\Users\User\.vscode\Projects-vendor\`** — workspace còn **~6
 (trước: 1.4 GB / 2849 file). Nếu cần dùng lại 2 project đó, mở trực tiếp thư mục trong
 `Projects-vendor\`; các lệnh trong `PREVIEW_README.md` phải trỏ tới đường dẫn mới.
 
-Ngoài ra `.clineignore` + `.aiignore` (ở **gốc workspace**) chặn AI quét file rác/generated;
 `autonomous-trading-bot/.gitignore` chặn `memory-mcp/`, `memory-graph/`, `logs/`, `*.db`,
-`preview_*.svg`, `glow_map*.html`… khỏi repo. Muốn nhanh hơn nữa: mở **task mới** trong Cline khi
 ngữ cảnh hội thoại đã dài (mỗi lượt trả lời phải đọc lại **toàn bộ** ngữ cảnh — đây là nguyên nhân
 chính của "thinking rất lâu/treo").
 
@@ -650,20 +606,17 @@ Get-ChildItem -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Fo
 | **Retry lỗi tạm thời** 429/5xx/timeout trước khi NO_OPINION (401/400 fail ngay) | `AGENT_RETRY_ATTEMPTS` | 2 |
 | **Pause thay vì block-đến-restart**: provider exhausted lần 1 → pause `N` giây rồi tự mở lại; lần 2 cùng session → block hẳn | `AGENT_PROVIDER_PAUSE_SEC` | 1800 |
 | **Trần chi phí theo vòng council** (chỉ hỏi model rẻ nhất trong cap) | `AGENT_ROUND_BUDGET_USD` | 0 (tắt) |
-| **Fallback chain theo model** (muse-spark-1.3 abstain → muse-glimmer-30b tự trả lời; ghi đè bằng env) | `AGENT_COUNCIL_FALLBACKS` | tự động trong nhóm cline/muse/qwen |
 | **Dedup alias model** (2 tên cùng 1 model thật → 1 phiếu) | `AGENT_COUNCIL_ALIASES` | tự động theo tên |
 | **Shadow A/B + eval dataset** từ journal | `python agents.py --ab-report`, `--eval-dataset PATH` | — |
 | **Prompt vai trò nâng cấp** persona→process→deliverables→evidence (giữ nguyên JSON schema) | — | luôn bật |
 
 ### 10.1 (08/10) Muse Code CLI — đã điều tra xong và **ĐÃ TẮT KHỎI HỘI ĐỒNG**
 
-**Trạng thái hiện tại: hội đồng KHÔNG còn Muse.** `AGENT_COUNCIL_MUSE_CLI=` (rỗng) và thêm `muse-spark-1.3-contributor` vào `CLINE_SKIP_MODELS` ⇒ hội đồng còn **15 model** (12 Cline + 2 Qwen + 1 Local; Copilot bị chặn tới 01/11):
 
 ```
 COUNCIL: Copilot bi chan -> provider con lai lam 100% (15 model).
 ```
 
-Muốn bật lại Muse: nạp credit ở `dev.meta.ai` → tạo API key → `muse auth set`, rồi điền lại model vào `AGENT_COUNCIL_MUSE_CLI` (và xoá tên model khỏi `CLINE_SKIP_MODELS` nếu muốn dùng cả model Muse qua gateway Cline). Code `MuseCliProvider` vẫn còn nguyên + có test riêng.
 
 Lý do tắt — đăng nhập browser (`muse login`) **không dùng được với tài khoản Meta hiện tại**:
 
@@ -740,7 +693,6 @@ Trạng thái đã kiểm chứng bằng lệnh thật:
 | Cách đẩy | `tools\git-sync.cmd "msg"` — chính script này đã dùng để đẩy lên |
 | Kiểm tra secret | ✅ **Không** có `.env`, `memory.db`, `auth.json`, `*.key/*.pem` nào bị đẩy (đã lọc bằng `git ls-files`) |
 
-Cấu trúc repo trên GitHub: gốc repo là workspace `c:\Users\User\.vscode\Projects` nên code nằm trong thư mục con **`autonomous-trading-bot/`** (259 file được theo dõi), gốc chỉ có `.clineignore`, `README.md`, `hyperopt.py`. Muốn code nằm ngay gốc repo thì phải tách repo riêng (`git subtree split`) — chưa làm để tránh rủi ro history.
 
 Nếu muốn làm việc trên `main` ở máy: `git switch -c main --track origin/main` (hoặc `git branch -M main` rồi push).
 

@@ -10,7 +10,7 @@ Vai tro trong he thong (dung chung cho CA hai ban do Canvas2D + WebGL):
     ty le cache hit, chi phi $. Bo dieu chinh (Tuner) tu ha `k`/`beam` khi p95 vuot
     ngan sach -> "toi uu toc do" co so lieu chu khong phai khau hieu.
   - Ghi moi lan truy xuat = 1 dong JSONL (`retrieval_log.jsonl`) -> moi agent/IDE/tool
-    (Cline, GPT, Claude, Qwen, DeepSeek...) deu ghi/cham vao cung mot dong su kien.
+    (Cac agent GPT, Claude, Qwen, DeepSeek...) deu ghi/cham vao cung mot dong su kien.
   - Xuat `glow_signals.json` (snapshot) de build_glow.py nhung vao CA HAI ban do,
     nen 2 ban do luon hien dung cung mot tin hieu (dong bo).
 
@@ -20,7 +20,7 @@ Quy uoc token: 1 token ~ 4 ky tu (uoc luong chuan cho code/van ban tieng Anh).
 Vi du:
   python glow_agents.py --rounds 2 --queries "risk,layout,memory"        # chay agent
   python glow_agents.py --export glow_signals.json                       # xuat snapshot
-  python retrieval_hook.py --agent cline --model claude-sonnet-4.5 ^
+python retrieval_hook.py --agent external_agent --model claude-sonnet-4.5 ^
          --query "stop loss" --hits risk.py::check --ms 320 --tokens 900
 """
 from __future__ import annotations

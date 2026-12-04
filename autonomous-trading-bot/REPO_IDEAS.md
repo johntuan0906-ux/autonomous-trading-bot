@@ -27,7 +27,6 @@
 model: `triage`, `diagnosing-bugs`, `tdd`, `code-review`, `retro`, `handoff`,
 `domain-modeling`, `codebase-design`, `research`, `wizard`.
 
-**Áp dụng cụ thể cho dự án này** (thêm vào `AGENTS.md` / `.clinerules`):
 
 - **`diagnosing-bugs`** → đúng vấn đề của chúng ta: "dựng vòng phản hồi đỏ được
   trên bug này" trước khi sửa. Bản địa hoá: mọi bug hạ tầng phải có **1 lệnh tái
@@ -51,7 +50,6 @@ agent tìm đúng file/thẻ context thay vì grep mù.
   vendor JS lớn → grep thường xuyên bị nhiễu (đã gặp: tìm "test" ra `d3.v7.min.js`).
   Index AST + `exclude_patterns` sẽ cắt nhiễu này.
 - Việc làm ngay (không cần cài): **loại `vendor/`, `d3*.min.js`, `logs/`, `data/`
-  khỏi mọi tìm kiếm** (thêm `.clineignore`/mô tả trong `AGENTS.md`).
 - Việc làm khi rảnh: cài `ccc`, `ccc init` trong repo, dùng `ccc search` khi cần
   hiểu luồng (vd "chỗ nào set SYMBOLS").
 
@@ -294,7 +292,6 @@ OpenViking (AGPL ⇒ chỉ lấy ý tưởng, không nhúng).
 
 | # | Repo | Cốt lõi | Áp dụng cho dự án | Ưu tiên |
 |---|---|---|---|---|
-| 1 | **ruvnet/ruflo** (MIT, TS, 74k★) | "Agent harness": **27 hooks**, swarm (Raft/Byzantine/Gossip), HNSW vector memory, SONA self-learning, **`ruflo verify`** (chứng minh bằng mật mã rằng byte đã cài khớp witness đã ký), AIDefence, **MetaHarness** = "chấm điểm setup agent, quét cấu hình tool để tìm lỗ hổng, phát hiện thay đổi giữa các lần chạy" | **Áp dụng (P1)**: ý tưởng **MetaHarness** → viết `tools/harness_audit.py`: 1 lệnh **chấm điểm setup** theo tiêu chí tất định (số test, kill-switch, **độ phủ bảo vệ = 2 × số vị thế**, whitelist ↔ `.env`, journal OPEN/CLOSE cân, veto còn shadow, `.clineignore`). **Không** mang cả framework TS vào (nặng, thừa cho 1 bot Python) | **P1** |
 | 2 | **mozilla-ai/llamafile** (Apache-2.0, 26k★) | 1 file thực thi = llama.cpp + Cosmopolitan, chạy **không cần cài**; phục vụ **API tương thích OpenAI**; **Windows: chỉ file < 4 GB**; kèm `whisperfile` | **Áp dụng (P1)**: thay phụ thuộc **Ollama** cho model local của hội đồng (`llama3.2:3b`) bằng 1 `.llamafile` + trọng số GGUF — cùng endpoint `/v1` nên **không phải đổi code**, nhưng bỏ được daemon/dịch vụ nền (đang là điểm chết khi máy khởi động lại). Chọn bản quantized để file < 4 GB | **P1** |
 | 3 | **vxcontrol/pentagi** (MIT, Go+React+Docker, 27k★) | Agent tự trị chạy tác vụ dài: nhiều agent chuyên trách, **flow/chain** có trao artifact, sandbox Docker, **stack quan sát** (compose riêng cho Langfuse/Prometheus/Grafana), API GraphQL | **Áp dụng một phần (P2)**: (a) **quan sát** — xác nhận việc `logs/metrics.prom` (đếm OPEN/CLOSE/lỗi/kill-switch) là hướng đúng, nên làm; (b) **flow có artifact** = mô hình hội đồng 2 vòng hiện tại (đã có). **Không** nhúng: cần Docker + Go + React, quá nặng | P2 |
 | 4 | **tigerless-labs/autoharness** (MIT, Python, 11k★) | Lớp **skill tự học**: rút skill từ phiên thật, **hợp nhất skill cùng tình huống thay vì xếp chồng bản gần giống**, cập nhật khi dùng, **tỉa skill hết dùng** (lưu trữ, không xoá), đếm **use / view / patch** riêng (adherence ≠ lượt xem), **không bao giờ đụng vào skill do người viết** (có dấu ledger), giới hạn số lượng + trục xuất, **không daemon, không benchmark** | **Áp dụng (P1)** — đúng 4 điều dự án đang thiếu: (a) **hợp nhất thay vì xếp chồng** cho `learner.json` (đang **251 cập nhật**, chưa có kiểm tra trùng) và cho bộ nhớ; (b) **đếm use vs view** cho hội đồng (ta đã ghi `event=AGENT` — cần tách "được dùng" và "chỉ đọc"); (c) **trần + trục xuất vào kho lưu trữ** cho ký ức; (d) **không tự sửa mục do người viết** (áp cho `CONTEXT.md`/`STATE.md`) | **P1** |
@@ -309,7 +306,6 @@ pentagi (Docker/Go/React). **Chỉ lấy ý tưởng**: cả hai.
 
 
 1. **P1** `SKILLS.md` theo chuẩn Agent Skills (fix-bug-loop, retro, handoff, wizard, audit-lệnh-chờ).
-2. **P1** `.clineignore` loại `vendor/`, `d3*.min.js`, `logs/`, `data/` — **đã làm 12/10**.
 3. **P1** Eval hội đồng (precision/recall VETO) + lọc prompt-injection cho headline.
 4. **P1** Circuit breaker cho `derivatives.py`; bulkhead tách pool theo nguồn.
 5. **P2** `logs/metrics.prom` (Prometheus textfile) từ `tools/ops.py`.
@@ -332,7 +328,6 @@ pentagi (Docker/Go/React). **Chỉ lấy ý tưởng**: cả hai.
 22. ~~**P2** Nâng/hạ `LESSONS_MAX_AVG_R`~~ — **đã quyết bằng `--sweep`**: −0.05 (tiết kiệm 82.33/62.46, bỏ lỡ 0) cho cả 2 instance.
 23. ~~**P2** Bỏ hẳn Ollama~~ — **đã làm 13/10**: llamafile thin + GGUF 3B Q4 đang chạy ở `127.0.0.1:8080`, cả 2 instance dùng nó; đổi qua lại bằng `tools/switch_local_model.py`.
 24. **P1** Chạy llamafile **tự động khi khởi động** (hiện phải `--start` tay): thêm vào `run_forever.py` (nếu endpoint chết thì start) hoặc Task Scheduler — để sau reboot hội đồng vẫn có phiếu local.
-25. ~~**P1 (mới, 13/10)** Map lại alias hội đồng → id gateway ClinePass~~ — **ĐÃ LÀM**: `model_aliases.py` (map 15 alias → id thật) + `ClineProvider` gửi id gateway + `max_tokens=300`; kiểm chứng qua code bot thấy phiếu thật; `kimi-k3`/`glm-5.3` (gateway 500) đã vào `CLINE_SKIP_MODELS`.
 26. **P2** Hội đồng chạy **rất chậm** (14 model × 2 vòng > 10 phút khi test tay): cân nhắc giảm còn 5–6 model hoặc hạ `COUNCIL_ROUNDS=1` cho các vòng bình thường.
 
 
@@ -392,7 +387,6 @@ CƠ CHẾ, không mượn HẠ TẦNG** — dự án chạy 1 máy, 2 instance, 
   câu hỏi trong hàng đợi). **Hook**: `ops_queue.answer` tự sinh artifact sau khi trả lời.
   Đã backfill 5 quyết định thật của ngày 19/10 (parity TESTNET 3-1; bỏ root trùng 5-0;
   7 repo 1-4; LIVE 24h; credit) — chi phí LLM = **0**.
-- **`tools/terminal_hygiene.py`** — dọn shell rác của VS Code (Cline tạo 1 terminal mỗi lần chạy
   lệnh, đo được **112 shell = 1138 MB**): 3 lớp an toàn (chỉ shell của `Code.exe`, chỉ shell
   **rảnh**, bỏ qua cây tiến trình đang chạy), `--watch` để chạy nền. **Tự động gọi ở cuối
   `council_vote.py`** ⇒ *mỗi lần hỏi hội đồng là terminal rác được dọn*. 18 test.
@@ -415,7 +409,6 @@ cho agent** — agent dùng đúng bề mặt CLI của sản phẩm, nên hành
 | **Mỗi năng lực = 1 lệnh tự mô tả + harness test riêng** | **ĐÃ LÀM 16/10**: `tools/capabilities.py` quét `tools/*.py` → bảng `tool → mục đích → ví dụ → số test tham chiếu`, có `--json` cho agent và `--check` cho CI (tool thiếu docstring ⇒ fail). Đo được: 23 tool, nhiều tool còn 0 test tham chiếu | P1 (đã làm) |
 | **"Meta-skill" dạy agent chọn đúng công cụ** | Hội đồng hiện chỉ *cố vấn*, không tự gọi được công cụ. Bước 2: đưa manifest (`capabilities.py --json`) vào **prompt của agent review/council** để nó đề xuất *lệnh cụ thể* (`python tools/…`) thay vì lời khuyên chung | P2 |
 | **Ma trận năng lực + đếm test như chỉ số chất lượng** | Thêm vào `harness_audit.py` một dòng "tool nào chưa có test" (đã có dữ liệu từ `capabilities.check`) → buộc bổ sung test theo thời gian | P2 |
-| **Nhiều "cửa" cài đặt cho nhiều agent** | Dự án đã có `AGENTS.md`/`CONTEXT.md` cho agent; có thể thêm `skills/` cho Cline/Copilot CLI đọc (cùng nội dung, khác định dạng) | P3 |
 
 ### 14.2 `miqdadbadjuber/anti-slop` (MIT, 6.2k★) — bộ luật lọc "slop" của AI
 
@@ -698,7 +691,6 @@ liệu của chính repo** (`tools/council_vote.py`), sau đó chỉ áp dụng 
 > **Phát hiện phụ về phương pháp**: `AGENT_COUNCIL_MODELS` (copilot) đang **bị chặn**:
 > *"You have exceeded your monthly quota"*, 7 lỗi liên tiếp ⇒ tự disable trong `logs/agent_state.json`
 > ⇒ lần gọi đầu trả **0 phiếu trong 0.1s** (đúng lớp lỗi B-011 "0 phiếu"). Phiên này gọi qua provider
-> `cline-pass`: **4/5 model trả phiếu** (qwen3.7-plus, qwen3.7-max, qwen3.8-max, mimo-v2.6-pro;
 > `minimax-m3` không trả). Link `iFixAi` trong danh sách **hỏng (404)** — không đọc được.
 
 ### 23.1 Hội đồng quyết gì (mỗi câu 4 ALLOW / 0 VETO)
@@ -998,11 +990,6 @@ hỏng về mặt logic — nó bị CẮT NGUỒN.**
 | Model | phiếu | ghép được | ALLOW R | VETO R | value_r | veto_prec | brier |
 |---|---|---|---|---|---|---|---|
 | `claude-sonnet-5.5` | 97 | 27 | **+0.252** | +0.152 | **+0.099** | +0.269 | +0.188 |
-| `cline-pass/qwen3.8-max` | 99 | 30 | – | −0.209 | – (không có ALLOW ghép được) | +0.733 | +0.363 |
-| `cline-pass/qwen3.7-max` | 99 | 7 | – | −0.058 | – | +0.571 | +0.453 |
-| `cline-pass/qwen3.7-plus` | 98 | 6 | – | −0.277 | – | +0.667 | +0.467 |
-| `cline-pass/mimo-v2.6-pro` | 97 | 4 | – | −0.175 | – | +0.500 | +0.319 |
-| `cline-pass/minimax-m3` | 20 | 4 | – | −0.282 | – | +0.500 | +0.372 |
 | **`local/llama3.2-3b-local`** | 64 | **36** | **−1.057** | +0.246 | **−1.303** | +0.343 | +0.270 |
 
 TESTNET 575 phiếu ghép được / LIVE 214. **Chỉ `claude-sonnet-5.5` có `value_r > 0`**;
@@ -1045,7 +1032,6 @@ hội đồng bỏ phiếu trở lại được (xem 24.4). `tools/model_audit.p
   `learner.save()` giữ nguyên khối `refit` + cảnh báo khi `n` vượt xa mốc refit (drift lại).
 - **B-035 (tên model không chuẩn hoá ⇒ chia đôi mẫu eval):** cùng một model bị ghi dưới nhiều tên —
   `local/llama3.2:3b` (83) vs `local/llama3.2-3b-local` (73); `mimo-v2.6-pro` (77) vs
-  `cline-pass/mimo-v2.6-pro` (105); `qwen/cline-pass/qwen3.7-plus` (14); `claude-sonnet-5` (17) vs
   `claude-sonnet-5.5` (559); **135 sự kiện có `model` RỖNG**. Hệ quả: `council_eval` kết luận
   "chưa đủ mẫu" cho model thật ra đã có đủ dữ liệu, và ngược lại. Guard đề xuất: chuẩn hoá tên khi
   ghi sự kiện AGENT + bảng ánh xạ tên cũ trong `council_evals.py`.
@@ -1057,7 +1043,6 @@ Bối cảnh đưa vào: value_r/veto_precision của local, 365 lần hết quo
 quota đã reset 01/11.
 
 **Kết quả: 5 ALLOW / 6 VETO / 0 không ý kiến → VETO: "BỎ local khỏi hội đồng, chỉ dùng model trả phí"**
-(11 model trả phiếu trong 276s; 2 model treo: `cline-pass/minimax-m3` và **chính `local/llama3.2-3b-local`**).
 
 | Bên | Model | Lý do chính |
 |---|---|---|
@@ -1103,47 +1088,15 @@ kiện còn đúng thì chỉ **1 dòng** với `(lặp xN)`, không nhân bản
 
 ---
 
-## 26. Gọi Copilot CLI khi Cline hết quota + chuẩn hoá tên model (06/11/2026)
-
-**Câu hỏi người vận hành:** (1) có dùng được **đa AI agent Cline + Copilot (CLI)** không? (2) **vì sao không gọi được Copilot** để xử lý tiếp khi Cline hết quota?
-
-**Trả lời bằng đo thật — không suy đoán:**
-
-| Câu hỏi | Kết quả đo | Bằng chứng |
-|---|---|---|
-| Copilot CLI có cài + đăng nhập? | **CÓ** — GitHub Copilot CLI **1.0.105** | `copilot --version` → rc=0; `~/.copilot` có `config.json`, `session-store.db`, `plugin-data` |
-| Gọi Copilot **bằng đúng provider của bot**? | **TRƯỚC: luôn lỗi** | `copilot CLI rc=255: 'VETO' is not recognized as an internal or external command, operable program or batch file` (0,2 s) |
-| Vì sao lỗi? | Wrapper **`.cmd` của npm** chuyển tiếp tham số qua **cmd.exe** ⇒ cmd.exe **phá dấu nháy kép** trong prompt JSON ⇒ `{"action":"VETO"}` thành **lệnh shell** | B-040 |
-| Sau khi vá? | **CHẠY ĐƯỢC** | `node npm-loader.js -p ...` + `COPILOT_GITHUB_TOKEN` (từ `.env`) → `{"action":"ALLOW","confidence":0.5}` trong **15,6 s** |
-| Cline hết quota có chặn Copilot? | **KHÔNG** — hai hạn mức **ĐỘC LẬP**: Cline = key gateway `api.cline.bot`, Copilot = subscription GitHub | Copilot trả phiếu bình thường; nguyên nhân "im lặng" là B-040 + cầu dao tự tắt provider (B-041) |
-| Dùng Copilot **thay** Cline khi Cline hết quota? | **ĐƯỢC** — `.env` đã có `AGENT_COUNCIL_CLINE` + `AGENT_COUNCIL_COPILOT_UNTIL` để chia tải; hội đồng tự bỏ provider bị chặn | `python agents.py --council-health --hours 48` |
-
-**Bài học (lớp lỗi B-023 tái diễn):** "hội đồng im lặng" bị hiểu sai thành "**hết quota**", trong khi nguyên nhân thật là
-**wrapper phá dấu nháy** ⇒ 5 lỗi liên tiếp ⇒ **cầu dao TẮT provider** ⇒ mất 1 giọng suốt 9 ngày. Lỗi bị hiểu sai thành
-nguyên nhân khác chính là lý do phải có **B-041** (cảnh báo khi agent bị tắt/hết quota).
-
-| Việc | Trước | Đã vá |
-|---|---|---|
-| **B-035** tên model bị chia nhỏ | `local/llama3.2:3b` **83** + `local/llama3.2-3b-local` **73** = MỘT model; `mimo-v2.6-pro` 77 + `cline-pass/mimo-v2.6-pro` 105; `qwen/cline-pass/...`; **135** bản ghi `model` RỖNG ⇒ bảng điểm EVAL chia nửa, `skip_lines` đề xuất bỏ "oan" | `council_evals.normalize_model()` + `MODEL_CANON` (alias khai báo) + `CLINE_MODELS` + `EMPTY_NAMES`; bỏ tiền tố lặp, thêm `cline-pass/` khi thiếu; áp ở **nơi ĐỌC** (`_model_of`/`model_leaderboard`/`skip_lines`) **và nơi GHI** (`AgentLayer.log_decision` ghi `model` chuẩn + `model_raw`); **không** gộp `claude-sonnet-5` với `5.5` |
-| **B-040** wrapper `.cmd` phá dấu nháy | Mọi lượt gọi Copilot/Qwen CLI lỗi `rc=255` ⇒ cầu dao tắt provider | `agents._npm_loader_cmd()`: `.cmd` → `[node, node_modules/<pkg>/npm-loader.js]` (argv **nguyên vẹn**), cho cả `CopilotCliProvider` và `QwenCliProvider` |
-| **B-041** agent bị tắt/hết quota không ai báo | 05–14/10: **365** dòng `exceeded your monthly quota`, provider bị tắt **9 ngày**, không cảnh báo nào | `watch_regress` đọc `logs/agent_state.json` (`disabled`, `disabled_by`) + đếm dòng quota trong 24 h ⇒ `health()` báo **VẤN ĐỀ** kèm `python agents.py --reset-budget` |
-| **B-042** popup "The window is no longer responding" | Shell mồ côi của Cline mở **cửa sổ PowerShell thật** ngoài VS Code, treo ⇒ Windows bật hộp thoại liên tục | `tools/terminal_hygiene.py --hide-consoles`: `EnumWindows` + `tasklist` ⇒ `ShowWindow(SW_HIDE)` cho cửa sổ console đang HIỆN (powershell/pwsh/cmd/conhost/OpenConsole/WindowsTerminal); opt-in, có `--dry-run` |
-| **`REPO_IDEAS.md` bị CẮT NGỌT** | Commit `c8c7bcb` (01/11) ghi đè file **854 dòng → 8 dòng** (mất toàn bộ §1–§25) | Khôi phục từ `c3a826e` (**106.574 byte / 1.099 dòng**) + thêm §26 này. **Quy tắc mới:** tài liệu dài chỉ được sửa bằng `insert_line`/append, không dùng `old_text` khớp mờ |
-
-**Kiểm chứng sau khi vá:** bug catalog **41 lớp lỗi / 108 test chốt** (`--check` OK); TESTNET **1406 test OK** (3 skip);
-cổng `council_eval.py --ready`: TESTNET 527 phiếu ghép, brier **0.339** > 0.25 ⇒ **vẫn CHƯA ĐỦ** (giữ SHADOW, chưa cho veto thật);
-cả 2 hàng đợi `ops_queue` về **0 câu chờ**.
 
 
-**Quyết định ĐÓNG (06/11) — KHÔNG nới giới hạn vào lệnh.** Đề xuất "nới `MAX_POSITIONS` (LIVE) / trần risk 1,6% (TESTNET)
-để bot vào thêm lệnh" được người vận hành **BỎ QUA**: giữ nguyên giới hạn rủi ro. Số đo để tham chiếu về sau (06/11):
-LIVE **`SKIP_MAX_POS` 512 lần**, TESTNET **`SKIP_RISK` 386 lần** trong ~3 MB log gần nhất. Ghi vào sổ harness:
-**`H-20261106-005` [risk/rejected]**. ⇒ Phiên AI sau **không hỏi lại** việc này; muốn đổi thì phải có bằng chứng mới
-(ví dụ 7 ngày không có lệnh nào vào vì giới hạn ⇒ mất cơ hội có ý nghĩa thống kê).
+## 26. Copilot CLI headless reliability (06/11/2026)
 
+- **B-040 — npm `.cmd` wrapper làm hỏng dấu nháy:** gọi Copilot bằng Node + `npm-loader.js` để giữ argv nguyên vẹn.
+- **B-041 — provider bị tắt cần phát cảnh báo:** `watch_regress` đọc trạng thái budget và báo provider đã bị disable.
+- Kiểm tra model bằng `python tools/provider_probe.py --copilot`; kiểm tra council bằng `python agents.py --council-health --hours 48`.
 
 ---
-
 ## 27. "Chỉ treo 1 lệnh" — sửa lỗi đa vị thế + sàn chặn IP (06/11/2026)
 
 **Người vận hành báo:** *"hội đồng chỉ treo 1 lệnh nhưng không vào lệnh của cặp khác, chỉ chờ cặp hiện tại chạm TP/SL mới tiếp lệnh."*
@@ -1236,7 +1189,6 @@ không phải mô tả chung.
 | Endpoint | OpenAI-compatible (`/openai/v1`) | OpenAI-compatible (`/api/v1`) | **`https://integrate.api.nvidia.com/v1`**, OpenAI-compatible |
 | Free tier | Theo **model**: vd `openai/gpt-oss-120b` = **30 RPM / 1.000 RPD / 8K TPM / 200K TPD**; model nhỏ hơn 3–30 RPM | Model free: **20 RPM**; **50 req/ngày** nếu credit <10, **1.000 req/ngày** nếu ≥10 credit; có BYOK | **1.000 credit/tháng** (~1 credit/lần gọi), ~**40 RPM**; cần license AI Enterprise nếu production |
 | Điểm mạnh | **Độ trễ thấp** (LPU) — tốt cho "phiếu khẩn cấp" trong 1 chu kỳ trade | Nhiều model/1 key, có route + fallback, BYOK | Model **context 1M** (Nemotron 3, DeepSeek V4) — đọc cả journal dài |
-| Dùng cho gì ở đây | Lớp dự phòng nhanh khi `cline` hết quota (B-041) | So nhiều model rẻ cho `council_eval` | Đọc ngữ cảnh lớn (audit lịch sử lệnh, review tài liệu) |
 | Cảnh báo | 200K TPD ⇒ ~150–400 phiếu/ngày, đủ nhưng **không** để train | Không SLA; free model đổi liên tục | 1.000 credit/tháng ⇒ hết nhanh nếu để auto |
 
 **Cách cắm vào repo (đã có sẵn, không phải viết provider mới):** `agents.OpenAICompatProvider` +
@@ -1316,7 +1268,6 @@ Số liệu thật, lấy ngay trong phiên này (`tools/council_eval.py`, 720 g
    nhất chỉ có 31 phiếu ghép và **0 lệnh ALLOW** để so sánh. Nói cách khác: hội đồng đang **nói
    nhiều, được kiểm chứng ít** — vì đa số phiếu **không ghép được** với lệnh nào (133 phiếu chỉ 31
    ghép ở TESTNET).
-3. **Đa dạng model là giả.** 7 model "khác nhau" đều đi qua **cùng một provider** (`cline-pass/...`)
    ⇒ sai cùng lúc, đúng cùng lúc. Bỏ phiếu 7 model như vậy ≠ 7 ý kiến độc lập.
 
 **Trả lời 2 — "đã tự làm mọi thứ chưa?" → CHƯA, và hiện tại *không được phép* tự làm.**
@@ -1491,8 +1442,7 @@ Blockworks) — **đã thi hành ở §29.6**, kèm con số mới.
 |---|---|---|
 | **B-049** trần risk sai mẫu số | `portfolio.risk_cap_base(balance, equity) = min(...)`; `turbo_demo` truyền `_cap_base` cho **cả hai** lần `can_add_risk`, ghi `cap_base` vào `SKIP_RISK` | ✅ đo lại trên bot đang chạy: mở đúng **4** vị thế rồi chặn — "đang 1,59 % + mới 0,40 % > 1,60 %". `tests/test_risk_cap_base.py` pin **4** (hành vi cũ = **12**) |
 | **B-050** journal trộn lệnh tay với lệnh bot | `reconcile.plan_backfill` tách `closes` (khớp `OPEN` của bot) và `unmatched_episodes` (lệnh tay) | ✅ LIVE: journal **+124,50** vs equity thật **27,90**; 7 ngày có **102** vòng lệnh, **99** vòng **không có `OPEN`** ⇒ lệnh tay **−4,61 USDT**, bot **0** vòng. Test `tests/test_reconcile.py::TestTachLenTayVaBot` |
-| **B-051** "hội đồng 15 model" mà gateway chặn | `agents.classify_provider_error()` → mã (`AUTH`, `QUOTA`, `MODEL_GATED`, …); `tools/probe_cline.py --copilot` | ✅ đo: **15/15** model đặt tên đều `MODEL_GATED` **kể cả sau khi OAuth** ⇒ `.env` → `AGENT_COUNCIL_MODELS=auto` thay vì giả vờ có 15 model |
-| **B-052** hết credit vẫn khai là "đang chạy" | thêm mã `PAYMENT` (Cline **402** trên **5/5** model Cline) + `MODEL_FORMAT` (Qwen **400**); `agents.read_probe_cache()` + `promote_copilot_candidates()` + `AGENT_COUNCIL_MODELS_CANDIDATES` + `AGENT_COUNCIL_PROBE_TTL_DAYS` | ✅ nâng cấp Copilot chỉ cần `probe_cline.py --copilot --candidates` — **không sửa `.env`, không restart**. `probe_cline.py --qwen`; 10 test mới |
+| **B-051** "hội đồng 15 model" mà gateway chặn | `agents.classify_provider_error()` → mã (`AUTH`, `QUOTA`, `MODEL_GATED`, …); `tools/provider_probe.py --copilot` | ✅ đo: **15/15** model đặt tên đều `MODEL_GATED` **kể cả sau khi OAuth** ⇒ `.env` → `AGENT_COUNCIL_MODELS=auto` thay vì giả vờ có 15 model |
 | **B-053** "crew nói dối" — 3 chỉ số còn thiếu | `tools/selfops.py`: `roster_drift` (`COUNCIL_SILENT`), `model_dormant` (`MODEL_DORMANT`), `routine_silent` (`ROUTINE_SILENT`), cả 3 `auto=False`; `votes` **tách** khỏi `attempts` | ✅ bắt **đúng** sự thật trên máy: TESTNET "khai **5** model, 24 h qua chỉ **1** model có phiếu; **4** model CÓ GỌI nhưng trả `NO_OPINION`" · LIVE "khai 5, 24 h qua **0** model có phiếu" · tự vận hành: TESTNET **101 giờ** trước, LIVE **chưa bao giờ** |
 | **Runbook → skill** | `skills/{council-silent,close-dust,reconcile-first,drift-report}/SKILL.md` + `skills/README.md` | ✅ `tests/test_skills_spec.py` pin 4 thứ: frontmatter có `name`/`description`, tên = kebab-case = tên thư mục, **thân skill phải nhắc một tool thật trong repo**, README liệt kê đủ |
 | **Đóng dust AXS** (còn lại của §29.6) | nâng qty lên `minNotional` rồi `_close_exact` | ✅ đóng được; sau đó `restart_bot.py --target live --reset` mở lại LIVE |

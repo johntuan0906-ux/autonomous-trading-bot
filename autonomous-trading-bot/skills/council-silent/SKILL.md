@@ -14,9 +14,8 @@ Quy ước của repo (lỗi này đã tái diễn 4 lần, mỗi lần đều "
 ## 1. Ba lệnh đo (chạy đúng thứ tự)
 
 ```bash
-python tools/probe_cline.py --copilot      # Copilot CLI: từng model + ghi cache logs/model_probe.json
-python tools/probe_cline.py                # Cline gateway: model nào còn chạy
-python tools/probe_cline.py --qwen openai/<id>   # Qwen CLI (nếu định bật)
+python tools/provider_probe.py --copilot      # Copilot CLI: từng model + ghi cache logs/model_probe.json
+python tools/provider_probe.py --qwen openai/<id>   # Qwen CLI (nếu định bật)
 ```
 
 ## 2. Đọc mã trả về (đừng đoán)
@@ -25,7 +24,6 @@ python tools/probe_cline.py --qwen openai/<id>   # Qwen CLI (nếu định bật
 |---|---|---|
 | `OK` | chạy được | không sửa gì |
 | `MODEL_GATED` | tên model **không có trong gói** | đổi cấu hình, KHÔNG sửa code |
-| `PAYMENT` (402) | **hết credit** (Cline) | nạp credit; bot tự gỡ chặn sau 12h |
 | `AUTH` | chưa đăng nhập | `copilot login` / kiểm token trong `.env` |
 | `MODEL_FORMAT` | id model sai định dạng (Qwen CLI cần `modelType/model`) | sửa id, không đổi provider |
 | `QUOTA` | hết quota tháng | chờ reset hoặc đổi provider |
@@ -33,7 +31,7 @@ python tools/probe_cline.py --qwen openai/<id>   # Qwen CLI (nếu định bật
 ## 3. Sau khi sửa
 
 - Cấu hình nằm ở `.env` **cả 2 instance** (TESTNET + `atb-live`), kèm ngày + bằng chứng.
-- Nâng gói Copilot: chỉ chạy `python tools/probe_cline.py --copilot --candidates`, hội đồng tự thêm
+- Nâng gói Copilot: chỉ chạy `python tools/provider_probe.py --copilot --candidates`, hội đồng tự thêm
   model có cache `OK` (không sửa `.env`, không restart).
 - Kiểm lại: `python agents.py --council-health --hours 1` — dòng `hoi dong N model: xA/yV`.
 

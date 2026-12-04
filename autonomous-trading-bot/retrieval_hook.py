@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """retrieval_hook.py - BAT KY agent AI nao cung ghi duoc 1 su kien truy xuat.
 
-Dung cho Cline / GPT / Claude / Qwen / DeepSeek / tool ngoai: sau moi lan tim
+Dung cho agent / GPT / Claude / Qwen / DeepSeek / tool ngoai: sau moi lan tim
 kiem du lieu du an, goi hook nay de tin hieu hien tren CA HAI ban do
 (qua retrieval_log.jsonl -> glow_signals.json -> build_glow.py).
 """
@@ -17,7 +17,7 @@ import glow_retrieval as R
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Ghi 1 su kien truy xuat vao log dung chung.")
-    ap.add_argument("--agent", required=True, help="id agent (cline, gpt, claude, qwen, ...)")
+    ap.add_argument("--agent", required=True, help="id agent (gpt, claude, qwen, ...)")
     ap.add_argument("--model", default="", help="ten model (vd claude-sonnet-4.5)")
     ap.add_argument("--query", required=True)
     ap.add_argument("--hits", default="", help="id node cach nhau dau phay (vd a.py::f,b.py)")

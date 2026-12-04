@@ -21,8 +21,7 @@ class TestParseModels(unittest.TestCase):
     ENV = (
         "# comment\n"
         "AGENT_COUNCIL_MODELS=claude-sonnet-5.5,grok-4.6\n"
-        "AGENT_COUNCIL_CLINE=all\n"
-        "AGENT_COUNCIL_QWEN=cline-pass/qwen3.8-max\n"
+        "AGENT_COUNCIL_QWEN=qwen3.8-max\n"
         "AGENT_COUNCIL_LOCAL=llama3.2:3b\n"
         "AGENT_COUNCIL_MUSE_CLI=\n"
         "LOCAL_SKIP_MODELS=\n"
@@ -33,8 +32,7 @@ class TestParseModels(unittest.TestCase):
         got = MA.parse_models(self.ENV)
         models = [m for _, m in got]
         self.assertIn("claude-sonnet-5.5", models)
-        self.assertIn("all(cline-pass)", models)
-        self.assertIn("cline-pass/qwen3.8-max", models)
+        self.assertIn("qwen3.8-max", models)
         self.assertIn("llama3.2:3b", models)
         self.assertNotIn("khong-phai-model", models)
         self.assertEqual(len(models), len(set(models)), "khong duoc lap model")
@@ -45,7 +43,7 @@ class TestParseModels(unittest.TestCase):
 
 class TestPhanLoai(unittest.TestCase):
     def test_provider_tu_tien_to(self):
-        self.assertEqual(MA.provider_of("cline-pass/qwen3.8-max"), "cline-pass")
+        self.assertEqual(MA.provider_of("qwen/qwen3.8-max"), "qwen")
         self.assertEqual(MA.provider_of("llama3.2:3b"), "ollama")
         self.assertEqual(MA.provider_of("claude-sonnet-5.5"), "claude")
         self.assertEqual(MA.provider_of("model-la-hoac"), "khong ro")

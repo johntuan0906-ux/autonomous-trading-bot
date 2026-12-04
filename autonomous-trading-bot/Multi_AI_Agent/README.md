@@ -2,13 +2,11 @@
 
 Phiên bản dự án: 1.1.0 — ngày 01/10/2026.
 
-**Bạn dùng ClinePass như ảnh đã gửi? Bắt đầu ở [CLINEPASS.md](CLINEPASS.md).** Entry point mới `cline_multi.py` gọi 14 model ClinePass song song rồi tổng hợp, dùng `CLINE_API_KEY`. Cài tối thiểu `requirements-clinepass.txt`. Có mock không cần key. Phần dưới hướng dẫn lab gốc qua `main.py`, vẫn dùng mock/OpenAI và không cần thiết cho đường ClinePass.
 
 Đây là dự án Python hoàn chỉnh ở mức ứng dụng dòng lệnh, có ba kiểu phối hợp trong hình bạn gửi: **Group Chat, Hand-off và phân tích song song rồi tổng hợp**. Có chế độ mô phỏng không gọi mạng và adapter gọi OpenAI Responses API thật. Bạn tải dự án, cài thư viện, thử mô phỏng, cấu hình API rồi áp dụng với nhiệm vụ và các file của mình.
 
 **Ranh giới đã làm:** phân vai, gọi AI, điều phối, bàn giao, đọc file do bạn chỉ định, kiểm tra cấu trúc kết quả, giới hạn lượt, xử lý lỗi, lưu báo cáo và lịch sử. Các agent có thể đề xuất mã trong báo cáo. Bản này chưa tự ghi đè dự án khác, chạy mã do AI tạo, tìm kiếm web hay tự triển khai ứng dụng. Những khả năng đó cần các công cụ thực thi riêng; phần 13 giải thích cách mở rộng.
 
-**Kiểm chứng:** 17 bài kiểm thử lab gốc và 12 bài kiểm thử ClinePass đã chạy thành công trên Python 3.12/Linux, cùng CLI mô phỏng. Test HTTP dùng `httpx.MockTransport`, không kết nối máy chủ AI. Chưa thực hiện kiểm thử AI thật hoặc chạy trực tiếp trên Windows trong phiên tạo dự án. Xem `VALIDATION.md` và `CLINEPASS.md` để kiểm tra API ở máy bạn.
 
 ## 1. Hiểu đúng ba sơ đồ
 

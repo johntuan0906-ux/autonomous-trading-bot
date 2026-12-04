@@ -70,7 +70,7 @@ CODES: dict[str, tuple[str, str]] = {
     # (13/11, B-053) Ba kieu "hoi dong noi doi" — do `foreman` (Archive228) he thong hoa, va da
     # xay ra that o B-051/B-052: khai bao 5 model nhung chi 1 model co phieu, ma khong co dong
     # log nao noi ra. Tach 3 ma vi cach sua KHAC nhau:
-    #   COUNCIL_SILENT  -> cau hinh/goi (nap credit, doi ten model): chay probe_cline
+    #   COUNCIL_SILENT  -> cau hinh/goi (nap credit, doi ten model): chay provider_probe
     #   MODEL_DORMANT   -> model tung chay, gio im: kiem lai nguong/skip, KHONG phai sua cau hinh
     #   ROUTINE_SILENT  -> chinh bo may tu van hanh khong duoc chay: sua lich/nguoi chay, khong sua bot
     "COUNCIL_SILENT": ("tool", "hoi dong khai bao N model nhung chi M model co phieu that"),

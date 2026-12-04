@@ -1,7 +1,7 @@
 """Test `tools/terminal_hygiene.py` — don terminal rac cua VS Code (an toan 3 lop).
 
-Vi sao co (19/10): extension Cline tao **1 terminal moi cho moi lan chay lenh** va khong tu
-dong ⇒ do that **112 shell PowerShell = 1138 MB RAM**. Test nay chot 3 lop an toan, de
+Vi sao co (19/10): shell VS Code mo coi tich tu ⇒ do that **112 shell PowerShell = 1138 MB RAM**.
+Test nay chot 3 lop an toan, de
 KHONG BAO GIO cat ngang viec dang chay (bot/watcher la con cua shell):
   1. chi shell co parent la `Code.exe`;  2. chi shell RANH (khong co tien trinh con);
   3. bo qua cay tien trinh dang chay tool.
@@ -166,8 +166,8 @@ class TestRunOnce(unittest.TestCase):
 class TestAnCuaSoConsole(unittest.TestCase):
     """(06/11) Popup "The window is no longer responding" cua cua so PowerShell MO COI.
 
-    Cline tao 1 shell cho MOI lenh; tren may nay shell hien thanh cua so PowerShell
-    rieng (ngoai VS Code) va khi treo thi Windows bat popup lien tuc. An cua so
+    Shell mo coi co the hien thanh cua so PowerShell rieng (ngoai VS Code) va khi treo thi
+    Windows bat popup lien tuc. An cua so
     (SW_HIDE) => khong con popup, tien trinh VAN chay.
     """
 

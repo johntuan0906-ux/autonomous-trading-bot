@@ -1,8 +1,8 @@
 """ECONNRESET / lỗi mạng: phân loại + retry có backoff (17/11).
 
-Bối cảnh thật (người vận hành gửi): Cline gateway trả
+Bối cảnh thật (người vận hành gửi): API gateway trả
 `Cannot connect to API: read ECONNRESET (ECONNRESET) (Request ID: Xpmdd...)` khi đang chạy
-`cline-pass:deepseek-v4.1-flash-1017`. Trước bản sửa này:
+`deepseek-v4.1-flash-1017`. Trước bản sửa này:
   - `classify_provider_error` trả **ERR** ⇒ người vận hành tưởng lỗi cấu hình/key;
   - `_complete_with_retry` chỉ chờ **0,3s cố định** ⇒ ECONNRESET kéo dài vài giây là thất bại cả
     2 lần ⇒ `AgentBudget` TẮT provider ⇒ hội đồng "im lặng" (lớp B-051/B-052) mà không ai biết.

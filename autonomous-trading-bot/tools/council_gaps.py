@@ -83,6 +83,38 @@ def _skip_codes(stats: dict) -> dict:
             if str(k) not in ("TAKE", "")}
 
 
+def configured_models(root: Path) -> set[str]:
+    """Read council model identifiers from one instance's .env without loading secrets."""
+    prefixes = {
+        "AGENT_COUNCIL_QWEN": "qwen/",
+        "AGENT_COUNCIL_MUSE": "muse/",
+        "AGENT_COUNCIL_MUSE_CLI": "muse-cli/",
+        "AGENT_COUNCIL_LOCAL": "local/",
+        "AGENT_COUNCIL_ANTIGRAVITY": "antigravity/",
+    }
+    names: set[str] = set()
+    try:
+        lines = (Path(root) / ".env").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return names
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = (part.strip() for part in stripped.split("=", 1))
+        if key not in prefixes and key not in (
+                "AGENT_COUNCIL_MODELS", "AGENT_COUNCIL_MODELS_AFTER",
+                "AGENT_COUNCIL_MODELS_CANDIDATES", "AGENT_COUNCIL_URGENT"):
+            continue
+        if value.lower() == "all":
+            continue
+        prefix = prefixes.get(key, "")
+        names.update(prefix + model.strip() if prefix and not model.strip().startswith(prefix)
+                     else model.strip()
+                     for model in value.split(",") if model.strip())
+    return names
+
+
 def collect(journal_path=None, hours: float = 720.0, now: float | None = None) -> dict:
     """Thu thap so lieu cho phan tich (CHI doc). Loi -> tra phan rong, khong nem."""
     import council_evals as CE
@@ -91,6 +123,15 @@ def collect(journal_path=None, hours: float = 720.0, now: float | None = None) -
     try:
         out["council"] = CE.model_leaderboard(jp, hours=hours, min_n=MIN_N_MODEL,
                                               now=out["ts"])
+        roster = configured_models(Path(jp).resolve().parent.parent)
+        if roster:
+            council = out["council"]
+            council["per_model"] = {name: data for name, data in
+                                     (council.get("per_model") or {}).items()
+                                     if name in roster}
+            for key in ("thin", "drop", "keep"):
+                if key in council:
+                    council[key] = [name for name in council[key] if name in roster]
     except Exception as e:  # noqa: BLE001
         out["council"] = {"per_model": {}, "cases": 0, "match": {},
                           "calibration": {}, "error": str(e)[:160]}
@@ -179,7 +220,7 @@ def gaps_from(data: dict, min_n: int = MIN_N_MODEL) -> list:
             "metric": "model co value_r <= 0", "value": len(bad_value), "target": 0,
             "needs": ["value_r + n cua tung model (%s)" % ", ".join(bad_value),
                       "xac nhan khong phai do ghep nham (xem `match_exact`)"],
-            "action": "sau khi ghep chinh xac: them vao `CLINE_SKIP_MODELS`/`LOCAL_SKIP_MODELS`",
+            "action": "sau khi ghep chinh xac: them vao `LOCAL_SKIP_MODELS`/`QWEN_SKIP_MODELS`",
             "auto": False,
         })
 

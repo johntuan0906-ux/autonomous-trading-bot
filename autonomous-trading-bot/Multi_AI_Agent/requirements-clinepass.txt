@@ -1,3 +1,0 @@
-# Only needed for cline_multi.py; use requirements-lock.txt for the full lab.
-httpx==0.28.1
-python-dotenv==1.2.4

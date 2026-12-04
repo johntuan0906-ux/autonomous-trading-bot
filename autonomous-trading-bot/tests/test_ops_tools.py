@@ -688,11 +688,11 @@ class TestCouncilVoteReport(unittest.TestCase):
 
     def test_model_khong_tra_phieu_duoc_bao_ro(self):
         import council_vote as CV
-        rows = [{"model": "cline-pass/a", "action": "ALLOW"},
-                {"model": "cline-pass/b", "action": "VETO"}]
-        ms = ["cline-pass/a", "cline-pass/b", "cline-pass/muse-spark", "local/x"]
+        rows = [{"model": "qwen/a", "action": "ALLOW"},
+                {"model": "qwen/b", "action": "VETO"}]
+        ms = ["qwen/a", "qwen/b", "qwen/muse-spark", "local/x"]
         self.assertEqual(CV.missing_models(ms, rows),
-                         ["cline-pass/muse-spark", "local/x"])
+                         ["qwen/muse-spark", "local/x"])
         self.assertEqual(CV.missing_models(ms, ms and [{"model": m} for m in ms]), [])
 
     def test_hoa_phieu_la_no_opinion(self):
@@ -950,10 +950,10 @@ class TestTraceTrade(unittest.TestCase):
              "risk_pct": 0.25, "risk_usdt": 0.1, "entry": 100.0, "sl": 99.0, "tp": 102.0,
              "rr": 2.0, "leverage": 8},
             {"ts": 1100.0, "event": "AGENT", "status": "COUNCIL", "symbol": "SOL/USDT:USDT",
-             "model": "cline-pass/a", "action": "VETO", "confidence": 0.8,
+             "model": "qwen/a", "action": "VETO", "confidence": 0.8,
              "reasons": ["regime xau"]},
             {"ts": 1200.0, "event": "AGENT", "status": "COUNCIL", "symbol": "ETH/USDT:USDT",
-             "model": "cline-pass/b", "action": "ALLOW", "confidence": 0.7,
+             "model": "qwen/b", "action": "ALLOW", "confidence": 0.7,
              "reasons": ["cap khac"]},
             {"ts": 1300.0, "event": "CLOSE", "pair": "SOL/USDT:USDT", "r": -1.0, "pnl": -0.1,
              "won": False, "reason": "SL", "mfe_r": 0.2},
@@ -985,16 +985,16 @@ class TestTraceTrade(unittest.TestCase):
         import trace_trade as TT
         t = TT.find_trades(self.j, pair="SOL")[0]
         tr = TT.trace(self.j, t, window_min=20)
-        self.assertEqual([v["model"] for v in tr["votes"]], ["cline-pass/a"])   # khong lay ETH
+        self.assertEqual([v["model"] for v in tr["votes"]], ["qwen/a"])   # khong lay ETH
         self.assertEqual([r["model"] for r in tr["reviews"]], ["review_agent"])
         # phieu cach qua xa (ngoai cua so) thi KHONG thuoc lenh nay
         far = self.j.read_text(encoding="utf-8") + "\n" + json.dumps(
             {"ts": 5000.0, "event": "AGENT", "status": "COUNCIL", "symbol": "SOL/USDT:USDT",
-             "model": "cline-pass/xa", "action": "VETO", "reasons": ["qua xa"]})
+             "model": "qwen/xa", "action": "VETO", "reasons": ["qua xa"]})
         self.j.write_text(far, encoding="utf-8")
         t2 = TT.find_trades(self.j, pair="SOL")[0]
         self.assertEqual([v["model"] for v in TT.trace(self.j, t2, window_min=20)["votes"]],
-                         ["cline-pass/a"])
+                         ["qwen/a"])
 
     def test_bucket_va_gate_cua_lenh(self):
         import trace_trade as TT

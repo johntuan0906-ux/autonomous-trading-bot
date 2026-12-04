@@ -103,10 +103,10 @@ def _last_action_ts(action: str, path=None) -> float:
     return last
 
 
-_PREFIX = {"AGENT_COUNCIL_CLINE": "cline-pass/", "AGENT_COUNCIL_QWEN": "qwen/",
+_PREFIX = {"AGENT_COUNCIL_QWEN": "qwen/",
            "AGENT_COUNCIL_LOCAL": "local/", "AGENT_COUNCIL_MUSE": "muse/",
            "AGENT_COUNCIL_MUSE_CLI": "muse-cli/"}
-_SKIP_KEY = {"AGENT_COUNCIL_CLINE": "CLINE_SKIP_MODELS", "AGENT_COUNCIL_QWEN": "QWEN_SKIP_MODELS",
+_SKIP_KEY = {"AGENT_COUNCIL_QWEN": "QWEN_SKIP_MODELS",
              "AGENT_COUNCIL_LOCAL": "LOCAL_SKIP_MODELS", "AGENT_COUNCIL_MUSE": "MUSE_SKIP_MODELS",
              "AGENT_COUNCIL_MUSE_CLI": "MUSE_CLI_SKIP_MODELS"}
 
@@ -354,7 +354,7 @@ def plan(st: dict, gaps: list | None = None, instance: str = "testnet",
                                     if tried else ""),
                 evidence={"roster": roster, "active": active, "silent": silent,
                           "attempted_but_abstained": tried,
-                          "hint": "chay `python tools/probe_cline.py --copilot` "
+                          "hint": "chay `python tools/provider_probe.py --copilot` "
                                   "(xem skills/council-silent/SKILL.md)"},
                 reason_code="COUNCIL_SILENT", auto=False)
 

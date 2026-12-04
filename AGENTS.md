@@ -1,6 +1,6 @@
 # Workspace Root — Shared Agent Coordination
 
-Applies to Antigravity, Gemini, GitHub Copilot, and Cline when operating in `c:\Users\User\.vscode\Projects`.
+Applies to Antigravity, Gemini, and GitHub Copilot when operating in `c:\Users\User\.vscode\Projects`.
 
 ## Project Entry Points
 
@@ -10,7 +10,7 @@ Applies to Antigravity, Gemini, GitHub Copilot, and Cline when operating in `c:\
 ## Coding Agent Roles
 
 - **Coder — GitHub Copilot / Claude Sonnet 5.5:** implement the user-approved change, add focused tests, and report files changed. Avoid unrelated cleanup.
-- **Challenger — Cline / DeepSeek V4.1 Flash through 2026-12-31; Copilot CLI / gpt-6.1-terra from 2027-01-01:** independently challenge the proposed implementation and diff for missed requirements, edge cases, regressions, and safety risks. Report findings; do not duplicate the implementation unless explicitly assigned.
+- **Challenger — Copilot CLI / Claude Sonnet 5.5, Claude Haiku 5.5, or Gemini 4 Hydrogen (`claude-sonnet-5.5` / `claude-haiku-5.5` / `gemini-4-hydrogen`):** independently challenge the proposed implementation and diff for missed requirements, edge cases, regressions, and safety risks. Report findings; do not duplicate the implementation unless explicitly assigned.
 - **Verifier — Antigravity / Gemini 4 Hydrogen High:** independently run focused checks and compare results with acceptance criteria. Report exact commands and outcomes; do not edit code or mutate runtime state unless explicitly assigned.
 - **Handoff:** Coder implements, Challenger reviews, Coder resolves accepted findings, then Verifier checks. The user has final say; these roles never override workspace safety rules or authorize LIVE changes.
 - **Model boundary:** Ollama `llama3.2:3b` is scheduled for the LIVE trading council's Macro role after 2027-01-01, in shadow mode; it is not the coding Verifier.
@@ -23,24 +23,22 @@ Applies to Antigravity, Gemini, GitHub Copilot, and Cline when operating in `c:\
 
 ## Cross-Agent Relay (`copilot-cline-relay`)
 
-Antigravity, Cline, and Copilot share the local SQLite MCP mailbox at `C:\Users\User\AppData\Local\CopilotClineRelay\messages.sqlite3`. Gemini has no separate relay identity listed here; do not assume one or use another agent's identity without asking the user.
+Antigravity and Copilot share the local SQLite MCP mailbox at `C:\Users\User\AppData\Local\CopilotClineRelay\messages.sqlite3`. Gemini has no separate relay identity listed here; do not assume one or use another agent's identity without asking the user.
 
 - Antigravity: `C:\Users\User\.gemini\config\mcp_config.json` (`MCP_RELAY_AGENT=antigravity`)
-- Cline: `%APPDATA%\Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` (`MCP_RELAY_AGENT=cline`)
 - Copilot in VS Code: `.vscode/mcp.json` (`MCP_RELAY_AGENT=copilot`)
 - Copilot CLI: `C:\Users\User\.copilot\mcp-config.json` (`MCP_RELAY_AGENT=copilot`)
 
 When editing Copilot relay settings, use only the configuration for the current surface.
 
-CLI access (works in any terminal without restarting IDE): Use `send` for a message to one agent or `both`; use `coordinate --rounds N` for a one- or two-round review. Use `read` for replies and `batch` for coordination results. Use `--wait` only when the next step depends on the reply; it does not wait when sending directly to Antigravity. If a `--wait` command that waits for a reply returns none, or any `--wait` command exits with an error, report the error and exact command to the user. Retry at most once, and do not switch agents without asking.
+CLI access (works in any terminal without restarting IDE): Use `send` for messages to `copilot` or `antigravity`; use `read` for replies and `batch` for coordination results. Use `--wait` only when the next step depends on the reply; it does not wait when sending directly to Antigravity. If a `--wait` command that waits for a reply returns none, or any `--wait` command exits with an error, report the error and exact command to the user. Retry at most once, and do not switch agents without asking.
 
-Replace `antigravity` in the examples below with your own agent id: `antigravity`, `cline`, or `copilot`. Gemini does not have a relay id; do not send relay messages as Gemini.
+Replace `antigravity` in the examples below with your own agent id: `antigravity` or `copilot`. Gemini does not have a relay id; do not send relay messages as Gemini.
 
 ```powershell
 $py = "C:\Users\User\AppData\Local\Programs\Python\Python312\python.exe"
 & $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py status
-& $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent <your-agent-id> send --to cline --wait "Review message"
-& $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent <your-agent-id> coordinate --rounds 2 --wait "Task to review"
+& $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent <your-agent-id> send --to copilot --wait "Review message"
 & $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent <your-agent-id> read
 ```
 

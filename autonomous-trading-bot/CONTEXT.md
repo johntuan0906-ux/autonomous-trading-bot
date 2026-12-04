@@ -1,14 +1,15 @@
 # CONTEXT.md — Ngữ cảnh hiện tại của dự án (đọc file này ĐẦU TIÊN)
 
 > **Mục đích**: một chỗ duy nhất ghi *trạng thái + kiến thức đã kiểm chứng* của dự án, để khi mở lại VS Code / mở phiên chat mới (người hoặc AI) là **nhớ lại ngay**, không phải suy đoán lại.
-> **Cập nhật lần cuối**: 26/11/2026 (Cline DeepSeek V4.1 Flash 1017 + Antigravity CLI tham gia council TESTNET).
 > **Quy tắc vàng**: mọi con số ở đây **có ngày** và **kèm lệnh tự kiểm chứng**. Số liệu hiệu suất thay đổi mỗi ngày → chạy lại lệnh ở §3 trước khi kết luận.
 
 ---
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
-**HỘI ĐỒNG CLINE + ANTIGRAVITY (26/11)**: TESTNET `.env` chọn `cline-pass/deepseek-v4.1-flash-1017` (probe Cline OK, 2s) và `antigravity/gemini-4-hydrogen-high`. Antigravity adapter gọi `agy --print` trong sandbox, chế độ `plan`, cwd tạm; council timeout 30s. Cấu hình có hiệu lực sau khi restart TESTNET; phiên này **chưa restart**. `atb-live` chưa sửa. Kiểm tra model thực sự bỏ phiếu: `python agents.py --council-health --hours 48`.
 
+**HỘI ĐỒNG (03/12/2026)**: Council vẫn ở chế độ advisory/shadow. Cấu hình có các route Copilot CLI,
+Antigravity, Qwen, Muse và local; xác minh phiếu mới nhất bằng `python agents.py --council-health --hours 48`.
+Các thay đổi code/cấu hình LIVE chưa được nạp vào tiến trình đang chạy; chỉ restart an toàn khi flat.
 
 **Đang chạy 2 instance SONG SONG** (từ 11/10): repo chính = **TESTNET** (demo, học), `../atb-live/` = **LIVE** (tiền thật ~19.7 USDT). Mỗi instance có `logs/`, `.env`, kill-switch RIÊNG; code dùng chung (sync bằng robocopy `*.py tools tests`). Cả hai quét **458 cặp** (nạp 522 → lọc sàn → ban BTC vĩnh viễn; danh sách trong `.env` `SYMBOLS` do `tools/apply_symbols.py` giữ, luôn trừ `logs/banned_pairs.json` của từng instance).
 
@@ -34,16 +35,11 @@
 
 **LỖI AN TOÀN TÌM RA + VÁ (19/10 15:35) — B-022: `MAX_POSITIONS` là "chốt giả" trên LIVE.** `turbo_demo.py` — script mà `run_forever.py` chạy cho **cả hai** instance — **bỏ qua `MAX_POSITIONS` vô điều kiện** (docstring ghi "chỉ dùng trên demo" nhưng không có cổng nào chặn LIVE). Đo thật lúc 15:03: **TESTNET 14 vị thế**, **LIVE 8 vị thế** dù `.env` đặt `MAX_POSITIONS=1`; thứ thật sự chặn chỉ là `MAX_TOTAL_RISK_PCT=1.0` (risk thực mỗi vị thế ~0.075–0.15% do quantize qty) + kill-switch. Đã vá: `turbo_demo.max_positions_block()` chặn sớm trên LIVE (`SKIP_MAX_POS`), mặc định `TURBO_BYPASS_MAX_POSITIONS` = **chỉ DEMO mới bỏ qua** (`config._default_turbo_bypass`), fail-safe khi thiếu thuộc tính. 11 test mới (`tests/test_turbo_gate.py`) + lớp lỗi **B-022** trong `bug_catalog` (22 lớp / 41 test chốt). **Hiệu lực**: TESTNET (demo) không đổi; **LIVE áp dụng từ lần restart kế tiếp** — watcher `restart_when_flat` (PID 112116) restart khi hết vị thế kèm pause 24h, nên **không cần** restart tay giữa 8 vị thế đang mở. Muốn turbo trên LIVE (không khuyến nghị): `TURBO_BYPASS_MAX_POSITIONS=true`.
 
-**Tự động hoá + artifact (19/10, sau khi hội đồng đọc 7 repo — xem `REPO_IDEAS.md` §16)**: (1) `tools/terminal_hygiene.py` dọn shell rác của VS Code (Cline tạo **1 terminal mỗi lần chạy lệnh**; đo được **112 shell = 1138 MB RAM**) — 3 lớp an toàn (chỉ shell của `Code.exe`, chỉ shell **rảnh**, bỏ qua cây tiến trình đang chạy), **tự động chạy ở cuối mỗi lần `council_vote.py`** (`--no-clean` để tắt, `--watch` cho nền, task *"Cline: theo dõi dọn terminal"*); (2) `tools/ops_artifact.py` — mỗi quyết định vận hành sinh `logs/ops/<ts>-<slug>.md` (bối cảnh → **bảng phiếu hội đồng lấy từ journal theo đúng câu hỏi** → quyết định → hành động → kết quả → truy vết), **tự sinh khi `ops_queue.answer`** (`--from-queue <id>`, `--list`, `--council-question`). Hội đồng đọc 7 repo (AutoGPT, LangChain, Dify, MetaGPT, AutoGen, CrewAI, LangGraph): **1-4 VETO** việc làm `council_replay` ngay (tốn credit mỗi lần chạy) ⇒ chọn artifact (0 chi phí LLM). Lưu ý: **AutoGen đã ARCHIVED**; Dify/AutoGPT platform cần server+DB ⇒ chỉ mượn **cơ chế**, không mượn hạ tầng.
-**Terminal "Cline" tích tụ trong VS Code (19/10) — chi tiết**: extension **Cline** (`saoudrizwan.claude-dev`) tạo **1 terminal mới cho mỗi lần chạy lệnh** và **không tự đóng** ⇒ đo được **112 shell PowerShell sống = 1138 MB RAM** (nguyên nhân lag, không phải do repo/thư mục). Cline **không có setting** terminal nào (đã kiểm `package.json`), nên cách xử lý: (a) xoá định kỳ bằng `Ctrl+Shift+P → Terminal: Kill All Terminals`; (b) hạn chế số lần chạy lệnh (gộp nhiều lệnh vào 1 lần); (c) `terminal.integrated.enablePersistentSessions=false` (đã đặt ở cả user + workspace settings) để **reload cửa sổ là xoá hết** terminal cũ. Kiểm tra nhanh: `(Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'powershell' -and $_.ParentProcessId -in (Get-Process Code).Id }).Count`.
 
-**COPILOT CLI ĐÃ GỌI ĐƯỢC LẠI (06/11) — B-040 + B-041.** Câu hỏi người vận hành: *"vì sao không gọi được Copilot để làm tiếp khi Cline hết quota?"* Trả lời bằng đo thật, **2 nguyên nhân khác nhau, không phải quota**:
 1. **B-040 — wrapper `.cmd` của npm phá dấu nháy.** `npm\copilot.cmd` chuyển tiếp tham số qua **cmd.exe**, mà cmd.exe phá dấu nháy kép trong prompt JSON ⇒ prompt `{"action":"VETO"}` thành **lệnh shell** ⇒ `rc=255: 'VETO' is not recognized as an internal or external command` (đo 06/11, chỉ 0,2s). Mọi lượt gọi Copilot đều lỗi ⇒ 5 lỗi liên tiếp ⇒ cầu dao **tự TẮT provider `copilot`** ⇒ hội đồng mất 1 giọng (và người vận hành tưởng "hết quota"). Vá: `agents._npm_loader_cmd()` đổi `.cmd` → `[node, node_modules/@github/copilot/npm-loader.js]` (argv **nguyên vẹn**), áp cho cả `CopilotCliProvider` và `QwenCliProvider`. **Đo lại sau vá: `{"action":"ALLOW","confidence":0.5}` trong 15,6s** (có `COPILOT_GITHUB_TOKEN` trong `.env`).
 2. **B-041 — không ai được báo khi agent bị tắt/hết quota.** 05–14/10 Copilot hết quota tháng (**365** dòng `You have exceeded your monthly quota`) ⇒ cầu dao tắt provider suốt **9 ngày** mà **không có cảnh báo nào**: `watch_regress` chỉ kiểm nhịp tim/tiến trình/vị thế. Vá: `watch_regress.scan_instance()` đọc `logs/agent_state.json` (`disabled`, `disabled_by`) + đếm dòng quota trong 24h ⇒ `health()` báo **VẤN ĐỀ** kèm lệnh gỡ tay `python agents.py --reset-budget`.
 
-**B-035 — TÊN MODEL BỊ CHIA NHỎ (06/11).** Journal ghi **cùng 1 model dưới nhiều tên** ⇒ bảng điểm EVAL vô nghĩa và `skip_lines` đề xuất bỏ "oan" nửa model. Đo trên journal TESTNET: `local/llama3.2:3b` **83** phiếu + `local/llama3.2-3b-local` **73** = **một** model; `mimo-v2.6-pro` **77** + `cline-pass/mimo-v2.6-pro` **105** cũng vậy; `qwen/cline-pass/qwen3.7-plus` (tiền tố lặp); **135** bản ghi `model` RỖNG. Vá: `council_evals.normalize_model()` + `MODEL_CANON` (alias khai báo), bỏ tiền tố lặp, thêm `cline-pass/` khi thiếu, rỗng/`None`/`"?"` → `""`; áp ở **cả nơi ĐỌC** (`_model_of`, `model_leaderboard`, `skip_lines`) **lẫn nơi GHI** (`AgentLayer.log_decision` ghi `model` chuẩn + giữ `model_raw`). **Không** gộp 2 model khác nhau (`claude-sonnet-5` ≠ `claude-sonnet-5.5`). Cổng `council_eval.py --ready` sau chuẩn hoá: TESTNET 527 phiếu ghép / brier **0.339** > 0.25 ⇒ **vẫn CHƯA ĐỦ** (giữ SHADOW).
 
-**B-042 — cửa sổ PowerShell mồ côi + popup "The window is no longer responding" (06/11).** Cline tạo **1 shell cho mỗi lệnh**; shell rỗng vẫn mở **cửa sổ thật ngoài VS Code**, khi treo thì Windows bật hộp thoại *Keep waiting / Reopen / Close* liên tục (người vận hành đã chụp màn hình). Vá: `tools/terminal_hygiene.py --hide-consoles` → `hide_stray_consoles()` dùng `EnumWindows` + `tasklist`, **ẩn** (`SW_HIDE`) cửa sổ console đang HIỆN của `powershell/pwsh/cmd/conhost/OpenConsole/WindowsTerminal` (không đụng VS Code/trình duyệt); mặc định **TẮT** (opt-in), có `--dry-run`.
 
 **B-043 — "CHỈ TREO 1 LỆNH" (06/11, người vận hành báo).** Hiện tượng: bot giữ 1 vị thế và **không vào cặp khác**, chỉ chờ cặp đó chạm TP/SL. Có **2 nguyên nhân cộng dồn**:
 1. **LỖI CODE**: `PortfolioManager.can_open()` có luật cứng *"single best setup"* — `if self.positions and not allow_hedge_opposite: return False` ⇒ đã có 1 vị thế thì **chặn MỌI cặp khác, dù `MAX_POSITIONS=4`**. Tăng `MAX_POSITIONS` một mình **không sửa được** (phát hiện bằng đọc code, không phải đoán). Vá: "single best setup" **chỉ còn đúng khi `max_positions <= 1`**; nhiều slot ⇒ cho phép nhiều cặp khác symbol, trần tổng risk vẫn do `can_add_risk(MAX_TOTAL_RISK_PCT)` giữ.
@@ -95,33 +91,22 @@ Bot giao dịch **USDT-M Futures (Binance)** tự động trên Windows: vòng l
 | Hội đồng AI | 15 model; veto **KHÔNG được cấp quyền — đã đo dứt điểm 13/10 bằng luật `baseline`**: SETUP n_veto=57 avgR **+0.0210** vs baseline +0.0330 (gap **+0.012** — không phân biệt được); COUNCIL n_veto=33 avgR **+0.0717** vs baseline −0.0050 (gap **−0.077** = **NGƯỢC DẤU**, veto chặn nhầm lệnh tốt) | lý do thật: hội đồng trả **878 NO_OPINION** (model treo) nhưng chỉ **1 ALLOW** ⇒ luật cũ `n_allow≥10` là chờ vô định. Có **chốt chặn cứng** trong `agent_veto`: `gap_vs_baseline ≤ 0` ⇒ không bao giờ chặn. Đo lại: `python agents.py --authority --rule baseline` |
 | **Vòng học (lessons) 13/10** | Bật `LESSONS_ENFORCE` cho **cả 2**: TESTNET ngưỡng `n≥20 & avgR≤−0.20`; LIVE `≤−0.15`. **Tác động đo thật** (`--impact`): TESTNET tránh **48.68 USDT** lỗ, LIVE tránh **62.46**, bỏ lỡ **0** | sinh lại: `python tools/learn_review.py --target live --impact`; đổi ngưỡng = sửa 1 dòng `.env` + restart |
 | **Model local (13/10)** | **Đã chuyển sang llamafile** (không daemon): binary thin `llamafile-0.10.6-thin.exe` + `Llama-3.2-3B-Instruct-Q4_K_M.gguf` (1.9 GB), server `http://127.0.0.1:8080/v1`. Cả 2 instance: `AGENT_COUNCIL_LOCAL=llama3.2-3b-local` | bật: `python tools/llamafile_setup.py --start`; tắt: `--stop`; đổi về Ollama: `python tools/switch_local_model.py .env ollama`. Lưu ý: binary THIN phải dùng `--model` (không phải `-m`) |
-| **Cầu dao agent (13/10)** | **LỖI THIẾT KẾ ĐÃ SỬA**: `AgentBudget` dùng **1 file state chung** → 5 lỗi liên tiếp từ Copilot (hết quota tháng) đã `disable` **TOÀN BỘ** tầng agent ⇒ **mọi provider** (cline-pass miễn phí, local) bị chặn suốt ngày ⇒ hội đồng im lặng (đo 48h: 328 bản ghi, **0 VETO / 0 ALLOW**) | nay cầu dao **theo từng provider** (`errors_by`/`disabled_by`); gỡ tay: `python agents.py --reset-budget`. Đã gỡ cho cả 2 instance |
-| **Hội đồng: id gateway (13/10)** | **ĐÃ SỬA**: `clinepass`/`ClineProvider` gửi **nguyên văn** tên `cline-pass/glm-5.3` lên gateway, mà gateway đã đổi id sang `<vendor>/<tên>` ⇒ `HTTP 500 {"error":"empty response content"}` ⇒ 12/14 model chết. Thêm `model_aliases.to_gateway()` (map 15 alias → id thật, lấy từ chính `GET /api/v1/models`) + **gửi `max_tokens=300`** (không gửi thì model trả rỗng) | **Đã kiểm chứng qua code bot**: `cline-pass/mimo-v2.6-pro` → `{"action":"ALLOW","confidence":0.7,...}` (phiếu thật). `kimi-k3`/`glm-5.3` còn 500 tại gateway → đã cho vào `CLINE_SKIP_MODELS` |
 | **Tên provider (13/10)** | Journal ghi `copilot_cli` nhưng `.env`/hàm chặn dùng `copilot` ⇒ việc "bỏ review khi provider bị chặn" **không có tác dụng** (đã bỏ hậu tố `_cli` khi kiểm tra) | sửa trong `_provider_blocked()` — ảnh hưởng mọi chỗ gọi |
-| **Danh sách chung lẫn provider (13/10)** | `AGENT_COUNCIL_MODELS` có thể chứa `cline-pass/*`; khi Cline bị chặn theo ngày thì model cline **vẫn được dùng** ⇒ gọi gateway vô ích + sai báo cáo "provider còn lại làm 100%". Tên hỏng `qwen/cline-pass/x` trước đây **che mất** lỗi này | `_council_models()` lọc theo tiền tố ở bước cuối (nhánh fallback "cả 2 chặn" vẫn trả danh sách để không crash) |
 | **CLI in phiếu bị crash (13/10)** | `agents.py --council-multi-test` ném `UnicodeEncodeError` (console Windows cp1252) khi in trả lời model có dấu/emoji ⇒ mất toàn bộ bằng chứng phiếu | `main()` gọi `reconfigure(encoding="utf-8", errors="replace")` (theo quy ước có sẵn ở `memory_agent.py`) |
-| **Hội đồng: danh sách model (14/10)** | `AGENT_COUNCIL_CLINE=all` (14 model) gọi cả model gateway đã chết/treo ⇒ hội đồng chậm (>10 phút), phần lớn phiếu trắng. Đã **dò song song qua chính `ClineProvider`**: 5 model trả JSON thật trong 8–20s | `.env` cả 2 instance: `AGENT_COUNCIL_CLINE=mimo-v2.6-pro,qwen3.7-plus,qwen3.7-max,qwen3.8-max,deepseek-v4-pro`. Quay lại toàn bộ: đặt `all`. Dò lại: `python tools/probe_cline.py` |
 | **Cổng prompt (14/10)** | Payload hội đồng có thể chứa dữ liệu **ngoài lai** (`pattern`/`regime`/lý do đóng lệnh, sau này là tiêu đề tin) mà không có cổng nào khử chỉ thị ⇒ model có thể *nghe theo dữ liệu* thay vì phân tích số liệu | `prompt_guard.sanitize_payload()` gắn tại `build_prompt()` (điểm chặn duy nhất): bỏ mẫu chỉ thị (`ignore previous`, `system:`, `<|...|>`, `bỏ qua mọi hướng dẫn`), URL, ký tự điều khiển; cắt 120 ký tự/trường; trả `findings` để ghi log (không im lặng). 10 test |
 | **Phiếu hội đồng bị nuốt (14/10)** | `multi_model_council` trả `votes` dạng **dict**, nhưng `AgentLayer.log_decision()` gọi `dec.to_dict()` ⇒ `AttributeError` bị `except Exception: return {}` **nuốt im lặng** ⇒ **mọi phiếu VETO/ALLOW của hội đồng KHÔNG vào journal** (chỉ model trở ngại được ghi). Hệ quả: `--council-health` luôn báo "0 VETO/0 ALLOW" dù hội đồng có ra VETO thật, và bằng chứng cấp quyền veto **không bao giờ tăng** | `log_decision()` nhận cả `Decision` lẫn `dict`; `turbo_demo` đọc `cache_hit` theo cả 2 dạng; nhãn provider theo đúng tiền tố (`_provider_label`) |
 | **Ngưỡng lessons 13/10** | Quét ngưỡng (`learn_review --sweep`): **−0.05** tiết kiệm 82.33 (TESTNET) / 62.46 (LIVE) mà **bỏ lỡ 0** ⇒ siết từ −0.20/−0.15 về **−0.05** cả 2 instance | xem lại mỗi tuần: `python tools/learn_review.py --target live --sweep` |
 | **Ràng buộc JSON cho model local (15/10)** | `raw_text` của model local là **ví dụ JSON lặp lại** (nó "dạy" định dạng chứ không phân tích lệnh) ⇒ phiếu rỗng thông tin, đo được `value_r = −1.303` (VETO chặn lệnh thắng +0.246R, ALLOW cho lệnh thua −1.057R) | `OpenAICompatProvider(json_mode=True)` thử **giảm dần độ chặt** `json_schema → json_object → off` (tự hạ cấp khi 400/404/422, lỗi khác ném ngay; ghi `json_mode_used`). Đã kiểm chứng: llamafile **nhận `json_schema`** và trả JSON sạch. Chẩn đoán: `python tools/probe_local_json.py` |
 | **Đọc journal tăng dần (15/10)** | `learn_review` đọc lại **toàn bộ** journal mỗi lần (2.27 MB và lớn dần) — chi phí tăng tuyến tính theo lịch sử | `lessons.update_state()`/`build_from_state()` + cache `logs/lessons_cache.json` (offset + `resets`, xoay file an toàn); `--full` khi cần đọc toàn bộ. Đo trên journal thật: 0.11s → **0.00s**, 34 tổ hợp/834 lệnh/91 loại bỏ **khớp tuyệt đối** |
-| **Tầng agent đơn chết vì provider bị park (15/10)** | `.env` ghim `AGENT_PROVIDER=copilot_cli` + Copilot hết quota tháng (`AGENT_COUNCIL_COPILOT_UNTIL=2026-11-01`) mà `build_provider()` **không hỗ trợ Cline** ⇒ review sau khi đóng lệnh **chết 100%** (LIVE 7/7, TESTNET 82/82 trong 48h) ⇒ không rút được bài học nào từ lệnh LIVE | `build_provider` nhận `cline/clinepass/cline_pass` (cố ý không đặt trong `_PROVIDERS` để tránh default model sai gateway); `.env` 2 instance → `AGENT_PROVIDER=cline`, `AGENT_MODEL=mimo-v2.6-pro`. Chẩn đoán: `python tools/diag_review.py` |
 | **`restart_when_flat` nhắm SAI instance (15/10)** | `ROOT = Path(__file__).parent` **cố định** ⇒ chạy `restart_when_flat.py` từ `atb-live` vẫn đọc `.env` và kill supervisor của **TESTNET**: LIVE không bao giờ được áp cấu hình mới, và nguy hơn là kill nhầm instance đang có vị thế mở | thêm `--target {testnet,live}` + `chdir` vào instance **trước** khi đọc `Settings()`; truyền `root` xuống `restart_bot()`/`env_symbols()`/`open_positions()` (log ghi theo instance) |
-| **`council_vote` trả 0 phiếu (15/10)** | Không truyền `models` ⇒ hội đồng tự chọn tier theo độ khó (payload vận hành ~0.15 → tier `lite`, `AGENT_COUNCIL_SINGLE_BELOW` bật chế độ SINGLE) ⇒ chỉ hỏi **1 model**, mà model lite đầu danh sách lại nằm trong `CLINE_SKIP_MODELS` ⇒ bị bỏ qua **im lặng** ⇒ `votes: {}` dù log báo "8 model" (tool in ra "0 phiếu/NO_OPINION" = báo sai) | tool lấy **danh sách đầy đủ** và truyền `models=` (bypass tier); thêm `--raw` để soi phản hồi gốc. Sau khi sửa: 5 model bỏ phiếu thật (2 ALLOW / 3 VETO). Còn nợ: model bị bỏ qua phải được ghi vào `abstained` kèm lý do thay vì mất dấu |
-| **`AGENT_COUNCIL_QWEN` chứa model Cline (15/10)** | `.env` 2 instance đặt `AGENT_COUNCIL_QWEN=cline-pass/qwen3.8-max,cline-pass/qwen3.7-plus` ⇒ sinh tên hỏng `qwen/cline-pass/qwen3.8-max` ⇒ **cùng một model bỏ 2 phiếu ngược nhau** (ALLOW 0.62 + VETO 0.62) làm lệch kết quả bỏ phiếu | đặt `AGENT_COUNCIL_QWEN=` rỗng (2 model đó đã có trong `AGENT_COUNCIL_CLINE`); chỉ điền khi có CLI `qwen` thật |
 | **Phiếu hậu kiểm làm nhiễu bảng điểm model (15/10)** | `council_eval` tính **cả phiếu của agent review** — phiếu này bỏ **sau khi lệnh đã đóng** nên đã biết kết quả ⇒ thiên lệch nhìn trước (đo được: dòng `claude-sonnet-5.5` +0.044 chính là model review, không phải phiếu hội đồng) | `council_evals.is_pre_trade()` loại `status=CLOSED/REVIEW` và vai `review/review_agent` khỏi `pair_cases()`; test chốt trong `tests/test_council_evals.py` |
 | **Công cụ chạy "cho instance khác" đọc sai `.env` (15/10)** | `load_dotenv()` tìm `.env` theo **thư mục của `config.py`** (không theo cwd) ⇒ tool chạy từ repo chính nhưng nhắm `../atb-live` vẫn dùng `BINANCE_TESTNET=true` + key demo ⇒ `-2015 Invalid API-key`, và snapshot LIVE ghi `testnet=true` khiến `live_guard` **bỏ qua mọi chốt chặn** (nó tưởng đang ở testnet) | `config.py` nhận `ATB_ENV_FILE` (đặt **trước** khi import ⇒ đọc `.env` của instance đích, `override=True`); chẩn đoán: `python tools/instance_env.py` (đối chiếu `.env` file ↔ OS env ↔ `Settings()`, cảnh báo biến bị OS ghi đè) |
 | **Quyết định vận hành có bằng chứng (15/10)** | Kill-switch TESTNET trip (6 lệnh thua liên tiếp) — trước đây chỉ 1 người quyết và không lưu vết | `tools/council_vote.py` triệu tập hội đồng và ghi phiếu vào journal (`status=COUNCIL`). Lần 1 (chưa nêu bằng chứng lessons): **2 ALLOW/3 VETO → VETO**. Sau khi bổ sung "4 tổ hợp lỗ đã bị `lessons.py` chặn": **3 ALLOW/1 VETO → ALLOW** ⇒ reset kill-switch + restart TESTNET (cùng lúc nạp `.env` mới) |
-| **Danh sách SKIP không có tác dụng (15/10)** | `.env` ghi danh sách hội đồng **không tiền tố** (`mimo-v2.6-pro`) còn `CLINE_SKIP_MODELS` ghi **có tiền tố** (`cline-pass/mimo-v2.6-flash`) ⇒ phép so sánh cũ `m not in skip` **luôn sai** ⇒ model đã chết vẫn được gọi mỗi vòng (tốn thời gian + rác journal). Phát hiện khi viết test cho hàm liệt kê model bị bỏ qua | `agents._apply_skip()` so khớp **cả 2 dạng tên**, áp cho cả 5 provider (cline/muse/muse_cli/qwen/local) |
-| **Model bị SKIP biến mất im lặng (15/10)** | Model bị loại ngay khi đọc cấu hình ⇒ không vào `decisions` ⇒ không vào `abstained` ⇒ `--council-health` không thấy, không ai biết vì sao thiếu phiếu (đúng lớp lỗi đã làm hội đồng "im lặng" 48h) | `multi_model_council` trả thêm `skipped` (model → tên biến SKIP) và gộp vào `abstained` **sau khi xong các vòng** (không để chúng bị hỏi lại ở vòng ngân sách/debate); `turbo_demo` ghi đúng lý do (`bo qua: CLINE_SKIP_MODELS`) vào journal |
 | **`state_sync` cho instance khác (15/10)** | Chạy từ repo chính mà nhắm LIVE ⇒ `Settings()` vẫn dùng `.env` testnet ⇒ snapshot/STATE.md của LIVE ghi `testnet=true`, `risk_pct=1.0`, `max_positions=4` (số của TESTNET) và `live_guard` **bỏ qua mọi chốt chặn** | `state_sync.py --target {testnet,live}`: nạp `.env` của instance đích bằng `config.load_instance_env()` + ghi vào `STATE.md`/`logs/state_snapshot.json` của instance đó. Đã kiểm chứng: snapshot LIVE = `testnet=false, live_confirm=true, risk_pct=0.5, max_positions=2`; STATE.md = "**LIVE (TIỀN THẬT)**" |
 | **Vị thế do người/bot khác mở trên LIVE (15/10)** | Người vận hành yêu cầu "tạm bỏ qua lệnh có sẵn trên LIVE". Đo thực tế (`tools/orders_audit.py --target live`): 1 vị thế `BTW/USDT:USDT` + 1 `STOP_MARKET` bảo vệ, `managed_state.trades={}` ⇒ bot không quản lý. **Rủi ro tiềm ẩn:** nếu cặp đó **nằm trong danh sách cặp của bot** thì `ADOPT_POSITIONS=true` sẽ **nhận nuôi** và bot tự đặt SL/TP · chốt lời · đóng — trái ý người vận hành | thêm `ADOPT_SKIP_SYMBOLS` (nhận cả `BTW` lẫn `BTW/USDT:USDT`): vị thế bị **bỏ qua hoàn toàn** (không vào `portfolio`/`managed`, không đặt lệnh nào, không tính vào slot), log `ADOPT: BO QUA n vị thế theo ADOPT_SKIP_SYMBOLS`. `.env` LIVE: `ADOPT_SKIP_SYMBOLS=BTW` (tạm thời, bỏ khi hết vị thế); TESTNET: rỗng |
-| **Hội đồng im lặng TRÊN ĐƯỜNG VÀO LỆNH (16/10)** | **LỖI THẬT ĐÃ SỬA**: tier `lite` chỉ lấy model lite/core, mà **mọi model Cline làm được phiếu đều bị xếp `hard`** (tên chứa `pro`/`max`/`plus`) ⇒ tier lite chỉ còn model **local** — mà local nằm trong `AGENT_COUNCIL_IGNORE` ⇒ `_tally` lọc đi ⇒ **0 phiếu**. Log LIVE (round 248): `do kho 0.00 -> tier 'lite' (1 model)` + `hoi dong 1 model: 0A / 0V (hoa 0: -)` ⇒ hội đồng "sống" nhưng **không có phiếu nào** cho phần lớn lệnh | `_council_models_by_tier()` loại model bị IGNORE **trước** khi chọn tier + mở rộng dần khi còn <2 model (lite → lite+core → toàn bộ); `.env` 2 instance đặt `AGENT_COUNCIL_SINGLE_BELOW=0` (tắt chế độ 1 model). 2 test chốt |
 | **Margin CROSS lẫn giữa vị thế người dùng và bot (16/10)** | Phiếu VETO của `qwen3.7-plus` (hội đồng LIVE): tài khoản chỉ ~41 USDT mà có vị thế **CROSS** do người dùng mở (`BTW`) ⇒ **chiều margin chung** với 4 vị thế của bot, phép tính rủi ro của bot không biết nó tồn tại. Đo thật (`tools/margin_audit.py --target live`): **5/5 vị thế CROSS**, ví 41.66 · dùng 5.45 · còn 36.19 | Người vận hành chọn (a): `MARGIN_TYPE=ISOLATED` — bot đặt margin type cho cặp **ngay trước khi vào lệnh** (`exchange.set_margin_mode`, fail-open, `-4046` = đã đúng). **Binance KHÔNG cho đổi margin type khi cặp còn vị thế/lệnh chờ** ⇒ 5 vị thế đang mở vẫn CROSS tới khi đóng; mọi lệnh MỚI vào ISOLATED |
 | **Adopt định kỳ 13/10** | `ADOPT_EVERY_ROUNDS=10`: cứ 10 vòng đọc lại vị thế thật, dọn entry "ma" + huỷ lệnh mồ côi | trước đây chỉ adopt lúc khởi động ⇒ LIVE giữ `BNB` trong `managed` khi sàn đã đóng |
 | Kill-switch trip là THẬT | 08 lệnh thua liên tiếp 12/10 (AAVE r=-1.15, FLOKI -1.35, MOG -1.42, PEPE -1.37…) đúng thiết kế | sau reset, nếu thị trường tiếp tục xấu sẽ trip lại — đó là đúng ý |
-| **Cline `402 Payment Required` rồi TỰ HỒI (18/10)** | Hội đồng LIVE im lặng: gateway trả `402` cho mọi model ⇒ đã thêm chốt chặn provider 12h (`AGENT_PROVIDER_BILLING_PAUSE_SEC`) + báo người vận hành. Vài giờ sau dò lại `python tools/probe_cline.py`: **7/8 model OK trong 25s** (`deepseek-v4-pro` = 500) ⇒ **KHÔNG phải hết credit vĩnh viễn, chỉ là tạm thời** | `.env` 2 instance: `AGENT_COUNCIL_CLINE=mimo-v2.6-pro,qwen3.7-plus,qwen3.7-max,qwen3.8-max,minimax-m3` (bỏ `deepseek-v4-pro` 500; thêm `minimax-m3`). Kiểm chứng bằng phiếu hội đồng thật: **5/5 model bỏ phiếu** (165s). **Bài học: gặp 402 ⇒ luôn `probe_cline.py` lại trước khi kết luận "hết tiền"** |
 | **Probe "OK" ≠ bỏ được phiếu (18/10)** | `muse-spark-1.3-contributor` probe trả JSON hợp lệ nhưng **3/3 lần đều vào `abstained`** (2 lượt bỏ phiếu vận hành + 1 lượt chẩn đoán riêng `--json --raw`): `votes={}, abstained=["muse-spark…"]` ⇒ hội đồng "6 model" thực chất 5. Nhãn `[ngan sach]` trong `why` **không phải hết tiền** mà là `escalated` (nâng bậc vì thiếu phiếu) — nhãn dễ gây hiểu sai | Gỡ khỏi danh sách hội đồng (giữ `minimax-m3` — model này bỏ phiếu được khi hỏi riêng, 26s). Nguyên tắc: **danh sách liệt kê = số model thật sự bỏ phiếu**; `council_vote` đã in `KHONG TRA VE PHIEU` để không mất dấu |
 | **Đổi `.env` KHÔNG tự có hiệu lực (18/10)** | `.env` chỉ đọc **lúc import** ⇒ bot đang chạy vẫn dùng cấu hình cũ (log còn `> 2.00% (MAX_TOTAL_RISK_PCT)` trong khi `.env` đã ghi 1.0%) — lớp lỗi "chạy config cũ" quay lại | Người vận hành chốt: siết `MAX_TOTAL_RISK_PCT` 2.0 → **1.0** (LIVE) để daily-loss 2%/ngày không bị chạm chỉ sau 2–3 lệnh thua. Áp bằng **watcher nền** `pythonw restart_when_flat.py --target live --max-hours 48` (chờ hết 8 vị thế rồi restart, KHÔNG cắt ngang lệnh đang mở; log `atb-live/logs/restart_when_flat.log`) |
 | **Hội đồng VETO 5–0 việc gỡ kill-switch LIVE (18/10)** | Triệu tập hội đồng đúng quy trình ("quyết định có bằng chứng"): `0 ALLOW / 5 VETO` — lý do: daily loss 2.38% vừa trip, 6/7 lệnh lỗ, chưa qua 24h nguội, chế độ thị trường khớp kém. Thực tế LIVE **đã được gỡ khoá trước đó** (đang giữ 8 vị thế SHORT, tổng risk 1.96%, `orders_audit`: 16/16 lệnh bảo vệ, gọn) | Giữ nguyên phán quyết làm chuẩn phòng ngừa: **phản hồi bằng siết tham số** (`RISK_PER_TRADE_PCT=0.25`, `MAX_POSITIONS=1`, `MAX_TOTAL_RISK_PCT=1.0`) thay vì gỡ khoá thêm lần nữa. Muốn gỡ mạnh hơn ⇒ cần phiếu hội đồng mới có bằng chứng mới |
@@ -245,7 +230,6 @@ Làm mới: `python live_ready.py` · `python monitor_report.py --days 7` · `py
 | `monitor_report.py` | báo cáo WR/PF theo cửa sổ, đọc từ journal |
 | `run_forever.py` | supervisor (tự restart, backoff, watchdog nhịp tim) |
 | `tools/` | `muse.cmd`, `muse-nosandbox.cmd`, `git-sync.cmd` |
-| `AGENTS.md` / `.clinerules` / `.github/copilot-instructions.md` | luật cho AI agent trong workspace |
 | `README.md` | tài liệu đầy đủ theo mục 1→14 (mục 14 = kiểm chứng & giới hạn) |
 | `CONTEXT.md` | **file này** — trạng thái hiện tại, đọc đầu tiên |
 | `STATE.md` | **tự động sinh** bởi `state_sync.py` (số liệu mỗi 30 phút; ĐỪNG sửa tay) |
@@ -566,10 +550,9 @@ Bốn việc còn thiếu của §29 đã xong; số đo lấy từ máy, không
    trên tài khoản thật.
 3. **B-051 — hội đồng "câm" vì tên model không có trong GÓI.** Log chỉ ghi `critic loi -> NO_OPINION`
    rồi `2/2 model copilot deu abstain -> provider 'copilot' bi chan (pause)`. Đọc kỹ: `Error: Model
-   "claude-haiku-4.5" from --model flag is not available.` Đo lại bằng `tools/probe_cline.py --copilot`:
+   "claude-haiku-4.5" from --model flag is not available.` Đo lại bằng `tools/provider_probe.py --copilot`:
    **15/15** tên model trong tài liệu CLI đều `MODEL_GATED`, **chỉ `--model auto` chạy được** (rc=0, 24 s);
-   `auto` + 4 model Cline ⇒ **5 phiếu**. Đã sửa: `agents.classify_provider_error()`
-   (`OK/MODEL_GATED/AUTH/QUOTA/ERR/RATE`), `probe_cline --copilot` (đo từng model, `{prompt}` là MỘT đối số),
+   (`OK/MODEL_GATED/AUTH/QUOTA/ERR/RATE`), `provider_probe --copilot` (đo từng model, `{prompt}` là MỘT đối số),
    `.env` cả 2 instance → `AGENT_COUNCIL_MODELS=auto` (kèm ngày + bằng chứng). Sau restart:
    TESTNET `hoi dong 5 model: 0A/4V`, LIVE `5 model: 1A/4V`.
    **Kiểm lại sau khi đăng nhập OAuth** (`copilot login` → "Signed in as johntuan0906-ux"): vẫn **1/4**
@@ -577,61 +560,23 @@ Bốn việc còn thiếu của §29 đã xong; số đo lấy từ máy, không
    `auto`**, nên `auto` là cấu hình ĐÚNG, không phải giải pháp tạm.
 
 > **Bài học lặp lại lần thứ 4**: cả ba việc trên đều "im lặng" — không dòng log nào *nói* nguyên nhân.
-> Quy ước ghi vào `OPERATIONS.md`: mỗi lần "hội đồng im" phải chạy `tools/probe_cline.py --copilot`
+> Quy ước ghi vào `OPERATIONS.md`: mỗi lần "hội đồng im" phải chạy `tools/provider_probe.py --copilot`
 > **trước** khi sửa code; mỗi lần "không đóng được vị thế" phải ghi **mã lỗi sàn** (`-2022`/`-4164`/
 > `-4120`/`-2021`) vào CONTEXT, không thử mò.
 
-**Đợt 6 (12/11) — hội đồng đa dạng hơn: Cline hết credit, Qwen bị 2 chặn, Copilot nâng gói thì tự mở rộng.**
 
-Yêu cầu: "muốn hội đồng đa dạng hơn `auto`, dùng thêm Cline/Qwen, và thiết lập sẵn sẽ nâng gói Copilot sau".
-Đo trước, sửa sau — kết quả đo (12/11):
+**Kiểm tra provider (12/11):** Copilot CLI chỉ chấp nhận `--model auto` trên gói đã thử. Dùng
+`python tools/provider_probe.py --copilot` để kiểm tra và làm mới `logs/model_probe.json`.
+Qwen CLI có probe riêng; model id phải theo định dạng `modelType/model`.
 
-1. **Cline: hết credit (402), không phải lỗi tên model.** `probe_cline.py` gọi 5 model còn lại
-   trong catalog: **5/5 `402 Payment Required`** (`xiaomi/mimo-v2.6-pro`, `qwen/qwen3.8-max`,
-   `meta/muse-spark-1.2-contributor`, `minimax/minimax-m3`, `xiaomi/mimo-v2.5-pro`) ⇒ hội đồng
-   thực tế chỉ còn **1 phiếu** (`auto`). Đây là lớp lỗi **mới** (mã `PAYMENT`), khác `QUOTA`
-   (quota tháng tự reset, credit thì phải **nạp**) ⇒ thêm mã vào `classify_provider_error()`
-   + tách khỏi `QUOTA` + test.
-2. **Qwen: hai chặn thật, ghi lại thay vì đoán.** (a) Qwen OAuth miễn phí **đã ngừng 15/04/2026**
-   (`--auth-type qwen-oauth` → "Qwen OAuth free tier was discontinued"). (b) `~/.qwen/.env` đang trỏ
-   vào **chính gateway Cline** (`OPENAI_BASE_URL=https://api.cline.bot/api/v1`) nhưng gateway dùng id
-   **có dấu `/`** (`xiaomi/mimo-v2.6-pro`) trong khi Qwen CLI bắt buộc `modelType/model` ⇒
-   `400 invalid model format` (mã `MODEL_FORMAT`). ⇒ Giữ `AGENT_COUNCIL_QWEN=` rỗng, nhưng thêm
-   `probe_cline.py --qwen` để đo lại, và ghi sẵn dòng bật (1 dòng) khi có provider id không có `/`.
-   **"Dùng Qwen" hiện thực tế** = `qwen3.8-max` + `qwen3.7-plus` trong `AGENT_COUNCIL_CLINE`
-   (có số đo: 157 và 162 phiếu).
-3. **Không thêm model chỉ để "đông" — giữ 4 model Cline vì có số đo** (`council_eval --hours 720`):
-   `qwen3.8-max` 157 phiếu/33 ghép, VETO_R **-0.189**, prec **0.758**; `qwen3.7-max` 163/14 (-0.197,
-   0.571); `qwen3.7-plus` 162/7 (-0.237, 0.571); `mimo-v2.6-pro` 147/5 (-0.354, 0.600).
-   `minimax-m3` chỉ 20 phiếu/4 ghép, prec **0.500** (= ném đồng xu) ⇒ **không** thêm.
-   `muse-spark-1.3-contributor` probe OK nhưng **không tạo được phiếu** (3/3) ⇒ vẫn ngoài danh sách.
-4. **Thiết lập sẵn cho việc nâng gói Copilot (không phải sửa `.env` lần nữa).**
-   - `.env`: `AGENT_COUNCIL_MODELS=auto` + **`AGENT_COUNCIL_MODELS_CANDIDATES=claude-sonnet-5.5,
-     claude-haiku-4.5,gemini-3.8-flash,gpt-6.1-sol,grok-4.7`** + `AGENT_COUNCIL_PROBE_TTL_DAYS=7`.
-   - `agents.promote_copilot_candidates()` + `agents.read_probe_cache()`: hội đồng đọc
-     `logs/model_probe.json` và **tự thêm** model nào đã đo được `OK` (hết hạn 7 ngày thì thôi).
-   - `tools/probe_cline.py --copilot [--candidates]` **ghi cache** (nguyên tử, qua `.tmp` + `os.replace`).
-   - Vòng đời sau khi nâng gói: `python tools/probe_cline.py --copilot --candidates` → lần đo kế tiếp
-     hội đồng tự có thêm phiếu; **không cần sửa `.env`, không cần restart**.
-5. **Nghiên cứu 80 repo/link → 12 việc cụ thể + 4 runbook thành skill.** Xem `RESEARCH_1211.md`
-   (đọc kỹ 47 repo; phần còn lại là biến thể của 3 mẫu). Ba kết luận đáng nhớ:
-   - **`foreman`** định nghĩa 12 "cách crew nói dối"; repo còn thiếu 3: *roster drift* (khai 5 model,
-     thực tế 1 phiếu — đúng B-051/B-052), *dormant model* (0 phiếu N giờ), *silent routine* (việc định
-     kỳ không chạy). Đây là việc kế tiếp của `selfops`.
-   - **`quantstats`/`freqtrade`** cho phần đo lường: repo mới có PF(R); thiếu sharpe/sortino/calmar/
-     maxDD theo equity và thiếu **cooldown theo cặp sau lệnh thua** (`risk.py` chỉ trip theo tổng).
-   - **Local LLM (colibri/airllm/bitnet) = SKIP có bằng chứng**: `local/llama3.2-3b-local` value_r
-     **−1,303** (64 phiếu) nên đã bị `AGENT_COUNCIL_IGNORE`; model nhỏ trả JSON kém ⇒ không cứu được.
-   4 runbook đã thành `skills/<name>/SKILL.md` (`council-silent`, `close-dust`, `reconcile-first`,
-   `drift-report`) + test chốt `tests/test_skills_spec.py` (frontmatter hợp spec, tên khớp thư mục,
-   thân skill phải nhắc tool thật).
+**Candidate Copilot:** `AGENT_COUNCIL_MODELS_CANDIDATES` được tự thêm vào roster khi cache báo `OK`
+trong thời hạn `AGENT_COUNCIL_PROBE_TTL_DAYS`; không cần sửa cấu hình sau mỗi lần thay gói.
 6. **B-053 — "hội đồng nói dối" có chỉ số (làm ngay Bước 1 của roadmap).** `tools/selfops.py` thêm 3 chỉ
    số + 3 mã lý do (`COUNCIL_SILENT`, `MODEL_DORMANT`, `ROUTINE_SILENT`), tất cả `auto=False`:
    - **`roster_drift`** — khai báo vs phiếu THẬT trong 24h. Đo trên máy 13/11:
      TESTNET `khai 5 model, 24 giờ qua chỉ 1 model có phiếu; 4 model CÓ GỌI nhưng trả NO_OPINION`;
      LIVE `khai 5, 24h qua 0 model có phiếu`.
    - **`model_dormant`** — từng có phiếu trong 7 ngày, nay im: TESTNET/LIVE đều báo 4–5 model
-     (đúng dấu vết B-052: credit Cline hết từ 12/11).
    - **`routine_silent`** — `logs/autonomy.jsonl` không có bản ghi `applied` mới: TESTNET **101 giờ**,
      LIVE **chưa bao giờ** ⇒ "tự vận hành" trước nay chỉ chạy khi có người gõ lệnh.
    Hàm mới đều THUẦN TUY và đọc theo INSTANCE: `read_env`, `roster_from_env` (áp tiền tố provider, lọc
@@ -716,10 +661,9 @@ Yêu cầu: "muốn hội đồng đa dạng hơn `auto`, dùng thêm Cline/Qwen
      Nghĩa là: với 38 USDT **vẫn trade được**, miễn SL đủ rộng — đòn bẩy chỉ đổi margin, không đổi phí.
    - `tools/perf_report.py --bot-only` (mục 10) đã có: LIVE 30 ngày **66 lệnh · PF 1,57 · kỳ vọng 0,217R**.
 13. **Copilot OK + ECONNRESET có mã riêng (17/11).**
-   - `python tools\probe_cline.py --copilot`: **1/1 model dùng được** (`auto` → `OK` sau **66s**), cache
+   - `python tools\provider_probe.py --copilot`: **1/1 model dùng được** (`auto` → `OK` sau **66s**), cache
      `logs/model_probe.json` được ghi ⇒ hội đồng tự thêm model ở lần đo sau.
    - Lỗi người vận hành gặp: `Cannot connect to API: read ECONNRESET (Request ID: Xpmdd…)` khi chạy
-     `cline-pass:deepseek-v4.1-flash-1017`. **Nguyên nhân**: kết nối bị cắt giữa phiên (gateway/ISP/
      proxy/TLS inspection), KHÔNG phải sai key hay hết tiền. **Vì sao lặp liên tục**: code cũ xếp lỗi
      này vào `ERR` (không có mã mạng) và retry **0,3s cố định × 2** ⇒ hỏng cả 2 lần ⇒ cầu dao TẮT
      provider ⇒ hội đồng im lặng (B-058).

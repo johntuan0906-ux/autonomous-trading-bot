@@ -757,7 +757,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-topics", type=int, default=None)
     ap.add_argument("--max-models", type=int, default=None)
     ap.add_argument("--models", default="",
-                    help="danh sach model CU THE (phay) — vd cline-pass/qwen3.8-max,...")
+                    help="danh sach model CU THE (phay) — vd qwen/qwen3.8-max,...")
     ap.add_argument("--models-fallback", default="",
                     help="model DU PHONG khi < --min-votes phieu (phay)")
     ap.add_argument("--min-votes", type=int, default=None,

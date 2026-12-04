@@ -213,7 +213,7 @@
       }
     },
     {
-      "label": "Cline: don terminal rac (1 lan)",
+      "label": "Ops: don terminal rac (1 lan)",
       "type": "shell",
       "command": "python",
       "args": [
@@ -232,7 +232,7 @@
       "detail": "Xoa shell RANH cua VS Code + AN cua so PowerShell mo coi (het popup 'The window is no longer responding')"
     },
     {
-      "label": "Cline: theo doi don terminal (nen)",
+      "label": "Ops: theo doi don terminal (nen)",
       "type": "shell",
       "command": "python",
       "args": [
@@ -276,7 +276,7 @@
       "detail": "2 tien trinh (supervisor + con) con song? '-2022' co tai xuat hien ke tu moc da va?"
     },
     {
-      "label": "Cline: theo doi tai phat + tien trinh (nen)",
+      "label": "Ops: theo doi tai phat + tien trinh (nen)",
       "type": "shell",
       "command": "python",
       "args": [

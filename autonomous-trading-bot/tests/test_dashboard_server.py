@@ -154,7 +154,7 @@ class TestDashboardEndToEnd(unittest.TestCase):
                        "max_total_risk_pct": 1.6, "leverage": 8, "max_positions": 4},
             "live_ready": {"ok": False, "verdict": "CHUA HOAN THANH", "blockers": ["PF < 1.2"]},
             "live_guard": {"ok": True, "live": False, "blockers": []},
-            "council": {"models": ["auto", "cline-pass/mimo-v2.6-pro"]},
+            "council": {"models": ["auto", "qwen/mimo-v2.6-pro"]},
         })
         _write_json(cls.testnet / "logs" / "managed_state.json", {
             "saved_ts": now - 12.0,
@@ -199,7 +199,7 @@ class TestDashboardEndToEnd(unittest.TestCase):
             # Manual close (no OPEN)
             json.dumps({"ts": t0 + 21600, "event": "CLOSE", "pair": "DOGE/USDT:USDT", "direction": "LONG", "r": -0.8, "pnl": -8.0, "won": False, "reason": "MANUAL"}),
             # Agent vote with XSS payload and secret canary
-            json.dumps({"ts": t0 + 22000, "event": "AGENT", "role": "critic", "model": "cline-pass/mimo", "action": "VETO", "confidence": 0.8, "symbol": "ADA/USDT:USDT", "direction": "SHORT", "reasons": ["<script>alert(1)</script> https://hc-ping.com/leak-uuid-111"]}),
+            json.dumps({"ts": t0 + 22000, "event": "AGENT", "role": "critic", "model": "qwen/mimo", "action": "VETO", "confidence": 0.8, "symbol": "ADA/USDT:USDT", "direction": "SHORT", "reasons": ["<script>alert(1)</script> https://hc-ping.com/leak-uuid-111"]}),
         ]
         # Append incomplete trailing JSON line (no newline) to verify safe handling
         cls.journal_path = cls.testnet / "logs" / "journal.jsonl"

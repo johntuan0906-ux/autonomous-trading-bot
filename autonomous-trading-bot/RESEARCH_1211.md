@@ -10,7 +10,7 @@ vào file/hàm đang có**, không phải danh sách khen.
   (SKILL.md + marketplace, 8 repo), (c) *agent desktop UI / agent-OS* (10 repo), cộng vài link không
   phải repo cụ thể (`topics/agile-development`, `orgs/ucberkeley`). Không có kết luận nào cho repo chưa
   đọc mà lại giả vờ đã đọc.
-- Mọi con số "đo được" dưới đây là **số của repo này** (journal, `council_eval`, `probe_cline`), không
+- Mọi con số "đo được" dưới đây là **số của repo này** (journal, `council_eval`, `provider_probe`), không
   phải số của repo được đọc.
 - Thang quyết định: **ADOPT** (làm ngay, rẻ, có test) · **ADAPT** (lấy ý, viết lại theo code mình) ·
   **LATER** (đúng nhưng chưa cần) · **SKIP** (không hợp, kèm lý do).
@@ -88,7 +88,7 @@ và **phân tích bảo mật đối chiếu khai báo với hành vi thật**.
 **Áp dụng**: tạo `skills/` với 4 skill (mỗi cái ≤ 60 dòng, chỉ gọi tool đã có, kèm `requires.bins`):
 
 - `skills/close-dust/SKILL.md` — "vị thế < 5 USDT không đóng được": thứ tự thử + mã lỗi đã đo.
-- `skills/council-silent/SKILL.md` — "hội đồng im lặng": chạy `probe_cline.py --copilot` TRƯỚC khi sửa
+- `skills/council-silent/SKILL.md` — "hội đồng im lặng": chạy `provider_probe.py --copilot` TRƯỚC khi sửa
   code; đọc 4 mã `MODEL_GATED / PAYMENT / AUTH / MODEL_FORMAT`.
 - `skills/reconcile-first/SKILL.md` — "kết luận về tiền": bắt buộc `reconcile.py` + `positions.py`.
 - `skills/drift-report/SKILL.md` — "tài liệu ↔ code": `drift_docs.py --check`, không nới ngưỡng.
@@ -161,7 +161,7 @@ PhoneZero, agent-org-chart, grok-bot-profiles, baalda, HugAgentOS, omnigent, mul
 | Thêm vector DB / RAG (PageIndex, ai-memory server) | `LESSONS.md` vài trăm dòng; `grep` nhanh hơn, không thêm dependency |
 | Chạy LLM local (colibri/airllm/bitnet) | Cần ≥16–32 GB RAM/VRAM, độ trễ cao; phiếu JSON của model nhỏ đã đo là **phản tác dụng** |
 | Dùng agent desktop (Orkas/AionUi/botroster) để "quản" bot | Đã có `tools/ops.py`, `restart_bot.py`, `selfops.py`; UI thêm tầng có thể chết mà bot không biết |
-| Nâng gói Copilot rồi sửa `.env` thủ công | Đã thiết lập sẵn (B-052): chạy `probe_cline.py --copilot --candidates`, hội đồng tự mở rộng |
+| Nâng gói Copilot rồi sửa `.env` thủ công | Đã thiết lập sẵn (B-052): chạy `provider_probe.py --copilot --candidates`, hội đồng tự mở rộng |
 
 ## 8. Roadmap 3 bước (mỗi bước có tiêu chí nghiệm thu)
 

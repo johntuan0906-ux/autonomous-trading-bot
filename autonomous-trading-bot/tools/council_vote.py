@@ -171,10 +171,8 @@ def main(argv: list | None = None) -> int:
     if args.models:      # gioi han model -> 1 vong tra loi nhanh, du phieu
         ms = [m.strip() for m in args.models.split(",") if m.strip()]
         # (15/10) DINH TUYEN theo tien to — moi provider doc danh sach RIENG cua no:
-        #   `cline-pass/...` -> agent_council_cline ; `llama3.2-3b-local` -> agent_council_local ;
         #   con lai -> agent_council_models (copilot...).
         # Loi that gap khi trieu tap hoi dong lan dau: de het vao agent_council_models thi
-        # provider cline/local thay danh sach RONG -> "CA HAI provider deu bi chan" + 0 phieu.
         cur_local = [x.strip() for x in
                      str(getattr(cfg, "agent_council_local", "") or "").split(",") if x.strip()]
 
@@ -183,10 +181,8 @@ def main(argv: list | None = None) -> int:
 
         local_ms = [_norm_local(m) for m in ms
                     if m.startswith("local/") or _norm_local(m) in cur_local]
-        cline_ms = [m for m in ms if m.startswith("cline-pass/")]
-        other_ms = [m for m in ms if m not in cline_ms and _norm_local(m) not in local_ms]
+        other_ms = [m for m in ms if _norm_local(m) not in local_ms]
         object.__setattr__(cfg, "agent_council_models", other_ms)
-        object.__setattr__(cfg, "agent_council_cline", ",".join(cline_ms))
         object.__setattr__(cfg, "agent_council_local", ",".join(local_ms))
         for k in ("agent_council_qwen", "agent_council_muse", "agent_council_muse_cli",
                   "agent_council_urgent", "agent_council_fallbacks"):
@@ -197,7 +193,6 @@ def main(argv: list | None = None) -> int:
         # (15/10) LAY TOAN BO HOI DONG: khong truyen `models` thi `multi_model_council`
         # tu chon tier theo do kho — payload van hanh do kho ~0.15 -> tier 'lite', va
         # `AGENT_COUNCIL_SINGLE_BELOW` bat che do SINGLE => chi hoi **1 model**; model
-        # lite dau danh sach lai nam trong `CLINE_SKIP_MODELS` nen bi bo qua => **0 phieu**
         # (`votes: {}`, `abstained: []`) du log bao "8 model". Quyet dinh van hanh phai
         # lay y kien ca hoi dong => lay danh sach day du va truyen thang xuong.
         ms = [m.strip() for m in AG._council_models(cfg) if m.strip()]
@@ -220,7 +215,6 @@ def main(argv: list | None = None) -> int:
     rep["binding"] = resolve_verdict(rep)
     rep["verdict_raw"] = rep.get("verdict")
     rep["verdict"] = rep["binding"]["verdict"]
-    # (15/10) Model DUOC YEU CAU nhung khong tra ve phieu nao (bi `CLINE_SKIP_MODELS` /
     # `LOCAL_SKIP_MODELS` loai tu trong `_council_models`, hoac provider bi chan) truoc day
     # **bien mat im lang**: `votes` rong + `abstained` rong => khong ai biet vi sao thieu
     # phieu (dung lop loi da lam hoi dong "im lang" 48h). In ro ra bang tom tat.
@@ -282,7 +276,6 @@ def main(argv: list | None = None) -> int:
             print("  KHONG TRA VE PHIEU (%d): %s"
                   % (len(rep["missing"]), ", ".join(rep["missing"])[:200]))
     # (19/10) DON TERMINAL RAC ngay sau khi hoi dong xong — dung y nguoi van hanh: "moi khi
-    # hoi hoi dong thi tu don". Vi sao can: Cline tao **1 terminal moi cho moi lan chay lenh**
     # va khong tu dong (do that 19/10: 112 shell = 1138 MB RAM). `terminal_hygiene` chi xoa
     # shell RANH co parent la `Code.exe` va bo qua cay tien trinh dang chay => khong cat ngang
     # gi. Moi loi deu bi nuot (day la tool phu, khong duoc lam hong ket qua hoi dong).

@@ -220,7 +220,6 @@ class Settings:
     # ~1.5% voi LIVE $40) nen mac dinh TAT; bat qua `SIZE_TO_MIN_NOTIONAL=true`.
     size_to_min_notional: bool = field(
         default_factory=lambda: _get_bool("SIZE_TO_MIN_NOTIONAL", False))
-    # (18/10) Provider loi THANH TOAN/het credit (vd Cline `402 Payment Required`) -> chan
     # DAI (mac dinh 12 gio) thay vi pause 30 phut: loi thanh toan KHONG tu het, thu lai chi
     # ton 5 cuoc goi moi vong + rac journal.
     agent_provider_billing_pause_sec: float = field(
@@ -350,7 +349,7 @@ class Settings:
     agent_council_models: str = field(
         default_factory=lambda: _get("AGENT_COUNCIL_MODELS", ""))
     # (12/11, B-052) Model Copilot DU PHONG: chi duoc tu them vao hoi dong khi
-    # `tools/probe_cline.py --copilot` da do thay chung chay duoc (cache
+    # `tools/provider_probe.py --copilot` da do thay chung chay duoc (cache
     # `logs/model_probe.json`). Muc dich: khi nang goi Copilot, KHONG phai sua `.env`
     # hay restart — lan do ke tiep tu dua ten model vao hoi dong.
     # Vi sao can: ten model trong tai lieu CLI khong co trong goi => `MODEL_GATED`
@@ -368,10 +367,6 @@ class Settings:
     # Van ghi journal (de do tiep), chi KHONG tinh vao ket qua hoi dong.
     agent_council_ignore: str = field(
         default_factory=lambda: _get("AGENT_COUNCIL_IGNORE", ""))
-    # Model Cline (cline-pass/...) ngoi chung hoi dong voi Copilot CLI: "all" = catalog
-    # 14 model (tru CLINE_SKIP_MODELS) | csv | rong = tat. Can CLINE_API_KEY.
-    agent_council_cline: str = field(
-        default_factory=lambda: _get("AGENT_COUNCIL_CLINE", ""))
     agent_council_antigravity: str = field(
         default_factory=lambda: _get("AGENT_COUNCIL_ANTIGRAVITY", ""))
     # (05/10) Tam nghi 1 bo hoi dong theo ngay (ISO YYYY-MM-DD): bo QuaProvider do den
@@ -379,8 +374,6 @@ class Settings:
     # Rong = khong chan. Provider con lai tu lam 100% (khong treo, khong ngat viec).
     agent_council_copilot_until: str = field(
         default_factory=lambda: _get("AGENT_COUNCIL_COPILOT_UNTIL", ""))
-    agent_council_cline_until: str = field(
-        default_factory=lambda: _get("AGENT_COUNCIL_CLINE_UNTIL", ""))
     agent_council_antigravity_until: str = field(
         default_factory=lambda: _get("AGENT_COUNCIL_ANTIGRAVITY_UNTIL", ""))
     # Model Muse (Meta Model API, muse/...) tham gia hoi dong (06/10): csv | rong = tat.

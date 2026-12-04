@@ -35,7 +35,7 @@ def _journal(path: str, with_trade: bool = True) -> str:
     # ALLOW -> lenh di theo sau do THANG
     rows.append({"event": "AGENT", "ts": t0 + 600, "role": "arbiter", "status": "COUNCIL",
                  "symbol": "BTC/USDT:USDT", "direction": "LONG", "action": "ALLOW",
-                 "confidence": 0.6, "provider": "cline", "model": "cline-pass/kimi-k3",
+                 "confidence": 0.6, "provider": "qwen", "model": "qwen/kimi-k3",
                  "alpha": 0.3})
     if with_trade:
         rows.append({"event": "CLOSE", "ts": t0 + 900, "pair": "BTC/USDT:USDT",
@@ -69,14 +69,14 @@ class TestPairCases(unittest.TestCase):
         rows = [
             {"event": "AGENT", "ts": t0, "role": "critic", "status": "COUNCIL",
              "agent": "critic_agent", "symbol": "SOL/USDT:USDT", "direction": "SHORT",
-             "action": "VETO", "confidence": 0.8, "provider": "cline",
-             "model": "cline-pass/mimo-v2.6-pro"},
+                 "action": "VETO", "confidence": 0.8, "provider": "qwen",
+                 "model": "qwen/mimo-v2.6-pro"},
             {"event": "CLOSE", "ts": t0 + 300, "pair": "SOL/USDT:USDT",
              "direction": "SHORT", "r": -1.0, "won": False},
             # phieu HAU KIEM: agent review bo phieu SAU khi lenh da dong (status CLOSED)
             {"event": "AGENT", "ts": t0 + 400, "role": "review", "status": "CLOSED",
              "agent": "review_agent", "symbol": "SOL/USDT:USDT", "direction": "SHORT",
-             "action": "ALLOW", "confidence": 0.9, "provider": "cline",
+                 "action": "ALLOW", "confidence": 0.9, "provider": "qwen",
              "model": "claude-sonnet-5.5"},
         ]
         with open(jp, "w", encoding="utf-8") as f:
@@ -84,7 +84,7 @@ class TestPairCases(unittest.TestCase):
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         cases = pair_cases(jp, window_sec=3600)
         models = [c["model"] for c in cases]
-        self.assertIn("cline-pass/mimo-v2.6-pro", models)
+        self.assertIn("qwen/mimo-v2.6-pro", models)
         self.assertNotIn("claude-sonnet-5.5", models,
                          "phieu hau kiem phai bi loai (thien lech nhin truoc)")
         self.assertFalse(CE.is_pre_trade({"role": "review", "status": "CLOSED"}))
@@ -127,7 +127,7 @@ class TestNoiTheoId(unittest.TestCase):
         rows = [
             {"event": "AGENT", "ts": t0, "role": "critic", "status": "SETUP",
              "symbol": "APE/USDT:USDT", "direction": "LONG", "action": "ALLOW",
-             "confidence": 0.6, "model": "cline-pass/kimi-k3", "decision_id": did_vote},
+                 "confidence": 0.6, "model": "qwen/kimi-k3", "decision_id": did_vote},
             {"event": "OPEN", "ts": t0 + 5, "pair": "APE/USDT:USDT", "direction": "LONG",
              "decision_id": did_open, "reason_code": "TAKE"},
         ]
@@ -189,7 +189,7 @@ class TestModelLeaderboard(unittest.TestCase):
     def _vote(self, ts, model, action, symbol, conf=0.7):
         return {"event": "AGENT", "ts": ts, "role": "critic", "status": "COUNCIL",
                 "symbol": symbol, "direction": "LONG", "action": action,
-                "confidence": conf, "provider": "cline", "model": model}
+                 "confidence": conf, "provider": "qwen", "model": model}
 
     def _close(self, ts, symbol, r):
         return {"event": "CLOSE", "ts": ts, "pair": symbol, "direction": "LONG",
@@ -221,16 +221,16 @@ class TestModelLeaderboard(unittest.TestCase):
         rows = []
         for i in range(6):
             s = "C%d/USDT:USDT" % i
-            rows += [self._vote(t0 + i * 10, "cline-pass/bad-model", "ALLOW", s),
+            rows += [self._vote(t0 + i * 10, "qwen/bad-model", "ALLOW", s),
                      self._close(t0 + i * 10 + 5, s, -1.0)]
         for i in range(6):
             s = "D%d/USDT:USDT" % i
-            rows += [self._vote(t0 + 100 + i * 10, "cline-pass/bad-model", "VETO", s),
+            rows += [self._vote(t0 + 100 + i * 10, "qwen/bad-model", "VETO", s),
                      self._close(t0 + 100 + i * 10 + 5, s, 1.0)]
         rep = CE.model_leaderboard(self._j(rows), min_n=8)
-        self.assertIn("cline-pass/bad-model", rep["drop"])
+        self.assertIn("qwen/bad-model", rep["drop"])
         self.assertEqual(rep["keep"], [])
-        self.assertTrue(any(ln.startswith("CLINE_SKIP_MODELS=") and "bad-model" in ln
+        self.assertTrue(any(ln.startswith("QWEN_SKIP_MODELS=") and "bad-model" in ln
                             for ln in rep["skip_lines"]))
 
     def test_chua_du_mau_thi_KHONG_ket_luan(self):
@@ -313,24 +313,13 @@ class TestChuanHoaTenModel(unittest.TestCase):
     thieu/thua tien to provider, doi `.env`) ⇒ bang diem bi CHIA NHO, moi dong qua it
     mau de ket luan, va `skip_lines` de xuat bo 1 nua model (bo "oan").
     Do that tren journal TESTNET 06/11: `local/llama3.2:3b` 83 phieu +
-    `local/llama3.2-3b-local` 73; `mimo-v2.6-pro` 77 + `cline-pass/mimo-v2.6-pro` 105;
-    `qwen/cline-pass/qwen3.7-plus` (tien to lap); 135 ban ghi `model` RONG.
+    `local/llama3.2-3b-local` 73; `mimo-v2.6-pro` 77; 135 ban ghi `model` RONG.
     """
 
     def test_local_tag_ollama_va_alias_llamafile_la_MOT_model(self):
         for raw in ("local/llama3.2:3b", "llama3.2:3b", "local/llama3.2-3b-local",
                     "llama3.2-3b-local", "llama3.2:3b-local"):
             self.assertEqual(CE.normalize_model(raw), "local/llama3.2-3b-local", raw)
-
-    def test_bo_tien_to_provider_bi_LAP(self):
-        self.assertEqual(CE.normalize_model("qwen/cline-pass/qwen3.7-plus"),
-                         "cline-pass/qwen3.7-plus")
-        self.assertEqual(CE.normalize_model("clinepass/mimo-v2.6-pro"),
-                         "cline-pass/mimo-v2.6-pro")
-
-    def test_them_tien_to_cho_model_cline_pass_da_biet(self):
-        self.assertEqual(CE.normalize_model("mimo-v2.6-pro"),
-                         "cline-pass/mimo-v2.6-pro")
 
     def test_ban_ghi_thieu_model_tra_RONG(self):
         for raw in (None, "", "   ", "None", "null", "?", "unknown"):
@@ -342,8 +331,8 @@ class TestChuanHoaTenModel(unittest.TestCase):
                             CE.normalize_model("claude-sonnet-5.5"))
 
     def test_dong_skip_khong_con_phan_tu_rong(self):
-        out = CE.skip_lines(["", "mimo-v2.6-pro", "critic_agent"])
-        self.assertEqual(out, ["CLINE_SKIP_MODELS=mimo-v2.6-pro"])
+        out = CE.skip_lines(["", "local/llama3.2-3b-local", "critic_agent"])
+        self.assertEqual(out, ["LOCAL_SKIP_MODELS=local/llama3.2-3b-local"])
 
     def test_bang_diem_gop_hai_ten_cu_thanh_MOT_dong(self):
         t0 = 1_700_000_000.0

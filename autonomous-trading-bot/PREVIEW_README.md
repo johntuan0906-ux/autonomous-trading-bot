@@ -133,7 +133,6 @@ HUD, logic truy xuất, bus sự kiện **giống hệt nhau từng byte**.
 |---|---|
 | `glow_retrieval.py` | Lõi: inverted index + BM25-lite, cache LRU+TTL, tuner tự hạ `k` khi p95 vượt ngân sách ms, đo p50/p95, token trả về vs đọc nguyên file, `fingerprint()` (chuỗi 12 ký tự → 2 bản đồ đồng bộ) |
 | `glow_agents.py` | Chạy đồng bộ nhiều agent trên dữ liệu thật → `retrieval_log.jsonl` + `--export glow_signals.json` |
-| `retrieval_hook.py` | **Bất kỳ AI nào** (Cline / GPT / Claude / Qwen / DeepSeek / tool ngoài) ghi được 1 sự kiện truy xuất |
 | `glow_signals.js` | Kernel thuần (tokenize / BM25 / cache / tuner / metrics) — giống hệt bản Python, không đụng DOM |
 | `glow_signals_lib.js` | Bus `window.__GSL`: HUD, vòng sáng quanh node theo agent, SSE/poll, tự `reload` khi `signature` đổi |
 | `serve_glow.py` | Server live: `/api/snapshot`, `/api/stream` (SSE), `/api/files`; watch dữ liệu → rebuild → phát `reload` |
@@ -151,7 +150,6 @@ HUD, logic truy xuất, bus sự kiện **giống hệt nhau từng byte**.
 ```bash
 python glow_agents.py --rounds 3        # 5 agent x 7 truy vấn x 3 vòng -> retrieval_log.jsonl
 python glow_agents.py --export          # -> glow_signals.json (snapshot cho server)
-python retrieval_hook.py --agent cline --query "tim rule risk" \
         --hits "risk.py::stop_loss" --tokens 300 --baseline 4000
 python serve_glow.py --watch            # live: SSE + tự rebuild khi dữ liệu đổi
 ```

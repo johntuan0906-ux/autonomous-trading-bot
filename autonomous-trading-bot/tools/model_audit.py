@@ -31,7 +31,7 @@ TARGETS = {"testnet": ROOT, "live": LIVE_DIR}
 RED_FLAGS = ("uncensored", "abliterated", "dealign", "crack", "jailbreak",
              "nsfw", "unfiltered", "deleted", "leak", "warez")
 #: Provider duoc duyet trong du an (xem .env + README muc 10-12).
-KNOWN_PROVIDERS = ("cline-pass", "cline", "qwen", "ollama", "local", "copilot",
+KNOWN_PROVIDERS = ("qwen", "ollama", "local", "copilot",
                    "muse", "gpt", "claude", "gemini", "grok", "kimi")
 #: Model nho, chay duoc o may ca nhan (<= 8B) khi luong hoa 4-bit.
 LOCAL_OK_PARAMS_B = 8.0
@@ -39,7 +39,7 @@ LOCAL_OK_PARAMS_B = 8.0
 
 def parse_models(env_text: str) -> list:
     """Lay tat ca model trong cau hinh hoi dong tu noi dung `.env` (thuan tuy)."""
-    keys = ("AGENT_COUNCIL_MODELS", "AGENT_COUNCIL_CLINE", "AGENT_COUNCIL_QWEN",
+    keys = ("AGENT_COUNCIL_MODELS", "AGENT_COUNCIL_QWEN",
             "AGENT_COUNCIL_MUSE_CLI", "AGENT_COUNCIL_LOCAL", "AGENT_COUNCIL_URGENT",
             "AGENT_COUNCIL_FALLBACKS", "LOCAL_SKIP_MODELS")
     out: list = []
@@ -50,9 +50,6 @@ def parse_models(env_text: str) -> list:
         k, _, v = ln.partition("=")
         k, v = k.strip(), v.strip()
         if k not in keys or not v:
-            continue
-        if k == "AGENT_COUNCIL_CLINE" and v.lower() == "all":
-            out.append(("AGENT_COUNCIL_CLINE", "all(cline-pass)"))
             continue
         for tok in re.split(r"[,\s]+", v):
             tok = tok.strip()
@@ -135,7 +132,7 @@ def audit_env(env_text: str, vram_gb: float = 8.0) -> list:
     rows: list = []
     for key, model in parse_models(env_text):
         prov = provider_of(model)
-        if model.startswith("all(") or prov in ("cline-pass", "cline", "qwen",
+        if model.startswith("all(") or prov in ("qwen",
                                                 "copilot", "muse", "gpt", "claude",
                                                 "gemini", "grok", "kimi"):
             # model cloud: khong ton VRAM may nay; van kiem tra co do

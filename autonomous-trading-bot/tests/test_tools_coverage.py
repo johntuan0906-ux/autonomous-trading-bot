@@ -159,45 +159,6 @@ class TestLlamafileSetup(unittest.TestCase):
         self.assertIn("AGENT_LOCAL_BASE_URL=http://127.0.0.1:8080/v1", lines)
 
 
-class TestProbeClineStub(unittest.TestCase):
-    """`tools/probe_cline.py` — probe phai phan biet OK / LOI va KHONG crash khi 1 model loi."""
-
-    def test_probe_ok_va_loi(self):
-        import agents as AG
-        import probe_cline as PC
-
-        class Stub:
-            def __init__(self, model=""):
-                self.api_model = "gui/" + str(model)
-
-            def complete(self, *a, **k):
-                return {"text": '{"action":"ALLOW","confidence":0.9,"reasons":["ok"]}'}
-
-        class Bad(Stub):
-            def complete(self, *a, **k):
-                raise RuntimeError("500 boom")
-
-        old = AG.ClineProvider
-        try:
-            AG.ClineProvider = Stub
-            mid, api, good, secs, info = PC.probe("m1", timeout=1)
-            self.assertEqual(mid, "m1")
-            self.assertTrue(good)
-            self.assertIn("ALLOW", info)
-            self.assertEqual(api, "gui/m1")
-            AG.ClineProvider = Bad
-            mid2, _, good2, _, info2 = PC.probe("m2", timeout=1)
-            self.assertFalse(good2)
-            self.assertIn("500", info2)
-        finally:
-            AG.ClineProvider = old
-
-    def test_danh_sach_model_mac_dinh_khong_rong(self):
-        import probe_cline as PC
-        self.assertTrue(PC.DEFAULT)
-        self.assertTrue(all("/" not in str(m) or "-" in str(m) for m in PC.DEFAULT))
-
-
 class TestProbeLocalJsonStub(unittest.TestCase):
     """`tools/probe_local_json.py` — goi model local that bai thi phai BAO RO, khong crash."""
 

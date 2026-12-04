@@ -58,7 +58,6 @@ COUNCIL_MULTI_MODELS = ("claude-sonnet-5.5", "claude-sonnet-5", "claude-haiku-4.
 STATE_PATH = "logs/agent_state.json"
 JOURNAL_PATH = "logs/journal.jsonl"
 # (05/10) Session-level: provider nao bi "het" (ALL model abstain) -> cam den khi restart.
-# Bo sung date-based: AGENT_COUNCIL_COPILOT_UNTIL / AGENT_COUNCIL_CLINE_UNTIL trong .env.
 _PROVIDER_BLOCKED: dict = {}  # name -> True (session block) | "pause:<ts>" | "date:YYYY-MM-DD"
 # (08/10) Provider da PAUSE 1 lan trong session nay chua (lan 2 exhausted -> block han).
 _PROVIDER_PAUSED_BEFORE: dict = {}  # tag -> True
@@ -128,7 +127,6 @@ def _cache_key(role: str, model: str, payload: dict) -> str:
 _TRANSIENT_MARKS = ("429", "500", "502", "503", "504", "timeout", "timed out",
                     "connection", "too many requests", "rate limit", "temporar",
                     # (17/11) ECONNRESET/EPIPE/socket hang up: gateway/ISP cat ket noi giua
-                    # phien. Do that: Cline gateway tra `Cannot connect to API: read
                     # ECONNRESET ... (Request ID: ...)` — TRUOC day chi retry 0,3s x2 nen
                     # cau dao provider bat va hoi dong "im lang" (dung lop B-051/B-052).
                     "econnreset", "connection reset", "connection aborted", "econnrefused",
@@ -199,14 +197,13 @@ def classify_provider_error(rc: int, text: str = "") -> str:
     `critic loi (...) -> NO_OPINION`. Doc ky thong bao moi thay:
     `Error: Model "gemini-3.8-flash" from --model flag is not available.` — tuc **ten model
     CO trong tai lieu CLI nhung KHONG co trong GOI** cua tai khoan: do la loi CAU HINH, khong
-    phai loi mang. Do lai bang `tools/probe_cline.py --copilot`: **15/15 ten model deu
+    phai loi mang. Do lai bang `tools/provider_probe.py --copilot`: **15/15 ten model deu
     `MODEL_GATED`**, chi `--model auto` chay duoc (rc=0, tra "OK"). Khong co ma phan loai thi
     nguoi van hanh chi thay "im lang" va se di sua lung tung.
 
     Ma tra ve: OK · MODEL_GATED · AUTH · PAYMENT · QUOTA · RATE · NETWORK · ERR
 
-    (12/11, B-052) Them `PAYMENT`: do that 12/11 bang `tools/probe_cline.py` — gateway
-    Cline tra **`402 Payment Required`** cho CA 5 model (`xiaomi/mimo-v2.6-pro`,
+    (12/11, B-052) Them `PAYMENT`: do that 12/11 bang `tools/provider_probe.py` — gateway
     `qwen/qwen3.8-max`, `meta/muse-spark-1.2-contributor`, `minimax/minimax-m3`,
     `xiaomi/mimo-v2.5-pro`) => hoi dong con dung 1 phieu (Copilot `auto`) ma khong co
     dong log nao noi "het credit". `402` KHAC `QUOTA` (quota thang tu reset; credit thi
@@ -888,7 +885,6 @@ class CopilotCliProvider:
 class QwenCliProvider:
     """Qwen Code (QwenLM/qwen-code) o che do HEADLESS: `qwen -p <prompt>`.
 
-    (08/10) Provider thu 4 cua hoi dong (sau Copilot CLI / Cline / Muse): khong can
     API key rieng, dung model Qwen hoac moi provider OpenAI-compatible da cau hinh
     trong qwen-code (auth o ~/.qwen/.env + `--auth-type`). Giong CopilotCliProvider:
     shell-out + timeout + cwd tam (khong quet repo) + stdin dong.
@@ -1141,8 +1137,6 @@ class OpenAICompatProvider:
 
 
 
-CLINE_ENDPOINT = "https://api.cline.bot/api/v1/chat/completions"
-CLINE_PREFIX = "cline-pass/"
 MUSE_ENDPOINT = "https://api.meta.ai/v1/chat/completions"
 MUSE_PREFIX = "muse/"
 QWEN_PREFIX = "qwen/"
@@ -1183,55 +1177,6 @@ class AntigravityCliProvider:
                 "tokens_out": approx_tokens(text)}
 
 
-class ClineProvider:
-    """Model `cline-pass/...` qua gateway Cline (CLINE_API_KEY), chi tra van ban.
-
-    (13/10) Hai loi that da sua o day:
-      1. **Ten model phai map sang id gateway** (`cline-pass/glm-5.3` -> `z-ai/glm-5.3`).
-         Gui ten cu lam gateway tra `HTTP 500 {"error":"empty response content"}` —
-         do 48h: 12/14 model hoi dong chet, hoi dong im lang (0 VETO/0 ALLOW).
-      2. **Phai gui `max_tokens`**: khong gui thi vai model tra RONG (kiem tra that:
-         cung model, `max_tokens=300` -> tra JSON binh thuong).
-    """
-
-    name = "cline"
-
-    def __init__(self, model: str = "", api_key: str = "", url: str = CLINE_ENDPOINT,
-                 max_tokens: int = 300):
-        self.model = model                                   # alias -> giu de log/journal
-        try:
-            from model_aliases import to_gateway
-            self.api_model = to_gateway(model) or model      # id THAT gui len gateway
-        except Exception:  # noqa: BLE001
-            self.api_model = model
-        self.max_tokens = max(32, int(max_tokens or 300))
-        self.api_key = (api_key or os.getenv("CLINE_API_KEY", "")).strip()
-        self.url = url
-
-    def complete(self, system: str, user: str, *, timeout: float = 8.0) -> dict:
-        if not self.api_key:
-            raise RuntimeError("thieu CLINE_API_KEY")
-        import requests
-        r = requests.post(self.url, timeout=timeout,
-                          headers={"Authorization": "Bearer " + self.api_key,
-                                   "Content-Type": "application/json"},
-                          json={"model": self.api_model, "stream": False,
-                                "max_tokens": self.max_tokens,
-                                "messages": [{"role": "system", "content": system},
-                                             {"role": "user", "content": user}]})
-        r.raise_for_status()
-        js = r.json()
-        if isinstance(js, dict) and isinstance(js.get("data"), dict) and "choices" in js["data"]:
-            js = js["data"]  # gateway boc ket qua trong {"data": ...}
-        txt = str((js.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
-        if not txt:
-            raise RuntimeError("Cline tra rong")
-        usage = js.get("usage") or {}
-        return {"text": txt,
-                "tokens_in": _i(usage.get("prompt_tokens"), approx_tokens(system + user)),
-                "tokens_out": _i(usage.get("completion_tokens"), approx_tokens(txt))}
-
-
 class MuseProvider:
     """Model `muse/...` qua Meta Model API (MUSE_API_KEY), OpenAI-compatible.
 
@@ -1270,7 +1215,7 @@ class MuseProvider:
                 "tokens_out": _i(usage.get("completion_tokens"), approx_tokens(txt))}
 
 
-_PROVIDERS = {"stub": StubProvider, "openai": OpenAIProvider, "cline": ClineProvider,
+_PROVIDERS = {"stub": StubProvider, "openai": OpenAIProvider,
               "muse": MuseProvider, "muse_cli": MuseCliProvider,
               "qwen_cli": QwenCliProvider,
               "anthropic": AnthropicProvider, "copilot_cli": CopilotCliProvider,
@@ -1347,20 +1292,6 @@ def build_provider(cfg=None, log=None):
         except Exception as e:  # noqa: BLE001
             if log:
                 log.warning("agents: muse loi (%s) -> stub", e)
-            return StubProvider()
-    if name in ("cline", "clinepass", "cline_pass"):
-        # (15/10) Provider cho TANG AGENT DON (review/macro/reflect). Copilot het quota
-        # thang (`AGENT_COUNCIL_COPILOT_UNTIL=2026-11-01`) trong khi `.env` ghim
-        # `AGENT_PROVIDER=copilot_cli` => review sau khi dong lenh CHET 100% (do that o
-        # LIVE: 7/7 ban ghi "loi provider: copilot CLI rc=1: You have exceeded your
-        # monthly quota") => khong rut duoc bai hoc nao tu lenh LIVE. Cline mien phi va
-        # da kiem chung phieu that. CO Y KHONG dat trong `_PROVIDERS`: nhanh duoi do gan
-        # default_model kieu "claude-3-5-haiku" (sai gateway) -> phai tra ve o day.
-        try:
-            return ClineProvider(model=model or "mimo-v2.6-pro")
-        except Exception as e:  # noqa: BLE001
-            if log:
-                log.warning("agents: cline loi (%s) -> stub", e)
             return StubProvider()
     cls = _PROVIDERS.get(name)
     if cls is None or cls is StubProvider:
@@ -1445,7 +1376,6 @@ class AgentBudget:
 
         (13/10) `provider`: cau dao theo TUNG provider. Loi that: 5 loi lien tiep cua
         Copilot (het quota thang) da `disable` ca file state -> MOI provider (ke ca
-        cline-pass mien phi va local) bi chan suot ngay => hoi dong im lang hoan toan
         (do 48h: 328 ban ghi AGENT, 0 VETO/0 ALLOW).
         """
         self._roll()
@@ -1896,7 +1826,6 @@ class AgentLayer:
                 return {}
             # (06/11, B-035) Ghi ten model DA CHUAN HOA (`normalize_model`): cung 1
             # model truoc day vao journal duoi nhieu ten (`local/llama3.2:3b` vs
-            # `local/llama3.2-3b-local`, `mimo-v2.6-pro` vs `cline-pass/...`) ⇒ bang
             # diem EVAL bi chia nho, moi dong qua it mau de ket luan. Ten GOC van
             # duoc giu o `model_raw` de doi chieu khi can.
             try:
@@ -2009,13 +1938,11 @@ def council_health(journal_path: str = JOURNAL_PATH, *, hours: float = 48.0,
     """Suc khoe hoi dong: moi model dong gop bao nhieu PHIEU THAT vs treo/NO_OPINION.
 
     Vi sao (13/10): do that 48h -> 328 ban ghi AGENT, **0 VETO / 0 ALLOW**: hoi dong
-    im lang hoan toan. Nguyen nhan: `cline-pass/mimo-v2.6-flash` treo 146/146 lan
     (77% tong so treo), con lai la Copilot het quota thang (da bi chan theo ngay).
     Khong co cong cu nay thi "hoi dong khong co y kien" la vo hinh.
 
     Tra {records, window_h, per_model, dead, live, skip_lines} — thuan tuy, test duoc.
       dead: model co n >= min_n VA ty le treo/NO_OPINION >= bad_rate -> nen bo
-      skip_lines: dong `.env` de bo chung (CLINE_SKIP_MODELS / LOCAL_SKIP_MODELS...)
     """
     import time as _t
     t_now = float(now if now is not None else _t.time())
@@ -2081,18 +2008,17 @@ def council_health(journal_path: str = JOURNAL_PATH, *, hours: float = 48.0,
         """Dong `.env` de bo model treo — CHI voi ten model that.
 
         (13/10) `review_agent`/`macro_agent`... la VAI (role), khong phai model -> khong
-        duoc de xuat bo (de xuat sai lam nguoi van hanh dien rac vao CLINE_SKIP_MODELS).
         """
         role_like = ("review_agent", "macro_agent", "critic_agent", "arbiter_agent",
                      "setup", "council", "selftest")
         names = [m for m in models if str(m).lower() not in role_like]
-        cline = [m for m in names if m.startswith("cline-pass/") or "/" not in m]
         local = [m for m in names if m.startswith("local/")]
+        qwen = [m for m in names if m.startswith("qwen/")]
         out = []
-        if cline:
-            out.append("CLINE_SKIP_MODELS=%s" % ",".join(cline))
         if local:
             out.append("LOCAL_SKIP_MODELS=%s" % ",".join(local))
+        if qwen:
+            out.append("QWEN_SKIP_MODELS=%s" % ",".join(qwen))
         return out
     return {"records": recs, "window_h": hours, "per_model": per,
             "dead": sorted(dead), "live": sorted(live),
@@ -2295,14 +2221,12 @@ def council_summary_text(symbol: str, direction: str, res: dict) -> str:
 def _provider_blocked(provider: str, cfg=None) -> str:
     """Tra '' neu provider hoat dong; tra ly do neu bi chan.
 
-    (13/10) Chuan hoa ten provider: journal dung `copilot_cli`/`cline_cli` (ten LOP
-    provider) trong khi `.env`/ham nay dung `copilot`/`cline` -> truoc day
     `_provider_blocked("copilot_cli")` roi vao nhanh `else` (khong bao gio chan) nen
     viec "bo qua review khi provider bi chan" KHONG co tac dung.
     """
     provider = str(provider or "").strip()
     if provider.endswith("_cli"):
-        provider = provider[:-4]          # copilot_cli -> copilot, cline_cli -> cline
+        provider = provider[:-4]          # copilot_cli -> copilot
     blk = _PROVIDER_BLOCKED.get(provider)
     if blk is True:
         return "session-blocked (all models from this provider abstained)"
@@ -2319,8 +2243,6 @@ def _provider_blocked(provider: str, cfg=None) -> str:
         return ""
     if cfg is not None and provider == "copilot":
         until = str(getattr(cfg, "agent_council_copilot_until", "") or "").strip()
-    elif cfg is not None and provider == "cline":
-        until = str(getattr(cfg, "agent_council_cline_until", "") or "").strip()
     elif cfg is not None and provider == "antigravity":
         until = str(getattr(cfg, "agent_council_antigravity_until", "") or "").strip()
     elif cfg is not None and provider == "muse":
@@ -2343,10 +2265,6 @@ def _provider_blocked(provider: str, cfg=None) -> str:
     return ""
 
 
-def _is_cline_model(m: str) -> bool:
-    return str(m).startswith(CLINE_PREFIX)
-
-
 def _is_muse_model(m: str) -> bool:
     return str(m).startswith(MUSE_PREFIX)
 
@@ -2362,7 +2280,6 @@ def _is_local_model(m: str) -> bool:
 def _timeout_for_model(cfg, model: str) -> float:
     """(08/10) Model LOCAL chay CPU rat cham (3B ~ 10-30s/cau) -> timeout rieng.
 
-    API (Cline/Qwen/Muse) tra trong vai giay nen giu AGENT_TIMEOUT_SEC (6s); local
     can AGENT_LOCAL_TIMEOUT_SEC (mac dinh 180s) neu khong moi vote deu timeout -> NO_OPINION.
     """
     if _is_local_model(model):
@@ -2410,7 +2327,6 @@ def _dedup_models(models: list) -> list:
 def _fallback_chains(models: list, cfg=None) -> dict:
     """(08/10) Per-role fallback chain: model chinh abstain/loi -> model ke tiep cung provider.
 
-    - Tu dong: trong tung nhom cline/muse/qwen, model SAU la fallback cua model TRUOC
       (vd muse-spark-1.3 -> muse-glimmer-30b khi spark abstain).
     - Ghi de/mo rong bang AGENT_COUNCIL_FALLBACKS: 'primary>f1,f2|primary2>g1'.
     - Model copilot (khong tien to) khong tu dong co chain de tranh nhieu loan phieu.
@@ -2428,9 +2344,7 @@ def _fallback_chains(models: list, cfg=None) -> dict:
             chains[p] = fs
     groups: dict = {}
     for m in models:
-        if m.startswith(CLINE_PREFIX):
-            g = "cline"
-        elif m.startswith(MUSE_PREFIX):
+        if m.startswith(MUSE_PREFIX):
             g = "muse"
         elif m.startswith(MUSE_CLI_PREFIX):
             g = "muse_cli"
@@ -2451,8 +2365,7 @@ def _fallback_chains(models: list, cfg=None) -> dict:
     return chains
 
 
-_MODEL_PREFIX_PROVIDER = ((CLINE_PREFIX, "cline"),
-                          (ANTIGRAVITY_PREFIX, "antigravity"),
+_MODEL_PREFIX_PROVIDER = ((ANTIGRAVITY_PREFIX, "antigravity"),
                           (MUSE_PREFIX, "muse"), ("qwen/", "qwen"),
                           ("local/", "local"))
 
@@ -2464,7 +2377,7 @@ def read_probe_cache(path: str | None = None, *, ttl_days: float = 7.0,
                      now: float | None = None) -> dict:
     """Doc cache ket qua do model (`logs/model_probe.json`) -> {model: code}.
 
-    Dinh dang (do `tools/probe_cline.py` ghi):
+    Dinh dang (do `tools/provider_probe.py` ghi):
         {"probed_at": <epoch>, "results": {"auto": {"code": "OK", "secs": 20.0}}}
 
     Ham THUAN TUY (chi doc file): file thieu/hong/qua han => {} (fail-open, KHONG nem).
@@ -2504,7 +2417,7 @@ def promote_copilot_candidates(cfg, cache: dict | None = None) -> list:
 
     (12/11, B-052) Vong doi: `.env` ghim `AGENT_COUNCIL_MODELS=auto` (goi hien tai chi
     cho `auto`) + `AGENT_COUNCIL_MODELS_CANDIDATES=claude-sonnet-5.5,...`. Khi nang goi,
-    chay `python tools/probe_cline.py --copilot` -> cache ghi lai model nao `OK`; tu lan
+    chay `python tools/provider_probe.py --copilot` -> cache ghi lai model nao `OK`; tu lan
     do sau `_council_models` tu them cac model do. Het han `AGENT_COUNCIL_PROBE_TTL_DAYS`
     => thoi them (tranh dung ten model vua bi go khoi goi).
     """
@@ -2523,23 +2436,20 @@ def promote_copilot_candidates(cfg, cache: dict | None = None) -> list:
 def _council_models(cfg) -> list:
     """Danh sach model hoi dong, tu loai bo provider het quota.
 
-    (05/10) Copilot het -> Cline lam 100%; Cline het -> Copilot lam 100%.
     Ca 2 deu chan -> council rong, log canh bao.
     (12/11, B-052) Them candidate Copilot DA DO duoc (cache `logs/model_probe.json`):
-    nang goi Copilot xong chi can chay `probe_cline.py --copilot`, lan do sau hoi dong
+    nang goi Copilot xong chi can chay `provider_probe.py --copilot`, lan do sau hoi dong
     tu co them phieu — khong sua `.env`, khong restart.
     """
     raw = str(getattr(cfg, "agent_council_models", "") or "")
     copilot_models = [m.strip() for m in raw.split(",") if m.strip()] or list(COUNCIL_MULTI_MODELS)
     copilot_models = _dedup_models(copilot_models + promote_copilot_candidates(cfg))
-    cline_models = _cline_council_models(cfg)
     antigravity_models = _antigravity_council_models(cfg)
     muse_models = _muse_council_models(cfg)
     muse_cli_models = _muse_cli_council_models(cfg)
     qwen_models = _qwen_council_models(cfg)
     local_models = _local_council_models(cfg)
     copilot_blocked = _provider_blocked("copilot", cfg)
-    cline_blocked = _provider_blocked("cline", cfg)
     antigravity_blocked = _provider_blocked("antigravity", cfg)
     muse_blocked = _provider_blocked("muse", cfg)
     muse_cli_blocked = _provider_blocked("muse_cli", cfg)
@@ -2548,8 +2458,6 @@ def _council_models(cfg) -> list:
     out: list = []
     if not copilot_blocked:
         out.extend(copilot_models)
-    if not cline_blocked:
-        out.extend(cline_models)
     if not antigravity_blocked:
         out.extend(antigravity_models)
     if not muse_blocked:
@@ -2561,10 +2469,8 @@ def _council_models(cfg) -> list:
     if not local_blocked:
         out.extend(local_models)
     # (13/10) Loc THEO TIEN TO lan cuoi: danh sach chung (`AGENT_COUNCIL_MODELS`) co the
-    # chua model cua provider khac (vd `cline-pass/...`). Truoc day ten hong
-    # `qwen/cline-pass/x` che mat loi nay; khi Cline bi chan thi model cline van duoc dung
     # -> goi gateway vo ich + sai bang chung "provider con lai lam 100%".
-    blocked_provs = {"cline": cline_blocked, "antigravity": antigravity_blocked,
+    blocked_provs = {"antigravity": antigravity_blocked,
                      "muse": muse_blocked, "muse_cli": muse_cli_blocked,
                      "qwen": qwen_blocked, "local": local_blocked}
     for pref, prov in _MODEL_PREFIX_PROVIDER:
@@ -2577,32 +2483,15 @@ def _council_models(cfg) -> list:
         logging.getLogger("agents").warning(
             "COUNCIL: CA HAI provider deu bi chan -> hoi dong TAM DUNG.")
         out = list(copilot_models)
-    elif copilot_blocked or cline_blocked:
+    elif copilot_blocked:
         import logging
-        who = ("Copilot" if copilot_blocked else "") + ("+Cline" if copilot_blocked and cline_blocked else "Cline" if cline_blocked else "")
+        who = "Copilot"
         logging.getLogger("agents").warning(
             "COUNCIL: %s bi chan -> provider con lai lam 100%% (%d model).",
             who, len(out))
     return out
 
 
-def _cline_council_models(cfg) -> list:
-    """Model Cline tham gia hoi dong."""
-    raw = str(getattr(cfg, "agent_council_cline", "") or "").strip()
-    if not raw or not os.getenv("CLINE_API_KEY", "").strip():
-        return []
-    if raw.lower() == "all":
-        cat = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                           "Multi_AI_Agent", "models.clinepass.json")
-        try:
-            with open(cat, encoding="utf-8-sig") as f:
-                names = [str(a.get("model")) for a in json.load(f).get("agents") or []]
-        except Exception:
-            return []
-    else:
-        names = [m.strip() for m in raw.split(",") if m.strip()]
-    skip = {m.strip() for m in os.getenv("CLINE_SKIP_MODELS", "").split(",") if m.strip()}
-    return _apply_skip(names, skip, CLINE_PREFIX)
 def _antigravity_council_models(cfg) -> list:
     """Model Antigravity CLI tham gia hoi dong."""
     raw = str(getattr(cfg, "agent_council_antigravity", "") or "").strip()
@@ -2618,7 +2507,6 @@ def _apply_skip(names: list, skip: set, prefix: str) -> list:
     """Gan tien to cho ten model + loai theo danh sach SKIP — so khop CA 2 dang ten.
 
     (15/10) Loi that: `.env` ghi danh sach hoi dong KHONG tien to (`glm-5.3`) con danh
-    sach SKIP CO tien to (`cline-pass/glm-5.3`) => phep so sanh cu (`m not in skip`) luon
     sai => **danh sach SKIP khong co tac dung**: model da chet van duoc goi moi vong
     (ton thoi gian + rac journal). Nay so khop ca `m` lan `<prefix>+m`.
     """
@@ -2683,14 +2571,12 @@ def _local_council_models(cfg) -> list:
 def _skipped_council_models(cfg) -> list:
     """Model co trong cau hinh hoi dong nhung bi danh sach SKIP loai -> [(model, env)].
 
-    (15/10) Vi sao: `_cline_council_models`/`_local_council_models` loai model NGAY khi
     doc cau hinh => model do khong bao gio vao `decisions` => khong vao `abstained` =>
     **bien mat im lang** (dung lop loi da lam hoi dong "im lang" 48h: `votes` rong +
     `abstained` rong, khong ai biet vi sao thieu phieu). Nay chung duoc ghi ro ra.
     """
     out: list = []
-    groups = ((getattr(cfg, "agent_council_cline", ""), "CLINE_SKIP_MODELS", CLINE_PREFIX),
-              (getattr(cfg, "agent_council_antigravity", ""),
+    groups = ((getattr(cfg, "agent_council_antigravity", ""),
                "ANTIGRAVITY_SKIP_MODELS", ANTIGRAVITY_PREFIX),
               (getattr(cfg, "agent_council_local", ""), "LOCAL_SKIP_MODELS", LOCAL_PREFIX),
               (getattr(cfg, "agent_council_qwen", ""), "QWEN_SKIP_MODELS", QWEN_PREFIX),
@@ -2704,7 +2590,6 @@ def _skipped_council_models(cfg) -> list:
         skip = {m.strip() for m in os.getenv(env, "").split(",") if m.strip()}
         for m in (x.strip() for x in raw.split(",") if x.strip()):
             full = m if m.startswith(prefix) else prefix + m
-            # So khop CA 2 dang: `.env` co the ghi `glm-5.3` hoac `cline-pass/glm-5.3`
             # (danh sach SKIP thuc te dung dang co tien to) — truoc day chi so 1 dang nen
             # model bi bo qua van khong duoc liet ke ra.
             if m in skip or full in skip:
@@ -2714,14 +2599,13 @@ def _skipped_council_models(cfg) -> list:
 
 def _provider_groups(decisions: dict) -> tuple:
     """Nhom model theo provider: ((models, tag), ...) — dung chung cho exhaust/recover."""
-    cp = [m for m in decisions if _is_cline_model(m)]
     mu = [m for m in decisions if _is_muse_model(m)]
     mc = [m for m in decisions if _is_muse_cli_model(m)]
     qu = [m for m in decisions if _is_qwen_model(m)]
     lo = [m for m in decisions if _is_local_model(m)]
-    co = [m for m in decisions if not _is_cline_model(m) and not _is_muse_model(m)
+    co = [m for m in decisions if not _is_muse_model(m)
           and not _is_muse_cli_model(m) and not _is_qwen_model(m) and not _is_local_model(m)]
-    return ((cp, "cline"), (mu, "muse"), (mc, "muse_cli"), (qu, "qwen"),
+    return ((mu, "muse"), (mc, "muse_cli"), (qu, "qwen"),
             (lo, "local"), (co, "copilot"))
 
 
@@ -2732,7 +2616,6 @@ _BILLING_HINTS = ("402", "payment required", "quota exceeded", "insufficient", "
 def _billing_error(decisions: dict, models: list) -> str:
     """Dau hieu LOI THANH TOAN/HET CREDIT trong phieu abstain? -> chuoi khop dau tien.
 
-    (18/10) Do that: gateway Cline tra `402 Payment Required` cho MOI model => hoi dong goi
     5 model moi vong roi tat ca deu abstain, va `pause` 30 phut vo nghia (loi thanh toan
     KHONG tu het). Nen chan DAI + bao nguoi van hanh biet dung viec can lam.
     """
@@ -2768,7 +2651,7 @@ def _mark_provider_exhausted(decisions: dict, log=None, cfg=None) -> None:
                 if log:
                     log.error("COUNCIL: provider '%s' loi THANH TOAN/HET CREDIT (%s) -> chan %d gio. "
                               "NGUOI VAN HANH: nap credit hoac doi provider "
-                              "(AGENT_COUNCIL_CLINE / AGENT_PROVIDER).",
+                              "(AGENT_PROVIDER).",
                               tag, hint, int(max(60.0, bill_sec) // 3600))
                 continue
             if _PROVIDER_PAUSED_BEFORE.get(tag):
@@ -2868,7 +2751,6 @@ def _council_models_by_tier(cfg, tier: str) -> list:
     - tier 'lite'  -> chi model lite (flash/mini...): van de de, xu ly nhanh + re
     Tra danh sach model; rong -> toi uu nhat co the (khong bao gio treo).
 
-    (16/10) LOI THAT DA SUA: tier `lite` chi lay model lite/core, ma **moi model Cline
     dang lam duoc phieu deu bi xep `hard`** (ten chua `pro`/`max`/`plus`) => tier lite chi
     con model LOCAL — ma local nam trong `AGENT_COUNCIL_IGNORE` => `_tally` loc di =>
     **0 phieu** ("hoi dong 1 model: 0A / 0V (hoa 0: -)"). Do that o LIVE 16/10 (round 248):
@@ -3034,7 +2916,6 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
                        model=m,
                        bin_path=str(getattr(cfg, "agent_antigravity_bin", "agy") or "agy"))
                    if m.startswith(ANTIGRAVITY_PREFIX)
-                   else ClineProvider(model=m) if m.startswith(CLINE_PREFIX)
                    else MuseProvider(model=m) if m.startswith(MUSE_PREFIX)
                    else MuseCliProvider(model=m, bin_path=mc_bin, args=mc_args)
                    if m.startswith(MUSE_CLI_PREFIX)

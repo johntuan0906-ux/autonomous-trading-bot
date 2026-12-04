@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
 sys.path.insert(0, str(ROOT / "tools"))
 
 import agents as A          # noqa: E402
-import probe_cline as PC    # noqa: E402
+import provider_probe as PC    # noqa: E402
 
 
 class TestClassifyProviderError(unittest.TestCase):
@@ -97,9 +97,9 @@ class TestPaymentVaModelFormat(unittest.TestCase):
     """B-052 — 2 mã lỗi MỚI đo được 12/11 (trước đây đều rơi vào `ERR`/im lặng)."""
 
     def test_402_het_credit_la_PAYMENT(self):
-        # nguyên văn lỗi gateway Cline khi hết credit (5/5 model, 12/11)
+        # nguyên văn dạng lỗi gateway khi hết credit (5/5 model, 12/11)
         msg = ("402 Client Error: Payment Required for url: "
-               "https://api.cline.bot/api/v1/chat/completions")
+               "https://gateway.example/v1/chat/completions")
         self.assertEqual(A.classify_provider_error(1, msg), "PAYMENT")
         self.assertEqual(A.classify_provider_error(0, msg), "PAYMENT")
 

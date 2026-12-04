@@ -5,11 +5,9 @@
     python tools/terminal_hygiene.py --watch --interval 120   # theo doi lien tuc (nen)
     python tools/terminal_hygiene.py --json
 
-Vi sao co (19/10): extension **Cline** (`saoudrizwan.claude-dev`) tao **1 terminal moi cho
-moi lan chay lenh** va **khong tu dong**; Cline/Roo **khong co setting** terminal nao (da
-kiem `package.json`) va VS Code cung **khong co setting** tu dong dong tab khi tien trinh
-ket thuc ⇒ do that 19/10: **112 shell PowerShell con song = 1138 MB RAM** (nguyen nhan lag
-VS Code, khong phai repo). Tool nay don tu ben ngoai.
+Nguyen nhan van hanh: mot so cong cu de lai shell VS Code sau khi lenh ket thuc. Do that
+19/10: **112 shell PowerShell con song = 1138 MB RAM** (nguyen nhan lag VS Code, khong
+phai repo). Tool nay don shell idle tu ben ngoai.
 
 An toan (3 lop, khong bao gio cat ngang viec dang chay):
   1. Chi xoa shell co **parent la `Code.exe`** (terminal cua VS Code) — shell khac bo qua;
@@ -130,7 +128,7 @@ def pick_idle_shells(rows, code_pids=None, protect=None) -> list:
 def list_processes(timeout: float = 25.0) -> list:
     """Goi PowerShell liet ke tien trinh. Loi/khong co PowerShell -> [] (khong nem ra ngoai).
 
-    (21/10) `**winproc.hide_kwargs()`: tool nay chay NEN (task "Cline: theo doi don
+    (21/10) `**winproc.hide_kwargs()`: tool nay chay NEN (task "Ops: theo doi don
     terminal") duoi `pythonw` ⇒ thieu co nay thi **moi 2 phut mot cua so powershell den
     nhay len** (dung lop loi pop-up console).
     """
@@ -165,8 +163,8 @@ def kill_pids(pids, timeout: float = 25.0) -> int:
 def hide_stray_consoles(dry_run: bool = False) -> dict:
     """An (SW_HIDE) cua so CONSOLE MO COI ngoai VS Code — chi con trong Task Manager.
 
-    Vi sao (06/11): Cline tao **1 shell cho MOI lenh** va tren may nay shell do hien
-    thanh **cua so PowerShell RIENG** (khong nam trong VS Code). Khi shell do khong
+    Vi sao (06/11): shell mo coi co the hien thanh **cua so PowerShell RIENG** (khong nam
+    trong VS Code). Khi shell do khong
     phan hoi, Windows bat popup **"The window is no longer responding (Keep waiting /
     Reopen / Close)"** — nguoi van hanh phai bam lien tuc. An cua so ⇒ khong con popup,
     khong chiem focus; tien trinh VAN chay binh thuong (chi mat phan hien thi).

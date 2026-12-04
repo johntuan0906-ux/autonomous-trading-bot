@@ -3,9 +3,9 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 04/12/2026 21:31:49 · commit `0efef0a`
+- **Cập nhật**: 04/12/2026 22:01:50 · commit `38292dd`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `10576` · round `154` · nhịp tim cách đây 3.1s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `10576` · round `162` · nhịp tim cách đây 27.3s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: ? USDT
 - **Kill-switch**: bình thường
 
@@ -13,7 +13,7 @@
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 41 | 48.78 | 1.743 | 1.242 | 0.219 | 11.28 |
+| 7 ngày | 40 | 50.0 | 1.91 | 1.365 | 0.2509 | 15.51 |
 | 14 ngày | 65 | 50.77 | 2.361 | 1.842 | 0.4262 | 65.96 |
 | 30 ngày | 202 | 46.53 | 2.133 | 1.426 | 0.3685 | 127.5 |
 
@@ -46,7 +46,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | BR/USDT:USDT | SHORT | 109.0 | 0.3128 | 0.350932 | 0.241636 | False | False | 0.865 |
 | GWEI/USDT:USDT | SHORT | 8130.0 | 0.009029 | 0.009521 | 0.008045 | False | False | 0.12 |
 | TRX/USDT:USDT | SHORT | 263.0 | 0.28381 | 0.298972 | 0.253486 | False | False | 0.375 |
-| XMR/USDT:USDT | SHORT | 0.105 | 336.0941904762 | 376.430994 | 262.428012 | False | False | 0.219 |
+| XMR/USDT:USDT | SHORT | 0.105 | 336.0941904762 | 376.430994 | 262.428012 | False | False | 0.284 |
 
 ---
 

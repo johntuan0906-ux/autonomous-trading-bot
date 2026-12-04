@@ -3,19 +3,19 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 04/12/2026 12:01:44 · commit `437060c`
+- **Cập nhật**: 04/12/2026 12:31:45 · commit `ecaf869`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `10576` · round `None` · nhịp tim cách đây 14.4s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `10576` · round `8` · nhịp tim cách đây 37.1s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: ? USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3121 lệnh đóng, WR 41.24%, E(R) 0.2384, PnL -941.33$)
+## Hiệu suất (journal: 3129 lệnh đóng, WR 41.23%, E(R) 0.2375, PnL -944.25$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 33 | 51.52 | 2.229 | 1.474 | 0.2942 | 14.2 |
-| 14 ngày | 58 | 53.45 | 3.047 | 2.417 | 0.5704 | 87.28 |
-| 30 ngày | 195 | 46.67 | 2.187 | 1.402 | 0.3803 | 118.43 |
+| 7 ngày | 41 | 48.78 | 1.743 | 1.242 | 0.219 | 11.28 |
+| 14 ngày | 66 | 51.52 | 2.59 | 2.077 | 0.4902 | 84.36 |
+| 30 ngày | 203 | 46.31 | 2.101 | 1.371 | 0.3617 | 115.51 |
 
 ## Cổng sang LIVE
 
@@ -43,10 +43,10 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| BR/USDT:USDT | SHORT | 109.0 | 0.3145 | 0.350932 | 0.241636 | False | False | 0.615 |
+| BR/USDT:USDT | SHORT | 109.0 | 0.3128 | 0.350932 | 0.241636 | False | False | 0.615 |
 | GWEI/USDT:USDT | SHORT | 8130.0 | 0.009029 | 0.009521 | 0.008045 | False | False | 0.12 |
-| TRX/USDT:USDT | SHORT | 263.0 | 0.28381 | 0.298972 | 0.253486 | False | False | 0.245 |
-| XMR/USDT:USDT | SHORT | 0.105 | 338.43 | 376.430994 | 262.428012 | False | False | 0.219 |
+| TRX/USDT:USDT | SHORT | 263.0 | 0.28381 | 0.298972 | 0.253486 | False | False | 0.263 |
+| XMR/USDT:USDT | SHORT | 0.105 | 336.0941904762 | 376.430994 | 262.428012 | False | False | 0.219 |
 
 ---
 

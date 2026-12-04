@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 05/12/2026 04:31:53 · commit `5ad5f4e`
+- **Cập nhật**: 05/12/2026 05:01:56 · commit `5b74cec`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `10576` · round `268` · nhịp tim cách đây 58.6s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 3282.04 USDT
-- **Kill-switch**: bình thường
+- **Bot**: pid `17012` · round `1` · nhịp tim cách đây 47.1s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: ? USDT
+- **Kill-switch**: ⚠️ TRIPPED — volatility ATR 3.20% >= 2.00%
 
-## Hiệu suất (journal: 3129 lệnh đóng, WR 41.23%, E(R) 0.2375, PnL -944.25$)
+## Hiệu suất (journal: 3133 lệnh đóng, WR 41.21%, E(R) 0.2381, PnL -932.9$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 40 | 50.0 | 1.91 | 1.365 | 0.2509 | 15.51 |
-| 14 ngày | 62 | 48.39 | 2.042 | 1.511 | 0.3422 | 40.01 |
-| 30 ngày | 202 | 46.53 | 2.133 | 1.426 | 0.3685 | 127.5 |
+| 7 ngày | 44 | 47.73 | 2.159 | 1.633 | 0.2906 | 26.85 |
+| 14 ngày | 66 | 46.97 | 2.178 | 1.656 | 0.3631 | 51.36 |
+| 30 ngày | 206 | 46.12 | 2.175 | 1.464 | 0.3747 | 138.84 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **HOAN THANH**
+- `live_ready.py`: **CHUA HOAN THANH** — kill-switch dang TRIPPED (volatility ATR 3.20% >= 2.00%) — chay `python risk.py --reset`
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -35,18 +35,13 @@
 | < 20 | **giảm lệnh** | 1.0% | 1 | SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
 | 20 – < 62 | **cân bằng** | 0.5% | 2 | SOL/USDT:USDT,XRP/USDT:USDT,LINK/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
 | 62 – < 100 | **cân bằng + BTC** | 1.0% | 2 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
-| 100 trở lên | **an toàn** ⬅ **hiện tại** | 1.0% | 4 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,LINK/USDT:USDT,AVAX/USDT:USDT |
+| 100 trở lên | **an toàn** | 1.0% | 4 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,LINK/USDT:USDT,AVAX/USDT:USDT |
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
-## Vị thế đang quản lý (4)
+## Vị thế đang quản lý (0)
 
-| Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
-|---|---|---|---|---|---|---|---|---|
-| BR/USDT:USDT | SHORT | 76.3 | 0.3128 | 0.3124872 | 0.241636 | True | True | 1.177 |
-| GWEI/USDT:USDT | SHORT | 8130.0 | 0.009029 | 0.009521 | 0.008045 | False | False | 0.122 |
-| TRX/USDT:USDT | SHORT | 263.0 | 0.28381 | 0.298972 | 0.253486 | False | False | 0.817 |
-| XMR/USDT:USDT | SHORT | 0.105 | 336.0941904762 | 376.430994 | 262.428012 | False | False | 0.606 |
+_không có vị thế nào trong `managed_state.json`_
 
 ---
 

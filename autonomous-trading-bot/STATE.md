@@ -3,9 +3,9 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 06/12/2026 19:10:29 · commit `2dbd3d96`
+- **Cập nhật**: 06/12/2026 19:40:29 · commit `28205ad5`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `11596` · round `510` · nhịp tim cách đây 157.0s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `11596` · round `520` · nhịp tim cách đây 157.2s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: ? USDT
 - **Kill-switch**: ⚠️ TRIPPED — volatility ATR 3.20% >= 2.00%
 

@@ -11,6 +11,11 @@
 Antigravity, Qwen, Muse và local; xác minh phiếu mới nhất bằng `python agents.py --council-health --hours 48`.
 Các thay đổi code/cấu hình LIVE chưa được nạp vào tiến trình đang chạy; chỉ restart an toàn khi flat.
 
+**Thử local LLM tạm hoãn (07/12/2026)**: Chưa cài/chạy `openset-llm`: `wsl --status` báo thiếu WSL2 kernel,
+`wsl --list --verbose` chưa có distro, Docker CLI không có. Máy có 16.9 GB RAM vật lý nhưng chỉ còn 5.4 GB
+trống lúc kiểm tra (dưới mức tối thiểu 8 GB của model); ổ C còn khoảng 90 GB. Không có listener ở cổng 8080.
+Chưa đổi `.env`, chưa chạm `atb-live`; kiểm tra lại WSL, RAM trống và cổng 8080 trước khi chọn phương án local khác.
+
 **Đang chạy 2 instance SONG SONG** (từ 11/10): repo chính = **TESTNET** (demo, học), `../atb-live/` = **LIVE** (tiền thật ~19.7 USDT). Mỗi instance có `logs/`, `.env`, kill-switch RIÊNG; code dùng chung (sync bằng robocopy `*.py tools tests`). Cả hai quét **458 cặp** (nạp 522 → lọc sàn → ban BTC vĩnh viễn; danh sách trong `.env` `SYMBOLS` do `tools/apply_symbols.py` giữ, luôn trừ `logs/banned_pairs.json` của từng instance).
 
 **Cấu trúc thư mục — tránh mở TRÙNG (19/10)**: **repo root = `c:\Users\User\.vscode\Projects`** (chỉ có **MỘT** `.git` ở đây, branch `test-ai-agents`, remote `autonomous-trading-bot.git`); **code bot nằm trong `autonomous-trading-bot/`** (TESTNET chạy ở đây), **LIVE ở `atb-live/`** (bị `.gitignore`). Vì vậy **ĐỪNG** mở `autonomous-trading-bot/` như một root workspace riêng — VS Code sẽ hiện **2 lần cùng một cây** (đúng như đã gặp), index/watch trùng ⇒ search chậm + kết quả trùng, agent đọc trùng (`CONTEXT.md` vs `autonomous-trading-bot/CONTEXT.md`). Mở đúng bằng **`atb.code-workspace`** (1 root) hoặc chính thư mục `Projects`; `.vscode/settings.json` đã loại `logs/`, `backups/`, `__pycache__`, `vendor`, `models` khỏi watcher/search/Pylance. Kiểm chứng nhanh: `git -C <thư-mục> rev-parse --show-toplevel` (phải ra `...\Projects`).

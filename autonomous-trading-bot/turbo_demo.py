@@ -29,7 +29,7 @@ from config import Settings
 from derivatives import derivatives_guard, fetch_liquidations, fetch_oi_funding
 from exchange import BinanceFutures, classify_error
 from indicators import (liquidity_sweep, market_regime, mtf_trend, retest_ok,
-                        technical_score, vwap)
+                        technical_score, trend_quality_gate, vwap)
 from journal import log_trade
 import journal
 from live_guard import enforce as live_guard_enforce
@@ -1173,6 +1173,18 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                                          bool(nf.get("econ_event")), bool(t.get("vol_confirm")))
             if _ev_reason:
                 results.append({"symbol": sym, "status": "BLOCKED_SENT", "reason": _ev_reason})
+                continue
+        if getattr(cfg, "trend_quality_gate", False):
+            _tq_block, _tq_why = trend_quality_gate(
+                direction, t,
+                use_supertrend=bool(getattr(cfg, "supertrend_gate", True)),
+                adx_min=float(getattr(cfg, "adx_min", 25.0) or 0.0),
+                use_vwma=bool(getattr(cfg, "vwma_gate", False)),
+                use_atr_exp=bool(getattr(cfg, "atr_exp_gate", False)),
+            )
+            if _tq_block:
+                results.append({"symbol": sym, "status": "NO_TRADE", "reason": _tq_why,
+                                "alpha": alpha, "reason_code": "CTX_CONTRADICT"})
                 continue
         news_risk = min(nf["macro_risk"] + nf["crypto_risk"], 0.0)
         sig100 = signal_score_100(regime_b, mtf_b, st["struct"], t.get("near_sr"),

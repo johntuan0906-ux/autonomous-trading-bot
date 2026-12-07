@@ -139,14 +139,141 @@ def mtf_trend(exchange, symbol: str, tf_big: str = "1h", limit: int = 60) -> dic
         return {"bias": 0, "ema50": 0.0, "ema200": 0.0, "close": 0.0}
 
 
-def vwap(df: pd.DataFrame) -> pd.Series:
-    """VWAP intraday (muc 9.4): gia TB theo volume. Tra Series; tren VWAP = phe mua manh."""
+def vwap(df: pd.DataFrame, window: int = 48) -> pd.Series:
+    """VWAP cuon theo cua so `window` nen (mac dinh 48 nen = 12h o khung 15m).
+
+    (07/12) Bo cumsum() toan cua so 200 nen vi de troi moc; rolling giu dung neo thanh khoan gan nhat.
+    """
     try:
+        w = max(1, int(window or 48))
         tp = (df["high"] + df["low"] + df["close"]) / 3.0
         vol = df["volume"].astype(float).replace(0.0, float("nan"))
-        return (tp * vol).cumsum() / vol.cumsum()
+        return (tp * vol).rolling(w, min_periods=1).sum() / vol.rolling(w, min_periods=1).sum()
     except Exception:
-        return df["close"].rolling(20).mean()
+        return df["close"].rolling(20, min_periods=1).mean()
+
+
+def supertrend(df: pd.DataFrame, period: int = 10, mult: float = 3.0) -> dict:
+    """Supertrend (10, 3.0) nhan qua. Tra {'dir': +1/-1, 'band': float}."""
+    try:
+        if len(df) < max(period + 2, 12):
+            return {"dir": 0, "band": 0.0}
+        hi = df["high"].astype(float).to_numpy()
+        lo = df["low"].astype(float).to_numpy()
+        cl = df["close"].astype(float).to_numpy()
+        a = atr(df, period).astype(float).to_numpy()
+        hl2 = (hi + lo) / 2.0
+        upper = hl2 + float(mult) * a
+        lower = hl2 - float(mult) * a
+        f_up = upper.copy()
+        f_lo = lower.copy()
+        st_dir = np.ones(len(df), dtype=int)
+        for i in range(1, len(df)):
+            f_up[i] = upper[i] if (upper[i] < f_up[i - 1] or cl[i - 1] > f_up[i - 1]) else f_up[i - 1]
+            f_lo[i] = lower[i] if (lower[i] > f_lo[i - 1] or cl[i - 1] < f_lo[i - 1]) else f_lo[i - 1]
+            if st_dir[i - 1] == 1:
+                st_dir[i] = -1 if cl[i] < f_lo[i] else 1
+            else:
+                st_dir[i] = 1 if cl[i] > f_up[i] else -1
+        d = int(st_dir[-1])
+        band = float(f_lo[-1] if d == 1 else f_up[-1])
+        return {"dir": d, "band": round(band, 6)}
+    except Exception:
+        return {"dir": 0, "band": 0.0}
+
+
+def adx_dmi(df: pd.DataFrame, period: int = 14) -> dict:
+    """DMI / ADX(14) theo Wilder EWM. Tra {'adx', 'pdi', 'mdi'}."""
+    try:
+        if len(df) < period + 2:
+            return {"adx": 0.0, "pdi": 0.0, "mdi": 0.0}
+        hi = df["high"].astype(float)
+        lo = df["low"].astype(float)
+        up = hi.diff()
+        dn = -lo.diff()
+        pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0), index=df.index)
+        mdm = pd.Series(np.where((dn > up) & (dn > 0), dn, 0.0), index=df.index)
+        atr_s = atr(df, period).replace(0.0, np.nan)
+        alpha = 1.0 / max(1, int(period))
+        pdi = 100.0 * pdm.ewm(alpha=alpha, adjust=False).mean() / atr_s
+        mdi = 100.0 * mdm.ewm(alpha=alpha, adjust=False).mean() / atr_s
+        dx = 100.0 * (pdi - mdi).abs() / (pdi + mdi).replace(0.0, np.nan)
+        adx_s = dx.ewm(alpha=alpha, adjust=False).mean()
+        return {
+            "adx": round(float(adx_s.iloc[-1]) if pd.notna(adx_s.iloc[-1]) else 0.0, 2),
+            "pdi": round(float(pdi.iloc[-1]) if pd.notna(pdi.iloc[-1]) else 0.0, 2),
+            "mdi": round(float(mdi.iloc[-1]) if pd.notna(mdi.iloc[-1]) else 0.0, 2),
+        }
+    except Exception:
+        return {"adx": 0.0, "pdi": 0.0, "mdi": 0.0}
+
+
+def vwma_trend(df: pd.DataFrame, fast: int = 20, slow: int = 50, slope_bars: int = 3) -> dict:
+    """VWMA(20/50) + do doc 3 nen. Tra {'dir': +1/-1/0, 'vwma_fast', 'vwma_slow', 'slope'}."""
+    try:
+        if len(df) < max(slow, fast + slope_bars) + 1:
+            return {"dir": 0, "vwma_fast": 0.0, "vwma_slow": 0.0, "slope": 0.0}
+        cl = df["close"].astype(float)
+        vol = df["volume"].astype(float)
+        vw_f = (cl * vol).rolling(fast).sum() / vol.rolling(fast).sum().replace(0.0, np.nan)
+        vw_s = (cl * vol).rolling(slow).sum() / vol.rolling(slow).sum().replace(0.0, np.nan)
+        f_now = float(vw_f.iloc[-1])
+        s_now = float(vw_s.iloc[-1])
+        f_prev = float(vw_f.iloc[-1 - max(1, int(slope_bars))])
+        if not (np.isfinite(f_now) and np.isfinite(s_now) and np.isfinite(f_prev)):
+            return {"dir": 0, "vwma_fast": 0.0, "vwma_slow": 0.0, "slope": 0.0}
+        slope = f_now - f_prev
+        d = 1 if (f_now > s_now and slope > 0) else (-1 if (f_now < s_now and slope < 0) else 0)
+        return {"dir": d, "vwma_fast": round(f_now, 6), "vwma_slow": round(s_now, 6), "slope": round(slope, 6)}
+    except Exception:
+        return {"dir": 0, "vwma_fast": 0.0, "vwma_slow": 0.0, "slope": 0.0}
+
+
+def atr_expansion(df: pd.DataFrame, period: int = 14, ma_period: int = 20) -> dict:
+    """Kiem tra bien dong mo rong: ATR(14) > SMA20(ATR(14))."""
+    try:
+        if len(df) < max(period, ma_period) + 2:
+            return {"expanding": True, "atr_ratio": 1.0}
+        a = atr(df, period).astype(float)
+        a_ma = a.rolling(ma_period).mean().replace(0.0, np.nan)
+        now_v = float(a.iloc[-1])
+        ma_v = float(a_ma.iloc[-1])
+        if not (np.isfinite(now_v) and np.isfinite(ma_v) and ma_v > 0):
+            return {"expanding": True, "atr_ratio": 1.0}
+        ratio = now_v / ma_v
+        return {"expanding": bool(now_v > ma_v), "atr_ratio": round(ratio, 4)}
+    except Exception:
+        return {"expanding": True, "atr_ratio": 1.0}
+
+
+def trend_quality_gate(
+    direction: str,
+    tech: dict,
+    *,
+    use_supertrend: bool = True,
+    adx_min: float = 25.0,
+    use_vwma: bool = False,
+    use_atr_exp: bool = False,
+) -> tuple[bool, str]:
+    """Cong chat luong xu huong tat dinh (COMBO_B: Supertrend + ADX>=25; COMBO_E: VWMA + ATR_Exp)."""
+    d_up = str(direction or "").upper()
+    d_sign = 1 if d_up == "LONG" else (-1 if d_up == "SHORT" else 0)
+    t = tech or {}
+    if use_supertrend:
+        st_dir = int(t.get("supertrend_dir") or 0)
+        if st_dir != 0 and d_sign != 0 and st_dir != d_sign:
+            return True, f"Supertrend={st_dir:+d} nguoc huong {d_up}"
+    if float(adx_min or 0.0) > 0 and t.get("adx") is not None:
+        adx_v = float(t.get("adx") or 0.0)
+        if adx_v < float(adx_min):
+            return True, f"ADX {adx_v:.1f} < {float(adx_min):.1f} (thi truong khong ro xu huong)"
+    if use_vwma:
+        vw_dir = int(t.get("vwma_dir") or 0)
+        if vw_dir != 0 and d_sign != 0 and vw_dir != d_sign:
+            return True, f"VWMA={vw_dir:+d} nguoc huong {d_up}"
+    if use_atr_exp and t.get("atr_expanding") is False:
+        return True, f"ATR dang thu hep (ratio={float(t.get('atr_exp_ratio') or 0.0):.2f} <= 1.0)"
+    return False, ""
 
 
 def liquidity_zones(df: pd.DataFrame, lookback: int = 50, tol_pct: float = 0.0015) -> dict:
@@ -345,6 +472,10 @@ def technical_score(df: pd.DataFrame, atr_period: int = 14) -> dict:
         sweep_c = 0.08 if (sb > 0) == (score > 0) else -0.08
         score = _clamp(score + sweep_c)
     lz = liquidity_zones(df)
+    st_ind = supertrend(df)
+    dmi = adx_dmi(df)
+    vwm = vwma_trend(df)
+    ax = atr_expansion(df, period=atr_period)
     return {
         "score": round(score, 4),
         "rsi": round(rsi_v, 2),
@@ -368,4 +499,11 @@ def technical_score(df: pd.DataFrame, atr_period: int = 14) -> dict:
         "above_vwap": bool(vw is not None and vw == vw and price > vw),
         "sweep": sw.get("swept"), "sweep_bias": sw.get("bias"),
         "eq_high": lz.get("eq_high"), "eq_low": lz.get("eq_low"),
+        "supertrend_dir": st_ind.get("dir", 0),
+        "adx": dmi.get("adx", 0.0),
+        "pdi": dmi.get("pdi", 0.0),
+        "mdi": dmi.get("mdi", 0.0),
+        "vwma_dir": vwm.get("dir", 0),
+        "atr_expanding": bool(ax.get("expanding", True)),
+        "atr_exp_ratio": ax.get("atr_ratio", 1.0),
     }

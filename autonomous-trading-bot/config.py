@@ -521,6 +521,12 @@ class Settings:
     block_long_below: float = field(default_factory=lambda: _get_float("BLOCK_LONG_BELOW", -0.5))
     block_short_above: float = field(default_factory=lambda: _get_float("BLOCK_SHORT_ABOVE", 0.5))
     econ_event_gate: bool = field(default_factory=lambda: _get_bool("ECON_EVENT_GATE", False))
+    # (07/12) Indicator research upgrades (COMBO_B: Supertrend + ADX>=25; COMBO_E toggles)
+    trend_quality_gate: bool = field(default_factory=lambda: _get_bool("TREND_QUALITY_GATE", False))
+    supertrend_gate: bool = field(default_factory=lambda: _get_bool("SUPERTREND_GATE", True))
+    adx_min: float = field(default_factory=lambda: _get_float("ADX_MIN", 25.0))
+    vwma_gate: bool = field(default_factory=lambda: _get_bool("VWMA_GATE", False))
+    atr_exp_gate: bool = field(default_factory=lambda: _get_bool("ATR_EXP_GATE", False))
     use_llm_sentiment: bool = field(default_factory=lambda: _get_bool("USE_LLM_SENTIMENT", False))
 
     def __post_init__(self) -> None:

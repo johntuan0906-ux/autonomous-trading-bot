@@ -245,6 +245,48 @@ class TestCauDaoKhongGhiDeNhau(unittest.TestCase):
         self.assertTrue(b.provider_disabled("qwencloud"),
                         "cầu dao là thiết bị an toàn: không đọc được file thì giữ đếm trong bộ nhớ")
 
+    def test_save_that_bai_khong_mat_dem_loi(self):
+        """Phản biện Challenger 09/12: file CŨ vẫn hợp lệ + `save()` hỏng ⇒ ghi đè mất đếm RAM.
+
+        Đo thật trước khi vá: 3 lỗi + 1 lần ghi hỏng → `errors_by` kẹt ở 2, provider
+        KHÔNG bị tắt dù ngưỡng = 3 (fail-open trên thiết bị an toàn).
+        """
+        b = self._b(max_errors=3)
+        b.note(ok=False, reason="401", provider="qwencloud")
+        real = A.os.replace
+
+        def _boom(*a, **k):
+            raise OSError("file bi lock (Windows)")
+
+        A.os.replace = _boom
+        try:
+            b.note(ok=False, reason="401", provider="qwencloud")   # RAM=2, ghi hỏng
+        finally:
+            A.os.replace = real
+        self.assertTrue(b._dirty, "save() thất bại phải đánh dấu state chưa xuống đĩa")
+        b.note(ok=False, reason="401", provider="qwencloud")
+        self.assertEqual(b.state["errors_by"]["qwencloud"], 3,
+                         "lỗi thứ 3 phải nối tiếp đếm trong RAM, không lùi về 2")
+        self.assertTrue(b.provider_disabled("qwencloud"))
+
+    def test_merge_giu_dau_tat_cua_instance_khac(self):
+        """Ghi file hỏng không được xóa dấu tắt của instance khác (union, fail-closed)."""
+        b1, b2 = self._b(max_errors=1), self._b(max_errors=1)
+        b1.note(ok=False, reason="401", provider="qwencloud")      # xuống đĩa
+        real = A.os.replace
+
+        def _boom(*a, **k):
+            raise OSError("file bi lock (Windows)")
+
+        A.os.replace = _boom
+        try:
+            b2.note(ok=False, reason="401", provider="copilot")    # chỉ trong RAM
+        finally:
+            A.os.replace = real
+        b2.note(ok=True, provider="muse")                          # _sync phải hợp nhất
+        self.assertTrue(b2.provider_disabled("qwencloud"), "dấu tắt trên đĩa phải còn")
+        self.assertTrue(b2.provider_disabled("copilot"), "dấu tắt trong RAM phải còn")
+
 
 class TestProviderMotSeatKhongBiBoRoi(unittest.TestCase):
     """B-084: provider 1 seat chết vì LỖI GỌI phải bị pause + báo, không nằm im trong roster."""

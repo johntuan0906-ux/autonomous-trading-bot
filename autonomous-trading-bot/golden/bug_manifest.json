@@ -1,7 +1,7 @@
 {
  "n_classes": 84,
- "n_tests": 362,
- "digest": "7e34651df458a71ef5acb4ccb62f39d2b5058c4b27b1625be38a88bca45168cc",
+ "n_tests": 364,
+ "digest": "68015fc1e7b58ecb5d5ef0e8f648f756a8dd414b60676cb9461438201031744d",
  "files": [
   "test_agent_authority.py",
   "test_agents.py",

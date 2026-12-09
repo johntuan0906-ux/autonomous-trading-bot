@@ -393,12 +393,20 @@ class TestShadowIsolation(unittest.TestCase):
         self.assertGreater(A.cost_usd("model-la-hoac", 10 ** 6, 0), 0)
 
     def test_provider_factory_fallback_stub(self):
-        p = A.build_provider(SimpleNamespace(agent_provider="openai", agent_model=""))
-        self.assertEqual(p.name, "stub")           # thieu key -> stub, khong crash
-        p2 = A.build_provider(SimpleNamespace(agent_provider="khong-ton-tai"))
-        self.assertEqual(p2.name, "stub")
-        p3 = A.build_provider(None)
-        self.assertEqual(p3.name, "stub")
+        # (09/12) Cach ly khoi moi truong THAT: may nay co OPENAI_API_KEY trong OS env
+        # nen `build_provider('openai')` tra 'openai' chu khong 'stub' — test doi thanh
+        # phu thuoc may chu khong phai loi code. Tien de cua test la "thieu key".
+        old = os.environ.pop("OPENAI_API_KEY", None)
+        try:
+            p = A.build_provider(SimpleNamespace(agent_provider="openai", agent_model=""))
+            self.assertEqual(p.name, "stub")           # thieu key -> stub, khong crash
+            p2 = A.build_provider(SimpleNamespace(agent_provider="khong-ton-tai"))
+            self.assertEqual(p2.name, "stub")
+            p3 = A.build_provider(None)
+            self.assertEqual(p3.name, "stub")
+        finally:
+            if old is not None:
+                os.environ["OPENAI_API_KEY"] = old
 
 class _FakeRunner:
     """Runner gia lap cho CopilotCliProvider (khong chay subprocess that)."""
@@ -1663,6 +1671,8 @@ class TestMuseProvider(unittest.TestCase):
         self.assertTrue(hasattr(s, "agent_council_muse"))
         self.assertTrue(hasattr(s, "agent_council_muse_until"))
         self.assertTrue(hasattr(s, "agent_council_qwen"))
+        self.assertTrue(hasattr(s, "agent_council_qwencloud"))
+        self.assertTrue(hasattr(s, "agent_qwencloud_api_key"))
         self.assertTrue(hasattr(s, "agent_retry_attempts"))
         self.assertTrue(hasattr(s, "agent_round_budget_usd"))
         self.assertTrue(hasattr(s, "agent_provider_pause_sec"))
@@ -2213,6 +2223,78 @@ class TestLocalProvider(unittest.TestCase):
         cfg = SimpleNamespace()
         self.assertEqual(A._timeout_for_model(cfg, "local/x"), 180.0)
         self.assertEqual(A._timeout_for_model(cfg, "model-a"), 6.0)
+
+
+class TestQwenCloudProviderRouting(unittest.TestCase):
+    def test_chua_co_key_thi_tat_route(self):
+        cfg = _FakeCfg(agent_council_qwencloud="qwen3.8-27b",
+                       agent_qwencloud_base_url="https://region.example/v1",
+                       agent_qwencloud_api_key="")
+        self.assertEqual(A._qwencloud_council_models(cfg), [])
+
+    def test_prefix_timeout_cost_va_json_mode(self):
+        cfg = _FakeCfg(agent_timeout_sec=5, agent_qwencloud_timeout_sec=45)
+        self.assertEqual(A._qwencloud_council_models(_FakeCfg(
+            agent_council_qwencloud="qwen3.8-27b",
+            agent_qwencloud_base_url="https://region.example/v1",
+            agent_qwencloud_api_key="test-key")),
+            ["qwencloud/qwen3.8-27b"])
+        self.assertEqual(A._timeout_for_model(cfg, "qwencloud/qwen3.8-27b"), 45)
+        self.assertEqual(A._output_token_cap(
+            _FakeCfg(agent_qwencloud_max_tokens=512), "qwencloud/qwen3.8-27b"), 512)
+        self.assertEqual(A.cost_usd("qwencloud/qwen3.8-27b", 1_000_000, 1_000_000), 3.5)
+        groups = dict((tag, models) for models, tag in A._provider_groups({
+            "qwencloud/qwen3.8-27b": object(), "copilot-model": object()}))
+        self.assertEqual(groups["qwencloud"], ["qwencloud/qwen3.8-27b"])
+        self.assertEqual(groups["copilot"], ["copilot-model"])
+        provider = A.QwenCloudProvider(
+            model="qwen3.8-27b", api_key="test-key",
+            base_url="https://region.example/v1", max_tokens=512,
+            reasoning_effort="medium")
+        self.assertEqual(provider.name, "qwencloud")
+        self.assertEqual(provider.model, "qwen3.8-27b")
+        self.assertTrue(provider.json_mode)
+        self.assertEqual(provider.max_tokens, 512)
+        self.assertEqual(provider.extra_body, {"reasoning": {"effort": "medium"}})
+
+    def test_council_factory_uses_dedicated_qwencloud_config(self):
+        import unittest.mock as _mock
+        tmp = tempfile.mkdtemp()
+        cfg = _FakeCfg(
+            agents_enabled=True, agents_shadow=True,
+            agent_state_path=os.path.join(tmp, "state.json"),
+            agent_council_fallbacks="", agent_timeout_sec=5,
+            agent_qwencloud_timeout_sec=45, agent_qwencloud_max_tokens=512,
+            agent_qwencloud_reasoning_effort="medium",
+            agent_qwencloud_api_key="test-key",
+            agent_qwencloud_base_url="https://region.example/v1")
+        made = {}
+
+        class _FakeQwenCloud:
+            name = "qwencloud"
+
+            def __init__(self, model, api_key, base_url, max_tokens, reasoning_effort):
+                made.update(model=model, api_key=api_key, base_url=base_url,
+                            max_tokens=max_tokens, reasoning_effort=reasoning_effort)
+                self.model = model
+
+            def complete(self, system, user, *, timeout=8.0):
+                made["timeout"] = timeout
+                return {"text": '{"action":"ALLOW","confidence":0.5}',
+                        "tokens_in": 20, "tokens_out": 12}
+
+        with _mock.patch.object(A, "QwenCloudProvider", _FakeQwenCloud):
+            result = A.multi_model_council(
+                cfg, {"symbol": "BTC/USDT:USDT"}, role="critic",
+                models=["qwencloud/qwen3.8-27b"])
+
+        self.assertIn("qwencloud/qwen3.8-27b", result["votes"])
+        self.assertEqual(made["model"], "qwen3.8-27b")
+        self.assertEqual(made["api_key"], "test-key")
+        self.assertEqual(made["base_url"], "https://region.example/v1")
+        self.assertEqual(made["max_tokens"], 512)
+        self.assertEqual(made["reasoning_effort"], "medium")
+        self.assertEqual(made["timeout"], 45)
 
 
 class TestProviderAgentDon(unittest.TestCase):

@@ -1384,6 +1384,9 @@ class AgentBudget:
         self.daily_budget_usd = max(0.0, float(daily_budget_usd))
         self.max_errors = max(1, int(max_errors))
         self._now = now_fn
+        # (09/12, B-083) True khi `save()` that bai: RAM moi hon dia, lan `_sync()` sau
+        # phai HOP NHAT chu khong ghi de — neu khong se mat dem loi vua tang.
+        self._dirty = False
         self.state = self._load()
         self._roll()
 
@@ -1403,8 +1406,9 @@ class AgentBudget:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(self.state, f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
+            self._dirty = False
         except Exception:  # noqa: BLE001
-            pass
+            self._dirty = True
 
     def day(self) -> str:
         return time.strftime("%Y-%m-%d", time.gmtime(self._now()))
@@ -1430,12 +1434,40 @@ class AgentBudget:
         FAIL-SAFE: file khong doc duoc / chua co (`_load` tra `{}`) thi GIU state trong
         bo nho, khong reset dem loi — `save()` nuot loi ghi file, nen mat file khong
         duoc bien thanh "chua co loi nao" (cau dao la thiet bi an toan).
+
+        (09/12, phan bien Challenger) Neu `save()` tung THAT BAI (`_dirty`) ma file cu
+        van hop le thi phai HOP NHAT RAM + dia, khong ghi de: do that 3 loi + 1 lan ghi
+        hong => `errors_by` ket o 2, provider khong bao gio bi tat du nguong = 3.
         """
         with _STATE_LOCK:
             fresh = self._load()
             if fresh:
-                self.state = fresh
+                self.state = self._merge(fresh) if self._dirty else fresh
             self._roll()
+
+    def _merge(self, disk: dict) -> dict:
+        """Hop nhat RAM (moi hon, chua ghi xuong duoc) voi dia: dem lay MAX, dau tat UNION.
+
+        Chieu an toan: khong duoc vi ghi file that bai ma xoa mat dem loi hay dau tat.
+        """
+        ram = self.state
+        out = dict(disk)
+        out["day"] = ram.get("day") or disk.get("day")
+        for k in ("calls", "errors"):
+            out[k] = max(_i(ram.get(k)), _i(disk.get(k)))
+        out["cost_usd"] = max(_f(ram.get("cost_usd")), _f(disk.get("cost_usd")))
+        out["last_ts"] = max(_f(ram.get("last_ts")), _f(disk.get("last_ts")))
+        eb = dict(disk.get("errors_by") or {})
+        for p, v in (ram.get("errors_by") or {}).items():
+            eb[str(p)] = max(_i(v), _i(eb.get(str(p))))
+        if eb:
+            out["errors_by"] = eb
+        db = dict(disk.get("disabled_by") or {})
+        db.update(ram.get("disabled_by") or {})
+        if db:
+            out["disabled_by"] = db
+        out["disabled"] = str(ram.get("disabled") or disk.get("disabled") or "")
+        return out
 
     # -- queries
     def calls(self) -> int:

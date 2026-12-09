@@ -67,6 +67,10 @@ CODES: dict[str, tuple[str, str]] = {
     "QUOTA_EXCEEDED": ("tool", "provider het quota thang"),
     "API_ERROR": ("tool", "loi API khac (timeout, 5xx, -2015...)"),
     "PROVIDER_DOWN": ("tool", "CLI/provider chet hoac bi cau dao tat"),
+    # (09/12, B-082) 401/403 = credential bi TU CHOI. Tach khoi PROVIDER_DOWN vi cach sua
+    # KHAC nhau: provider chet -> restart/doi provider; credential tu choi -> doi key hoac
+    # dung host NOI CAP key do (khong the sua bang cach restart).
+    "PROVIDER_AUTH": ("tool", "provider tu choi credential (401/403: key sai/het han/sai host)"),
     # (13/11, B-053) Ba kieu "hoi dong noi doi" — do `foreman` (Archive228) he thong hoa, va da
     # xay ra that o B-051/B-052: khai bao 5 model nhung chi 1 model co phieu, ma khong co dong
     # log nao noi ra. Tach 3 ma vi cach sua KHAC nhau:
@@ -95,6 +99,10 @@ _TEXT_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("lessons", "to hop"), "LESSONS_GATE"),
     (("blocked_learn", "edge am", "ky vong lo"), "LEARN_NEG_EDGE"),
     (("teapot", "-1003", "banned", "way too many"), "API_BAN"),
+    # (09/12, B-082) Dat TRUOC `invalid` -> DATA_INVALID: "Invalid API-key provided" la
+    # loi XAC THUC, khong phai du lieu hong. Do that: 401 cua seat qwencloud khong co ma nao.
+    (("unauthorized", "invalid api-key", "invalid api key", "http 401", "http 403",
+      "401 client error", "403 client error"), "PROVIDER_AUTH"),
     (("quota", "exceeded your monthly"), "QUOTA_EXCEEDED"),
     (("kill-switch", "kill switch", "kill_switch"), "KILL_SWITCH"),
     (("tam dung", "entries_pause", "paused"), "ENTRIES_PAUSED"),

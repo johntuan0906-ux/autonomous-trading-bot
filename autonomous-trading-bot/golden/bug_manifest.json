@@ -1,7 +1,7 @@
 {
- "n_classes": 77,
- "n_tests": 328,
- "digest": "9ca044b181938432e1bf2ec872cef8a5bcee2b03e6c2c4590121e8346aa92bec",
+ "n_classes": 84,
+ "n_tests": 362,
+ "digest": "7e34651df458a71ef5acb4ccb62f39d2b5058c4b27b1625be38a88bca45168cc",
  "files": [
   "test_agent_authority.py",
   "test_agents.py",
@@ -11,6 +11,7 @@
   "test_atomic_write.py",
   "test_bot.py",
   "test_close_dust.py",
+  "test_council_auth_breaker.py",
   "test_council_daemon.py",
   "test_council_evals.py",
   "test_entry_resync.py",
@@ -19,6 +20,7 @@
   "test_golden_set.py",
   "test_journal_void.py",
   "test_learner_label.py",
+  "test_learner_persist.py",
   "test_learner_refit.py",
   "test_lessons.py",
   "test_live_ready.py",

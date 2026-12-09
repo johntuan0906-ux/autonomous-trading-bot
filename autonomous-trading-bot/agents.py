@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -57,6 +58,11 @@ COUNCIL_MULTI_MODELS = ("claude-sonnet-5.5", "claude-sonnet-5", "claude-haiku-4.
                        "gemini-3.8-flash", "grok-4.6", "kimi-k3", "gpt-5.6-terra")
 STATE_PATH = "logs/agent_state.json"
 JOURNAL_PATH = "logs/journal.jsonl"
+# (09/12, B-083) Khoa CHUNG cho moi instance AgentBudget cung tro 1 file state.
+# `multi_model_council` tao 2 instance (`budget` + `hard_budget`) va chay song song
+# nhieu luong; khong co khoa + khong doc lai file thi `save()` (ghi NGUYEN dict) cua
+# instance nay se XOA cap nhat cua instance kia.
+_STATE_LOCK = threading.RLock()
 # (05/10) Session-level: provider nao bi "het" (ALL model abstain) -> cam den khi restart.
 _PROVIDER_BLOCKED: dict = {}  # name -> True (session block) | "pause:<ts>" | "date:YYYY-MM-DD"
 # (08/10) Provider da PAUSE 1 lan trong session nay chua (lan 2 exhausted -> block han).
@@ -75,6 +81,7 @@ FORBIDDEN_TERMS = ("risk", "size", "qty", "quantity", "sl_", "tp_", "stoploss",
 PRICES: dict = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
+    "qwen3.8-27b": (0.50, 3.00),
     "claude-3-5-haiku": (0.80, 4.00),
     "claude-3-5-sonnet": (3.00, 15.00),
     "stub-rules": (0.0, 0.0),
@@ -172,6 +179,33 @@ def _is_transient_error(e: BaseException) -> bool:
     return any(m in str(e).lower() for m in _TRANSIENT_MARKS)
 
 
+def _raise_http(r) -> None:
+    """(09/12, B-082) Nem loi HTTP nhung message phai cho MA + THAN phan hoi len TRUOC.
+
+    Vi sao: `raise_for_status()` chi sinh `401 Client Error: Unauthorized for url: <URL>`,
+    trong khi `note` cua phieu bi cat **120 ky tu** (`AgentLayer.vote`) => URL dai an het
+    cho, con than phan hoi — thu DUY NHAT noi "key sai" hay "sai region/endpoint" — bi vut.
+    Do that 07/12: seat `qwencloud/qwen3.8-27b` tra 401 nhung journal chi co `ERR`,
+    khong co ma AUTH, nguoi van hanh khong biet phai sua gi.
+
+    Giu NGUYEN loai `HTTPError` + `response` de `_is_transient_error` van dung
+    (429/5xx -> retry; 401/403 -> khong retry). Doi tuong gia lap (test/Proxy) nem loi
+    khong phai HTTPError, hoac khong co than phan hoi -> giu nguyen loi cu.
+    """
+    try:
+        r.raise_for_status()
+    except Exception as e:  # noqa: BLE001 — chi dinh tuyen loi, khong nuot
+        import requests
+        code = int(getattr(r, "status_code", 0) or 0)
+        body = " ".join(str(getattr(r, "text", "") or "").split())[:200]
+        if code >= 400 and body and isinstance(e, requests.exceptions.HTTPError):
+            raise requests.exceptions.HTTPError(
+                "HTTP %d: %s" % (code, body),
+                response=getattr(e, "response", None) or r,
+                request=getattr(e, "request", None)) from e
+        raise
+
+
 def _complete_with_retry(provider, system: str, user: str, *, timeout: float = 8.0,
                          attempts: int = 2, sleep_sec: float = _RETRY_SLEEP_SEC):
     """Goi provider.complete; loi tam thoi -> thu lai (toi da `attempts` lan TONG cong).
@@ -223,8 +257,15 @@ def classify_provider_error(rc: int, text: str = "") -> str:
         if "exceeded your monthly quota" in t or "insufficient quota" in t:
             return "QUOTA"
         return "OK"
+    # (09/12, B-082) Loi HTTP that (khong phai CLI): `401 Client Error: Unauthorized for
+    # url: ...` truoc day roi xuong `ERR` vi khong co chu "authentication"+"token".
+    # Khop ca dang cu (`401 Client Error`) lan dang moi cua `_raise_http` (`HTTP 401: ...`)
+    # va than phan hoi thuong gap cua gateway (`Invalid API-key provided`).
     if ("no authentication information" in t or "not logged in" in t
-            or "authentication" in t and "token" in t):
+            or "authentication" in t and "token" in t
+            or "unauthorized" in t or "invalid api-key" in t or "invalid api key" in t
+            or "http 401" in t or "http 403" in t
+            or "401 client error" in t or "403 client error" in t):
         return "AUTH"
     if "exceeded your monthly quota" in t or "quota" in t:
         return "QUOTA"
@@ -1087,7 +1128,8 @@ class OpenAICompatProvider:
     name = "openai_compatible"
 
     def __init__(self, model: str = "", api_key: str = "", base_url: str = "",
-                 json_mode: bool = False):
+                 json_mode: bool = False, max_tokens: int = 160,
+                 extra_body: dict | None = None):
         self.model = model or os.getenv("AGENT_COMPAT_MODEL", "")
         self.api_key = (api_key or os.getenv("AGENT_COMPAT_API_KEY")
                         or os.getenv("OPENAI_API_KEY", ""))
@@ -1097,6 +1139,8 @@ class OpenAICompatProvider:
         # khong con "lap lai vi du dinh dang" thay vi tra loi.
         self.json_mode = bool(json_mode)
         self.json_mode_used = "off"          # de chan doan: che do nao chay duoc
+        self.max_tokens = max(1, _i(max_tokens, 160))
+        self.extra_body = dict(extra_body or {})
 
     def complete(self, system: str, user: str, *, timeout: float = 8.0) -> dict:
         if not self.base_url:
@@ -1107,9 +1151,10 @@ class OpenAICompatProvider:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
-        base = {"model": self.model, "temperature": 0.0, "max_tokens": 160,
+        base = {"model": self.model, "temperature": 0.0, "max_tokens": self.max_tokens,
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": user}]}
+        base.update(self.extra_body)
         url = self.base_url.rstrip("/") + "/chat/completions"
         # (15/10) Thu tu GIAM DAN do chat: json_schema -> json_object -> khong rang buoc.
         # Server cu/khac khong hieu `response_format` se tra 400 -> tu ha cap thay vi
@@ -1125,8 +1170,8 @@ class OpenAICompatProvider:
                 self.json_mode_used = mode
                 break
             if code not in (400, 404, 422):
-                r.raise_for_status()
-        r.raise_for_status()
+                _raise_http(r)
+        _raise_http(r)
         js = r.json()
         usage = js.get("usage") or {}
         txt = str((js.get("choices") or [{}])[0].get("message", {}).get("content") or "")
@@ -1135,11 +1180,24 @@ class OpenAICompatProvider:
                 "tokens_out": _i(usage.get("completion_tokens"), 60)}
 
 
+class QwenCloudProvider(OpenAICompatProvider):
+    """QwenCloud route with separate auth, reasoning settings and breaker identity."""
+
+    name = "qwencloud"
+
+    def __init__(self, model: str, api_key: str, base_url: str,
+                 max_tokens: int = 512, reasoning_effort: str = "medium"):
+        super().__init__(model=model, api_key=api_key, base_url=base_url,
+                         json_mode=True, max_tokens=max_tokens,
+                         extra_body={"reasoning": {"effort": reasoning_effort}})
+
+
 
 
 MUSE_ENDPOINT = "https://api.meta.ai/v1/chat/completions"
 MUSE_PREFIX = "muse/"
 QWEN_PREFIX = "qwen/"
+QWENCLOUD_PREFIX = "qwencloud/"
 MUSE_CLI_PREFIX = "muse-cli/"
 LOCAL_PREFIX = "local/"
 ANTIGRAVITY_PREFIX = "antigravity/"
@@ -1321,7 +1379,7 @@ class AgentBudget:
     def __init__(self, path: str = STATE_PATH, daily_calls: int = 200,
                  daily_budget_usd: float = 1.0, max_errors: int = 5,
                  now_fn=time.time):
-        self.path = path
+        self.path = str(path)
         self.daily_calls = max(1, int(daily_calls))
         self.daily_budget_usd = max(0.0, float(daily_budget_usd))
         self.max_errors = max(1, int(max_errors))
@@ -1353,10 +1411,31 @@ class AgentBudget:
 
     def _roll(self) -> None:
         """Sang ngay moi -> reset calls/cost/errors/disabled (KHONG reset khi cung ngay)."""
-        if str(self.state.get("day")) != self.day():
-            self.state = {"day": self.day(), "calls": 0, "cost_usd": 0.0,
-                          "errors": 0, "disabled": "", "last_ts": 0.0}
-            self.save()
+        with _STATE_LOCK:
+            if str(self.state.get("day")) != self.day():
+                self.state = {"day": self.day(), "calls": 0, "cost_usd": 0.0,
+                              "errors": 0, "disabled": "", "last_ts": 0.0}
+                self.save()
+
+    def _sync(self) -> None:
+        """(09/12, B-083) Nap lai state TU FILE (duoi khoa chung) truoc khi dung/mutate.
+
+        Vi sao: `multi_model_council` tao **2 instance** AgentBudget cung tro 1 file
+        (`budget` vong 1 + `hard_budget` vong ngan sach), lai chay nhieu luong trong
+        `_run_round`. `save()` ghi NGUYEN dict, nen instance giu snapshot cu se **XOA
+        `disabled_by` / lui `errors_by`** cua instance kia => cau dao khong bao gio dem
+        du nguong, provider chet (vd 401) khong bao gio bi tat. Doc lai + khoa = khong
+        mat cap nhat cua nhau, va khong mat increment khi 2 luong cung ghi.
+
+        FAIL-SAFE: file khong doc duoc / chua co (`_load` tra `{}`) thi GIU state trong
+        bo nho, khong reset dem loi — `save()` nuot loi ghi file, nen mat file khong
+        duoc bien thanh "chua co loi nao" (cau dao la thiet bi an toan).
+        """
+        with _STATE_LOCK:
+            fresh = self._load()
+            if fresh:
+                self.state = fresh
+            self._roll()
 
     # -- queries
     def calls(self) -> int:
@@ -1378,7 +1457,7 @@ class AgentBudget:
         Copilot (het quota thang) da `disable` ca file state -> MOI provider (ke ca
         (do 48h: 328 ban ghi AGENT, 0 VETO/0 ALLOW).
         """
-        self._roll()
+        self._sync()
         if self.disabled():                     # tat TOAN CUC (nguoi van hanh / loi noi bo)
             return False, f"agent dang TAT: {self.disabled()}"
         if provider:
@@ -1404,44 +1483,50 @@ class AgentBudget:
 
         Loi co `provider` => chi tat provider do (khong keo ca hoi dong xuong);
         loi KHONG co provider => coi la loi noi bo, van tat toan cuc nhu truoc.
+
+        (09/12, B-083) Toan bo read-modify-write nam TRONG khoa + sau khi doc lai file:
+        2 instance/2 luong khong con ghi de len nhau.
         """
-        self._roll()
-        self.state["calls"] = self.calls() + 1
-        self.state["cost_usd"] = round(self.cost() + max(0.0, float(cost)), 8)
-        self.state["last_ts"] = self._now()
-        if ok:
-            self.state["errors"] = 0
-            if provider:
-                self.state.setdefault("errors_by", {})[str(provider)] = 0
-        else:
-            self.state["errors"] = _i(self.state.get("errors")) + 1
-            if provider:
-                eb = self.state.setdefault("errors_by", {})
-                eb[str(provider)] = _i(eb.get(str(provider))) + 1
-                if eb[str(provider)] >= self.max_errors:
-                    self.state.setdefault("disabled_by", {})[str(provider)] = (
-                        "loi lien tiep %d lan (%s)" % (eb[str(provider)], reason))[:120]
-            elif self.state["errors"] >= self.max_errors:
-                self.state["disabled"] = (
-                    f"loi lien tiep {self.state['errors']} lan ({reason})")[:120]
-        self.save()
+        with _STATE_LOCK:
+            self._sync()
+            self.state["calls"] = self.calls() + 1
+            self.state["cost_usd"] = round(self.cost() + max(0.0, float(cost)), 8)
+            self.state["last_ts"] = self._now()
+            if ok:
+                self.state["errors"] = 0
+                if provider:
+                    self.state.setdefault("errors_by", {})[str(provider)] = 0
+            else:
+                self.state["errors"] = _i(self.state.get("errors")) + 1
+                if provider:
+                    eb = self.state.setdefault("errors_by", {})
+                    eb[str(provider)] = _i(eb.get(str(provider))) + 1
+                    if eb[str(provider)] >= self.max_errors:
+                        self.state.setdefault("disabled_by", {})[str(provider)] = (
+                            "loi lien tiep %d lan (%s)" % (eb[str(provider)], reason))[:120]
+                elif self.state["errors"] >= self.max_errors:
+                    self.state["disabled"] = (
+                        f"loi lien tiep {self.state['errors']} lan ({reason})")[:120]
+            self.save()
 
     def disable(self, reason: str) -> None:
-        self._roll()
-        self.state["disabled"] = str(reason)[:120]
-        self.save()
+        with _STATE_LOCK:
+            self._sync()
+            self.state["disabled"] = str(reason)[:120]
+            self.save()
 
     def enable(self) -> None:
         """Go cau dao: ca toan cuc LAN theo tung provider."""
-        self._roll()
-        self.state["disabled"] = ""
-        self.state["errors"] = 0
-        self.state.pop("disabled_by", None)
-        self.state.pop("errors_by", None)
-        self.save()
+        with _STATE_LOCK:
+            self._sync()
+            self.state["disabled"] = ""
+            self.state["errors"] = 0
+            self.state.pop("disabled_by", None)
+            self.state.pop("errors_by", None)
+            self.save()
 
     def snapshot(self) -> dict:
-        self._roll()
+        self._sync()
         return dict(self.state)
 
 
@@ -1737,7 +1822,8 @@ class AgentLayer:
                       "cost_usd": 0.0})
             return Decision(**d)
         system, user = build_prompt(role, payload or {}, self.max_prompt_tokens)
-        est = cost_usd(model, approx_tokens(system + user), 160)
+        est = cost_usd(model, approx_tokens(system + user),
+                   _output_token_cap(self.cfg, model))
         ok, why = self.budget.can_spend(est_cost=est, provider=_prov)
         if not ok:
             base.note = why
@@ -2251,6 +2337,8 @@ def _provider_blocked(provider: str, cfg=None) -> str:
         until = str(getattr(cfg, "agent_council_muse_cli_until", "") or "").strip()
     elif cfg is not None and provider == "qwen":
         until = str(getattr(cfg, "agent_council_qwen_until", "") or "").strip()
+    elif cfg is not None and provider == "qwencloud":
+        until = str(getattr(cfg, "agent_council_qwencloud_until", "") or "").strip()
     elif cfg is not None and provider == "local":
         until = str(getattr(cfg, "agent_council_local_until", "") or "").strip()
     else:
@@ -2277,6 +2365,12 @@ def _is_local_model(m: str) -> bool:
     return str(m).startswith(LOCAL_PREFIX)
 
 
+def _output_token_cap(cfg, model: str) -> int:
+    if str(model).startswith(QWENCLOUD_PREFIX):
+        return max(1, _i(getattr(cfg, "agent_qwencloud_max_tokens", 512), 512))
+    return 160
+
+
 def _timeout_for_model(cfg, model: str) -> float:
     """(08/10) Model LOCAL chay CPU rat cham (3B ~ 10-30s/cau) -> timeout rieng.
 
@@ -2284,6 +2378,8 @@ def _timeout_for_model(cfg, model: str) -> float:
     """
     if _is_local_model(model):
         return _f(getattr(cfg, "agent_local_timeout_sec", 180.0), 180.0)
+    if str(model).startswith(QWENCLOUD_PREFIX):
+        return _f(getattr(cfg, "agent_qwencloud_timeout_sec", 60.0), 60.0)
     if str(model).startswith(ANTIGRAVITY_PREFIX):
         return _f(getattr(cfg, "agent_antigravity_timeout_sec", 30.0), 30.0)
     return _f(getattr(cfg, "agent_timeout_sec", 6.0), 6.0)
@@ -2291,6 +2387,10 @@ def _timeout_for_model(cfg, model: str) -> float:
 
 def _is_qwen_model(m: str) -> bool:
     return str(m).startswith(QWEN_PREFIX)
+
+
+def _is_qwencloud_model(m: str) -> bool:
+    return str(m).startswith(QWENCLOUD_PREFIX)
 
 
 def _alias_map() -> dict:
@@ -2350,6 +2450,8 @@ def _fallback_chains(models: list, cfg=None) -> dict:
             g = "muse_cli"
         elif m.startswith(QWEN_PREFIX):
             g = "qwen"
+        elif m.startswith(QWENCLOUD_PREFIX):
+            g = "qwencloud"
         elif m.startswith(LOCAL_PREFIX):
             g = "local"
         elif m.startswith(ANTIGRAVITY_PREFIX):
@@ -2367,6 +2469,7 @@ def _fallback_chains(models: list, cfg=None) -> dict:
 
 _MODEL_PREFIX_PROVIDER = ((ANTIGRAVITY_PREFIX, "antigravity"),
                           (MUSE_PREFIX, "muse"), ("qwen/", "qwen"),
+                          (QWENCLOUD_PREFIX, "qwencloud"),
                           ("local/", "local"))
 
 
@@ -2448,12 +2551,14 @@ def _council_models(cfg) -> list:
     muse_models = _muse_council_models(cfg)
     muse_cli_models = _muse_cli_council_models(cfg)
     qwen_models = _qwen_council_models(cfg)
+    qwencloud_models = _qwencloud_council_models(cfg)
     local_models = _local_council_models(cfg)
     copilot_blocked = _provider_blocked("copilot", cfg)
     antigravity_blocked = _provider_blocked("antigravity", cfg)
     muse_blocked = _provider_blocked("muse", cfg)
     muse_cli_blocked = _provider_blocked("muse_cli", cfg)
     qwen_blocked = _provider_blocked("qwen", cfg)
+    qwencloud_blocked = _provider_blocked("qwencloud", cfg)
     local_blocked = _provider_blocked("local", cfg)
     out: list = []
     if not copilot_blocked:
@@ -2466,13 +2571,16 @@ def _council_models(cfg) -> list:
         out.extend(muse_cli_models)
     if not qwen_blocked:
         out.extend(qwen_models)
+    if not qwencloud_blocked:
+        out.extend(qwencloud_models)
     if not local_blocked:
         out.extend(local_models)
     # (13/10) Loc THEO TIEN TO lan cuoi: danh sach chung (`AGENT_COUNCIL_MODELS`) co the
     # -> goi gateway vo ich + sai bang chung "provider con lai lam 100%".
     blocked_provs = {"antigravity": antigravity_blocked,
                      "muse": muse_blocked, "muse_cli": muse_cli_blocked,
-                     "qwen": qwen_blocked, "local": local_blocked}
+                     "qwen": qwen_blocked, "qwencloud": qwencloud_blocked,
+                     "local": local_blocked}
     for pref, prov in _MODEL_PREFIX_PROVIDER:
         if blocked_provs.get(prov):
             out = [m for m in out if not str(m).startswith(pref)]
@@ -2539,6 +2647,19 @@ def _qwen_council_models(cfg) -> list:
     return _apply_skip(names, skip, QWEN_PREFIX)
 
 
+def _qwencloud_council_models(cfg) -> list:
+    """QwenCloud hosted API; do not activate without a model, endpoint and key."""
+    raw = str(getattr(cfg, "agent_council_qwencloud", "") or "").strip()
+    base = str(getattr(cfg, "agent_qwencloud_base_url", "") or "").strip()
+    key = str(getattr(cfg, "agent_qwencloud_api_key", "") or "").strip()
+    if not raw or not base or not key:
+        return []
+    names = [m.strip() for m in raw.split(",") if m.strip()]
+    skip = {m.strip() for m in os.getenv("QWENCLOUD_SKIP_MODELS", "").split(",")
+            if m.strip()}
+    return _apply_skip(names, skip, QWENCLOUD_PREFIX)
+
+
 def _muse_cli_council_models(cfg) -> list:
     """Model Muse Code CLI (headless `muse exec`) tham gia hoi dong (08/10).
 
@@ -2578,6 +2699,8 @@ def _skipped_council_models(cfg) -> list:
     out: list = []
     groups = ((getattr(cfg, "agent_council_antigravity", ""),
                "ANTIGRAVITY_SKIP_MODELS", ANTIGRAVITY_PREFIX),
+              (getattr(cfg, "agent_council_qwencloud", ""),
+               "QWENCLOUD_SKIP_MODELS", QWENCLOUD_PREFIX),
               (getattr(cfg, "agent_council_local", ""), "LOCAL_SKIP_MODELS", LOCAL_PREFIX),
               (getattr(cfg, "agent_council_qwen", ""), "QWEN_SKIP_MODELS", QWEN_PREFIX),
               (getattr(cfg, "agent_council_muse", ""), "MUSE_SKIP_MODELS", MUSE_PREFIX),
@@ -2602,11 +2725,13 @@ def _provider_groups(decisions: dict) -> tuple:
     mu = [m for m in decisions if _is_muse_model(m)]
     mc = [m for m in decisions if _is_muse_cli_model(m)]
     qu = [m for m in decisions if _is_qwen_model(m)]
+    qwc = [m for m in decisions if _is_qwencloud_model(m)]
     lo = [m for m in decisions if _is_local_model(m)]
     co = [m for m in decisions if not _is_muse_model(m)
-          and not _is_muse_cli_model(m) and not _is_qwen_model(m) and not _is_local_model(m)]
+            and not _is_muse_cli_model(m) and not _is_qwen_model(m)
+            and not _is_qwencloud_model(m) and not _is_local_model(m)]
     return ((mu, "muse"), (mc, "muse_cli"), (qu, "qwen"),
-            (lo, "local"), (co, "copilot"))
+            (qwc, "qwencloud"), (lo, "local"), (co, "copilot"))
 
 
 _BILLING_HINTS = ("402", "payment required", "quota exceeded", "insufficient", "billing",
@@ -2627,15 +2752,35 @@ def _billing_error(decisions: dict, models: list) -> str:
     return ""
 
 
+def _seat_call_failed(decisions: dict, models: list) -> bool:
+    """(09/12, B-084) Phieu abstain vi LOI GOI provider (khong phai NO_OPINION that)?
+
+    Provider **1 seat** (vd `qwencloud/qwen3.8-27b`) truoc day KHONG bao gio bi danh dau
+    exhausted vi guard `len(models) < 2` — hop ly khi model chi "khong co y kien" that,
+    nhung SAI khi abstain do loi goi (401/403/timeout/CLI chet): seat do chet that ma
+    van nam mai trong roster, bien mat im lang (hoi dong khai 5 model nhung chi 4 phieu).
+    Chi nhan dien qua dau hieu LOI GOI that (`AgentLayer.vote` / `_run_round` ghi),
+    khong suy doan tu van ban tu do cua model.
+    """
+    for m in models:
+        note = str(getattr(decisions.get(m), "note", "") or "").lower()
+        if "loi provider:" in note or "loi luong:" in note:
+            return True
+    return False
+
+
 def _mark_provider_exhausted(decisions: dict, log=None, cfg=None) -> None:
     """(05/10) Toan bo model CUNG provider deu abstain -> danh dau provider 'exhausted'.
 
     (08/10) Thay vi block HAN den khi restart: lan dau chi PAUSE `agent_provider_pause_sec`
     (mac dinh 30 phut) roi tu mo lai; neu exhausted lai TRONG CUNG session -> block han.
+
+    (09/12, B-084) Provider 1 seat van bi danh dau NEU abstain do LOI GOI that
+    (xem `_seat_call_failed`); abstain that su cua 1 model thi van bo qua nhu cu.
     """
     pause_sec = _f(getattr(cfg, "agent_provider_pause_sec", 1800.0), 1800.0)
     for models, tag in _provider_groups(decisions):
-        if len(models) < 2:
+        if len(models) < 2 and not _seat_call_failed(decisions, models):
             continue
         if _PROVIDER_BLOCKED.get(tag):
             continue
@@ -2876,10 +3021,8 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
     # (08/10) DEDUP ALIAS + TRAN CHI PHI THEO VONG + FALLBACK CHAIN -------------------
     names = _dedup_models(names)
     est_tokens = max(200, _i(getattr(cfg, "agent_max_prompt_tokens", 1200)))
-    est_out = 160
-
     def _est_cost(m: str) -> float:
-        return cost_usd(m, est_tokens, est_out)
+        return cost_usd(m, est_tokens, _output_token_cap(cfg, m))
 
     round_cap = _f(getattr(cfg, "agent_round_budget_usd", 0.0), 0.0)
     round_est = round(sum(_est_cost(m) for m in names), 6)
@@ -2909,6 +3052,10 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
     qw_args = _split_cmd(getattr(cfg, "agent_qwen_args", "")) or None
     mc_bin = str(getattr(cfg, "agent_muse_cli_bin", "muse") or "muse")
     mc_args = _split_cmd(getattr(cfg, "agent_muse_cli_args", "")) or None
+    qwc_key = str(getattr(cfg, "agent_qwencloud_api_key", "") or "")
+    qwc_base = str(getattr(cfg, "agent_qwencloud_base_url", "") or "")
+    qwc_max_tokens = _i(getattr(cfg, "agent_qwencloud_max_tokens", 512), 512)
+    qwc_reasoning = str(getattr(cfg, "agent_qwencloud_reasoning_effort", "medium") or "medium")
     lo_base = str(getattr(cfg, "agent_local_base_url", "") or "")
     lo_key = str(getattr(cfg, "agent_local_api_key", "") or "local")
     make_provider = provider_factory or (
@@ -2916,6 +3063,11 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
                        model=m,
                        bin_path=str(getattr(cfg, "agent_antigravity_bin", "agy") or "agy"))
                    if m.startswith(ANTIGRAVITY_PREFIX)
+                   else QwenCloudProvider(
+                       model=m[len(QWENCLOUD_PREFIX):], api_key=qwc_key,
+                       base_url=qwc_base, max_tokens=qwc_max_tokens,
+                       reasoning_effort=qwc_reasoning)
+                   if m.startswith(QWENCLOUD_PREFIX)
                    else MuseProvider(model=m) if m.startswith(MUSE_PREFIX)
                    else MuseCliProvider(model=m, bin_path=mc_bin, args=mc_args)
                    if m.startswith(MUSE_CLI_PREFIX)

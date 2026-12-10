@@ -1438,11 +1438,28 @@ class AgentBudget:
         (09/12, phan bien Challenger) Neu `save()` tung THAT BAI (`_dirty`) ma file cu
         van hop le thi phai HOP NHAT RAM + dia, khong ghi de: do that 3 loi + 1 lan ghi
         hong => `errors_by` ket o 2, provider khong bao gio bi tat du nguong = 3.
+
+        (09/12, Challenger thu 41) KHONG gop counters/disabled_by giua 2 ngay khac nhau:
+        ben ngay MOI hon thang. Gop xuyen ngay se xoa cau dao ngay moi cua instance kia
+        (fail-open), hoac lay quota/loi/dau tat ngay cu lap vao ngay moi (fail-closed sai).
         """
         with _STATE_LOCK:
             fresh = self._load()
             if fresh:
-                self.state = self._merge(fresh) if self._dirty else fresh
+                if not self._dirty:
+                    self.state = fresh
+                else:
+                    r_day = str(self.state.get("day") or "")
+                    d_day = str(fresh.get("day") or "")
+                    if r_day and d_day and r_day != d_day:
+                        if r_day < d_day:
+                            # Disk da sang ngay moi: du lieu _dirty ngay cu het han.
+                            self.state = dict(fresh)
+                            self._dirty = False
+                        # r_day > d_day: giu RAM + _dirty de lan save() thanh cong ke
+                        # tiep ghi de disk ngay cu; tuyet doi khong merge ngay cu.
+                    else:
+                        self.state = self._merge(fresh)
             self._roll()
 
     def _merge(self, disk: dict) -> dict:

@@ -287,6 +287,74 @@ class TestCauDaoKhongGhiDeNhau(unittest.TestCase):
         self.assertTrue(b2.provider_disabled("qwencloud"), "dấu tắt trên đĩa phải còn")
         self.assertTrue(b2.provider_disabled("copilot"), "dấu tắt trong RAM phải còn")
 
+    def test_khong_xoa_cau_dao_ngay_moi_cua_instance_khac(self):
+        """Challenger thư 41, chiều 1: RAM ngày cũ + disk ngày mới (2 instance).
+
+        Trước vá: `_merge` chọn ngày cũ → `_roll()` reset về 0 → xóa sạch counters/dấu
+        tắt ngày mới của instance kia rồi ghi đè xuống disk (fail-open nguy hiểm).
+        """
+        now = [1_700_000_000.0]
+        b1 = A.AgentBudget(self.path, max_errors=1, now_fn=lambda: now[0])
+        b1.note(ok=False, reason="401", provider="qwencloud")      # ngày 1 xuống disk
+        real = A.os.replace
+
+        def _boom(*a, **k):
+            raise OSError("file bi lock (Windows)")
+
+        A.os.replace = _boom
+        try:
+            b1.note(ok=True, provider="muse")                      # RAM ngày 1, ghi hỏng
+        finally:
+            A.os.replace = real
+        self.assertTrue(b1._dirty)
+        now[0] += 86400.0
+        b2 = A.AgentBudget(self.path, max_errors=1, now_fn=lambda: now[0])
+        b2.note(ok=False, reason="401", provider="copilot")        # ngày 2: dấu tắt mới
+        self.assertTrue(b2.provider_disabled("copilot"))
+        b1.can_spend(provider="copilot")                           # _sync: r_day < d_day
+        self.assertEqual(b1.state.get("day"), b2.state.get("day"),
+                         "disk ngày mới hơn phải thắng, không reset về ngày cũ")
+        self.assertTrue(b1.provider_disabled("copilot"),
+                        "không được xóa dấu tắt ngày mới của instance kia")
+        st = json.loads(Path(self.path).read_text(encoding="utf-8"))
+        self.assertTrue((st.get("disabled_by") or {}).get("copilot"),
+                        "dấu tắt ngày mới phải còn trên disk")
+
+    def test_khong_lay_quota_ngay_cu_sang_ngay_moi(self):
+        """Challenger thư 41, chiều 2: RAM ngày mới + disk ngày cũ (1 instance, save hỏng).
+
+        Trước vá: `_roll()` reset RAM sang ngày mới nhưng save() lỗi → disk giữ ngày cũ;
+        `_merge` max()/union() thẳng counters ngày cũ vào ngày mới → quota/lỗi/dấu tắt
+        hôm qua khóa oan hôm nay (fail-closed sai ngày).
+        """
+        now = [1_700_000_000.0]
+        b = A.AgentBudget(self.path, daily_calls=5, max_errors=1,
+                          now_fn=lambda: now[0])
+        b.note(ok=False, reason="401", provider="copilot")         # ngày 1: dấu tắt
+        b.note(ok=True)
+        self.assertTrue(b.provider_disabled("copilot"))
+        now[0] += 86400.0
+        real = A.os.replace
+
+        def _boom(*a, **k):
+            raise OSError("file bi lock (Windows)")
+
+        A.os.replace = _boom
+        try:
+            b.can_spend()          # _roll reset RAM sang ngày 2, save() hỏng -> _dirty
+        finally:
+            A.os.replace = real
+        self.assertTrue(b._dirty)
+        self.assertEqual(b.state.get("day"), b.day())
+        ok, _why = b.can_spend(provider="copilot")                 # _sync: r_day > d_day
+        self.assertTrue(ok, "dấu tắt NGÀY CŨ không được khóa oan provider ngày mới")
+        self.assertEqual(b.calls(), 0, "quota ngày cũ không được lây sang ngày mới")
+        b.note(ok=True)                              # save thành công -> ghi đè ngày mới
+        st = json.loads(Path(self.path).read_text(encoding="utf-8"))
+        self.assertEqual(st.get("day"), b.state.get("day"))
+        self.assertFalse((st.get("disabled_by") or {}).get("copilot"),
+                         "dấu tắt ngày cũ không được ghi cứng vào file ngày mới")
+
 
 class TestProviderMotSeatKhongBiBoRoi(unittest.TestCase):
     """B-084: provider 1 seat chết vì LỖI GỌI phải bị pause + báo, không nằm im trong roster."""

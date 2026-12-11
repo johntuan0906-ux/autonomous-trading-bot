@@ -3,9 +3,9 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 12/12/2026 05:42:46 · commit `063fed36`
+- **Cập nhật**: 12/12/2026 06:12:46 · commit `63913a1c`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `19100` · round `851` · nhịp tim cách đây 10.6s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `19100` · round `861` · nhịp tim cách đây 10.8s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: ? USDT
 - **Kill-switch**: ⚠️ TRIPPED — volatility ATR 3.20% >= 2.00%
 
@@ -13,13 +13,13 @@
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 3 | 100.0 | 999.0 | 999.0 | 1.0561 | 12.64 |
+| 7 ngày | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
 | 14 ngày | 48 | 52.08 | 2.473 | 1.958 | 0.3385 | 40.66 |
-| 30 ngày | 105 | 48.57 | 2.511 | 2.066 | 0.4457 | 127.89 |
+| 30 ngày | 104 | 49.04 | 2.601 | 2.157 | 0.4604 | 132.96 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — kill-switch dang TRIPPED (volatility ATR 3.20% >= 2.00%) — chay `python risk.py --reset`
+- `live_ready.py`: **CHUA HOAN THANH** — cua so 7 ngay: khong co lenh dong nao; kill-switch dang TRIPPED (volatility ATR 3.20% >= 2.00%) — chay `python risk.py --reset`
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 

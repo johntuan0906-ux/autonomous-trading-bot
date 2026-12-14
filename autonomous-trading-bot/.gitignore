@@ -38,3 +38,9 @@ cross_index.json
 # (14/10) ban sao luu co the chua .env (khoa that) -> khong bao gio commit
 backups/
 *.zip
+
+# (09/12) ban copy cuc bo cua herdr CLI (binary ~27MB, khong phai source cua bot)
+vendor/herdr/
+
+# (14/12) Qwen Code local tmp/settings
+.qwen/

@@ -208,10 +208,8 @@ def _raise_http(r) -> None:
 
 def _complete_with_retry(provider, system: str, user: str, *, timeout: float = 8.0,
                          attempts: int = 2, sleep_sec: float = _RETRY_SLEEP_SEC):
-    """Goi provider.complete; loi tam thoi -> thu lai (toi da `attempts` lan TONG cong).
-
-    Tra (result_dict, so_lan_da_dung). Loi vinh vien -> nem ngay tu lan dau.
-    """
+    """Goi provider.complete; loi tam thoi -> thu lai (`attempts` lan). Loi vinh vien -> nem ngay."""
+    _assert_io_unlocked("provider.complete")
     last: BaseException | None = None
     for i in range(max(1, int(attempts))):
         try:
@@ -225,27 +223,31 @@ def _complete_with_retry(provider, system: str, user: str, *, timeout: float = 8
 
 
 def classify_provider_error(rc: int, text: str = "") -> str:
-    """Phan loai ket qua 1 lan goi provider CLI -> ma MAY doc duoc (ham THUAN TUY).
+    """Phan loai ket qua 1 lan goi provider -> ma MAY doc duoc (ham THUAN TUY).
 
-    LOP LOI THAT (09/11, B-051): tren LIVE hoi dong abstain **2/2** va bi pause, log chi ghi
-    `critic loi (...) -> NO_OPINION`. Doc ky thong bao moi thay:
-    `Error: Model "gemini-3.8-flash" from --model flag is not available.` — tuc **ten model
-    CO trong tai lieu CLI nhung KHONG co trong GOI** cua tai khoan: do la loi CAU HINH, khong
-    phai loi mang. Do lai bang `tools/provider_probe.py --copilot`: **15/15 ten model deu
-    `MODEL_GATED`**, chi `--model auto` chay duoc (rc=0, tra "OK"). Khong co ma phan loai thi
-    nguoi van hanh chi thay "im lang" va se di sua lung tung.
+    Ma tra ve:
+      - OK                 : thanh cong
+      - MODEL_GATED        : model khong nam trong goi tai khoan
+      - MODEL_FORMAT       : dinh dang ten model sai
+      - GRAMMAR_UNSUPPORTED: server local/gateway khong ho tro json_schema / gbnf
+      - GUARDRAIL_BLOCKED  : bi bo loc noi dung cua provider chan
+      - AUTH               : HTTP 401 / 403 / thieu hoac sai API key / chua dang nhap
+      - PAYMENT            : HTTP 402 / het credit (phai nap, khong tu reset)
+      - QUOTA              : het quota chu ky / thang
+      - RATE               : HTTP 429 / rate limit tam thoi
+      - NETWORK            : loi mang / DNS / reset ket noi
+      - ERR                : loi chua phan loai
 
-    Ma tra ve: OK · MODEL_GATED · AUTH · PAYMENT · QUOTA · RATE · NETWORK · ERR
-
-    (12/11, B-052) Them `PAYMENT`: do that 12/11 bang `tools/provider_probe.py` — gateway
-    `qwen/qwen3.8-max`, `meta/muse-spark-1.2-contributor`, `minimax/minimax-m3`,
-    `xiaomi/mimo-v2.5-pro`) => hoi dong con dung 1 phieu (Copilot `auto`) ma khong co
-    dong log nao noi "het credit". `402` KHAC `QUOTA` (quota thang tu reset; credit thi
-    phai NAP) nen phai co ma rieng de nguoi van hanh biet dung viec can lam.
+    Ghi chu (B-051, B-052, B-082 + H-05):
+    - HTTP 401/403 tu `_raise_http` ("HTTP 401: ...") va "Invalid API-key provided"
+      phai ve AUTH de phan biet ro voi ERR va chan retry lap lai vo nghia.
+    - HTTP 402 / payment required tach thanh PAYMENT thay vi QUOTA.
+    - Loi grammar/schema cua llamafile tach thanh GRAMMAR_UNSUPPORTED de ha mode sach.
+    - Loi content filter/guardrail tach thanh GUARDRAIL_BLOCKED.
+    - Loi mang/DNS/ECONNRESET tach thanh NETWORK (zero-spend retry ladder SC-09).
+    - Loi thieu goi model cli ("not available") -> MODEL_GATED.
     """
     t = str(text or "").lower()
-    # (12/11, B-052) Loi CAU HINH/THANH TOAN phai duoc nhan dien CA KHI rc==0: vai CLI in
-    # thong bao loi ra stdout roi van thoat 0 -> truoc day bi doc thanh "OK" (im lang).
     if "payment required" in t or "402" in t or "insufficient credit" in t \
             or "billing" in t or "out of credits" in t:
         return "PAYMENT"
@@ -253,14 +255,14 @@ def classify_provider_error(rc: int, text: str = "") -> str:
         return "MODEL_GATED"
     if "invalid model format" in t or "model format" in t:
         return "MODEL_FORMAT"
+    if any(m in t for m in ("content_filter", "content management policy", "guardrail", "safety_ratings")):
+        return "GUARDRAIL_BLOCKED"
     if rc == 0:
         if "exceeded your monthly quota" in t or "insufficient quota" in t:
             return "QUOTA"
         return "OK"
-    # (09/12, B-082) Loi HTTP that (khong phai CLI): `401 Client Error: Unauthorized for
-    # url: ...` truoc day roi xuong `ERR` vi khong co chu "authentication"+"token".
-    # Khop ca dang cu (`401 Client Error`) lan dang moi cua `_raise_http` (`HTTP 401: ...`)
-    # va than phan hoi thuong gap cua gateway (`Invalid API-key provided`).
+    if any(m in t for m in ("gbnf", "bad response_format", "unsupported response_format", "json_schema unsupported", "grammar parse", "invalid grammar")):
+        return "GRAMMAR_UNSUPPORTED"
     if ("no authentication information" in t or "not logged in" in t
             or "authentication" in t and "token" in t
             or "unauthorized" in t or "invalid api-key" in t or "invalid api key" in t
@@ -271,9 +273,6 @@ def classify_provider_error(rc: int, text: str = "") -> str:
         return "QUOTA"
     if "rate limit" in t or "429" in t or "too many requests" in t:
         return "RATE"
-    # (17/11) Loi MANG (khong phai loi cau hinh/thanh toan): ECONNRESET, EPIPE, DNS...
-    # Tach khoi ERR de retry co backoff va de nguoi van hanh biet "chi can thu lai",
-    # khong di doi key/goi.
     if any(m in t for m in ("econnreset", "connection reset", "connection aborted",
                             "econnrefused", "epipe", "socket hang up",
                             "network is unreachable", "getaddrinfo", "name resolution",
@@ -320,7 +319,7 @@ def parse_decision(text: str, *, role: str = "", agent: str = "") -> dict:
     return {
         "action": act,
         "confidence": max(0.0, min(1.0, _f(data.get("confidence"), 0.0))),
-        "reasons": [str(x)[:160] for x in list(reasons)[:5]],
+        "reasons": _clean_reasons(reasons),
         "risk_flags": [str(x)[:60] for x in list(flags)[:6]],
         "parse": "ok",
         "role": role, "agent": agent,
@@ -1162,6 +1161,7 @@ class OpenAICompatProvider:
         modes = ["schema", "object", "off"] if self.json_mode else ["off"]
         r = None
         for mode in modes:
+            _assert_io_unlocked("openai_compat.complete")
             r = requests.post(url, headers=headers, json=json_body(base, mode),
                               timeout=timeout)
             # `getattr`: mot so doi tuong gia lap (test/Proxy) chi co raise_for_status/json.
@@ -1367,6 +1367,73 @@ def build_provider(cfg=None, log=None):
             log.warning("agents: khong tao duoc provider %s (%s) -> stub", name, e)
         return StubProvider()
 
+import contextlib
+import hermes_guards as HG
+
+_IO_LOCK_GUARD = HG.IoLockGuard()
+_STUCK_GATE = HG.StuckCallGate()
+DEFAULT_MAX_LOOPS = 6
+
+_REDACT_BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{6,}", re.IGNORECASE)
+_REDACT_QS_RE = re.compile(r"([?&](?:api_key|token|key|secret)=)[^&\s]+", re.IGNORECASE)
+_REDACT_BOT_RE = re.compile(r"/bot[0-9]+:[A-Za-z0-9_\-]+")
+_REDACT_SK_RE = re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}\b")
+
+
+def _redact_secrets(text: str) -> str:
+    """Xoa Bearer token, ?api_key=, /bot<token>, sk-... khoi thong bao loi (`SC-08`)."""
+    s = str(text or "")
+    s = _REDACT_BOT_RE.sub("/bot<token>", s)
+    s = _REDACT_QS_RE.sub(r"\1<redacted>", s)
+    s = _REDACT_BEARER_RE.sub(r"\1<redacted>", s)
+    s = _REDACT_SK_RE.sub("sk-<redacted>", s)
+    return s
+
+
+def _assert_io_unlocked(op_name: str = "network_io") -> None:
+    _IO_LOCK_GUARD.assert_no_lock_held(op_name)
+
+
+@contextlib.contextmanager
+def _hold_state_lock():
+    with _STATE_LOCK:
+        with _IO_LOCK_GUARD.hold("_STATE_LOCK"):
+            yield
+
+
+def _clean_reasons(reasons) -> list:
+    """Chuan hoa `reasons` va loc `<memory-context>` neu model echo ra (`H-02`)."""
+    raw_list = [reasons] if isinstance(reasons, str) else list(reasons or [])
+    out = []
+    for x in raw_list[:5]:
+        s = str(x)
+        try:
+            import prompt_guard as _PG
+            s = _PG.strip_memory_fence(s)
+        except Exception:  # noqa: BLE001
+            pass
+        out.append(s[:160])
+    return out
+
+
+def is_one_shot_request(messages: list | None = None, *, multi_round: bool = False) -> bool:
+    """True neu cuoc goi la one-shot don le (khong bat cache-write header dat 1.25x-2x, `H-01`)."""
+    if multi_round:
+        return False
+    return len(list(messages or [])) <= 2
+
+
+def build_prompt_cache_plan(role: str, *, multi_round: bool = False,
+                            messages: list | None = None) -> dict:
+    """Ke hoach cache prompt 3 tang: bat cache prefix chi khi goi da vong (`H-01`)."""
+    one_shot = is_one_shot_request(messages, multi_round=multi_round)
+    return {
+        "role": str(role or "critic"),
+        "one_shot": one_shot,
+        "cache_system": not one_shot,
+    }
+
+
 # ---- Ngan sach / circuit breaker ----------------------------------------------
 
 class AgentBudget:
@@ -1414,36 +1481,16 @@ class AgentBudget:
         return time.strftime("%Y-%m-%d", time.gmtime(self._now()))
 
     def _roll(self) -> None:
-        """Sang ngay moi -> reset calls/cost/errors/disabled (KHONG reset khi cung ngay)."""
-        with _STATE_LOCK:
+        """Sang ngay moi -> reset calls/cost/errors/disabled/hold (KHONG reset khi cung ngay)."""
+        with _hold_state_lock():
             if str(self.state.get("day")) != self.day():
                 self.state = {"day": self.day(), "calls": 0, "cost_usd": 0.0,
                               "errors": 0, "disabled": "", "last_ts": 0.0}
                 self.save()
 
     def _sync(self) -> None:
-        """(09/12, B-083) Nap lai state TU FILE (duoi khoa chung) truoc khi dung/mutate.
-
-        Vi sao: `multi_model_council` tao **2 instance** AgentBudget cung tro 1 file
-        (`budget` vong 1 + `hard_budget` vong ngan sach), lai chay nhieu luong trong
-        `_run_round`. `save()` ghi NGUYEN dict, nen instance giu snapshot cu se **XOA
-        `disabled_by` / lui `errors_by`** cua instance kia => cau dao khong bao gio dem
-        du nguong, provider chet (vd 401) khong bao gio bi tat. Doc lai + khoa = khong
-        mat cap nhat cua nhau, va khong mat increment khi 2 luong cung ghi.
-
-        FAIL-SAFE: file khong doc duoc / chua co (`_load` tra `{}`) thi GIU state trong
-        bo nho, khong reset dem loi — `save()` nuot loi ghi file, nen mat file khong
-        duoc bien thanh "chua co loi nao" (cau dao la thiet bi an toan).
-
-        (09/12, phan bien Challenger) Neu `save()` tung THAT BAI (`_dirty`) ma file cu
-        van hop le thi phai HOP NHAT RAM + dia, khong ghi de: do that 3 loi + 1 lan ghi
-        hong => `errors_by` ket o 2, provider khong bao gio bi tat du nguong = 3.
-
-        (09/12, Challenger thu 41) KHONG gop counters/disabled_by giua 2 ngay khac nhau:
-        ben ngay MOI hon thang. Gop xuyen ngay se xoa cau dao ngay moi cua instance kia
-        (fail-open), hoac lay quota/loi/dau tat ngay cu lap vao ngay moi (fail-closed sai).
-        """
-        with _STATE_LOCK:
+        """(09/12, B-083) Nap lai state TU FILE (duoi khoa chung) truoc khi dung/mutate."""
+        with _hold_state_lock():
             fresh = self._load()
             if fresh:
                 if not self._dirty:
@@ -1453,20 +1500,14 @@ class AgentBudget:
                     d_day = str(fresh.get("day") or "")
                     if r_day and d_day and r_day != d_day:
                         if r_day < d_day:
-                            # Disk da sang ngay moi: du lieu _dirty ngay cu het han.
                             self.state = dict(fresh)
                             self._dirty = False
-                        # r_day > d_day: giu RAM + _dirty de lan save() thanh cong ke
-                        # tiep ghi de disk ngay cu; tuyet doi khong merge ngay cu.
                     else:
                         self.state = self._merge(fresh)
             self._roll()
 
     def _merge(self, disk: dict) -> dict:
-        """Hop nhat RAM (moi hon, chua ghi xuong duoc) voi dia: dem lay MAX, dau tat UNION.
-
-        Chieu an toan: khong duoc vi ghi file that bai ma xoa mat dem loi hay dau tat.
-        """
+        """Hop nhat RAM (moi hon, chua ghi xuong duoc) voi dia: dem lay MAX, dau tat UNION."""
         ram = self.state
         out = dict(disk)
         out["day"] = ram.get("day") or disk.get("day")
@@ -1483,6 +1524,24 @@ class AgentBudget:
         db.update(ram.get("disabled_by") or {})
         if db:
             out["disabled_by"] = db
+        hub = dict(disk.get("hold_until_by") or {})
+        for p, v in (ram.get("hold_until_by") or {}).items():
+            hub[str(p)] = max(_f(v), _f(hub.get(str(p))))
+        if hub:
+            out["hold_until_by"] = hub
+        hrb = dict(disk.get("hold_reason_by") or {})
+        hrb.update(ram.get("hold_reason_by") or {})
+        if hrb:
+            out["hold_reason_by"] = hrb
+        hpb = dict(disk.get("hold_probe_by") or {})
+        hpb.update(ram.get("hold_probe_by") or {})
+        if hpb:
+            out["hold_probe_by"] = hpb
+        ub = dict(disk.get("unreachable_by") or {})
+        for p, v in (ram.get("unreachable_by") or {}).items():
+            ub[str(p)] = max(_i(v), _i(ub.get(str(p))))
+        if ub:
+            out["unreachable_by"] = ub
         out["disabled"] = str(ram.get("disabled") or disk.get("disabled") or "")
         return out
 
@@ -1499,13 +1558,46 @@ class AgentBudget:
         self._roll()
         return str(self.state.get("disabled") or "")
 
-    def can_spend(self, est_cost: float = 0.0, provider: str = "") -> tuple:
-        """(ok, ly_do). ok=False thi KHONG goi provider.
+    def provider_hold(self, provider: str) -> str:
+        """Ly do provider dang bi HOLD theo cua so Retry-After/Auth/Billing (`SC-02`)."""
+        self._roll()
+        p = str(provider or "")
+        until = _f((self.state.get("hold_until_by") or {}).get(p), 0.0)
+        if until <= 0.0:
+            return ""
+        reason = str((self.state.get("hold_reason_by") or {}).get(p) or "quota/auth hold")
+        now_t = float(self._now())
+        if now_t < until:
+            return f"{reason} (con {int(until - now_t)}s)"
+        probe = dict((self.state.get("hold_probe_by") or {}).get(p) or {})
+        if not probe.get("allow", True):
+            return f"{reason} (can xu ly)"
+        if probe.get("probed"):
+            return f"{reason} (da dung 1 luot probe)"
+        return ""
 
-        (13/10) `provider`: cau dao theo TUNG provider. Loi that: 5 loi lien tiep cua
-        Copilot (het quota thang) da `disable` ca file state -> MOI provider (ke ca
-        (do 48h: 328 ban ghi AGENT, 0 VETO/0 ALLOW).
-        """
+    def hold_provider(self, provider: str, *, reason: str = "", hold_until: float = 0.0,
+                      hold_seconds: float = 0.0, allow_probe: bool = True) -> float:
+        """Dat cua so HOLD cho 1 provider (`429` theo Retry-After+60s hoac `401/402` khoa ngay)."""
+        p = str(provider or "")
+        if not p:
+            return 0.0
+        with _hold_state_lock():
+            self._sync()
+            now_t = float(self._now())
+            until = float(hold_until or 0.0)
+            if until <= 0.0:
+                until = now_t + max(60.0, float(hold_seconds or 0.0))
+            hub = self.state.setdefault("hold_until_by", {})
+            hub[p] = max(_f(hub.get(p), 0.0), until)
+            self.state.setdefault("hold_reason_by", {})[p] = _redact_secrets(reason)[:120]
+            self.state.setdefault("hold_probe_by", {})[p] = {
+                "allow": bool(allow_probe), "probed": False}
+            self.save()
+            return hub[p]
+
+    def can_spend(self, est_cost: float = 0.0, provider: str = "") -> tuple:
+        """(ok, ly_do). ok=False thi KHONG goi provider."""
         self._sync()
         if self.disabled():                     # tat TOAN CUC (nguoi van hanh / loi noi bo)
             return False, f"agent dang TAT: {self.disabled()}"
@@ -1513,6 +1605,22 @@ class AgentBudget:
             why = self.provider_disabled(provider)
             if why:
                 return False, f"provider '{provider}' dang TAT: {why}"
+            with _hold_state_lock():
+                p = str(provider)
+                until = _f((self.state.get("hold_until_by") or {}).get(p), 0.0)
+                if until > 0.0:
+                    now_t = float(self._now())
+                    reason = str((self.state.get("hold_reason_by") or {}).get(p) or "hold")
+                    if now_t < until:
+                        return False, f"provider '{p}' dang HOLD ({int(until - now_t)}s): {reason}"
+                    probe = self.state.setdefault("hold_probe_by", {}).setdefault(
+                        p, {"allow": True, "probed": False})
+                    if not probe.get("allow", True):
+                        return False, f"provider '{p}' dang HOLD (can xu ly): {reason}"
+                    if probe.get("probed"):
+                        return False, f"provider '{p}' dang HOLD (da dung 1 luot probe): {reason}"
+                    probe["probed"] = True
+                    self.save()
         if self.calls() >= self.daily_calls:
             return False, f"het tran cuoc goi/ngay ({self.daily_calls})"
         if self.cost() + max(0.0, float(est_cost)) > self.daily_budget_usd:
@@ -1528,50 +1636,54 @@ class AgentBudget:
     # -- mutations
     def note(self, *, cost: float = 0.0, ok: bool = True, reason: str = "",
              provider: str = "") -> None:
-        """Ghi 1 cuoc goi. `provider` -> dem loi RIENG cho provider do.
-
-        Loi co `provider` => chi tat provider do (khong keo ca hoi dong xuong);
-        loi KHONG co provider => coi la loi noi bo, van tat toan cuc nhu truoc.
-
-        (09/12, B-083) Toan bo read-modify-write nam TRONG khoa + sau khi doc lai file:
-        2 instance/2 luong khong con ghi de len nhau.
-        """
-        with _STATE_LOCK:
+        """Ghi 1 cuoc goi. `provider` -> dem loi RIENG cho provider do."""
+        with _hold_state_lock():
             self._sync()
             self.state["calls"] = self.calls() + 1
             self.state["cost_usd"] = round(self.cost() + max(0.0, float(cost)), 8)
             self.state["last_ts"] = self._now()
+            clean_reason = _redact_secrets(reason)
             if ok:
                 self.state["errors"] = 0
                 if provider:
-                    self.state.setdefault("errors_by", {})[str(provider)] = 0
+                    p = str(provider)
+                    self.state.setdefault("errors_by", {})[p] = 0
+                    (self.state.get("hold_until_by") or {}).pop(p, None)
+                    (self.state.get("hold_reason_by") or {}).pop(p, None)
+                    (self.state.get("hold_probe_by") or {}).pop(p, None)
+                    (self.state.get("unreachable_by") or {}).pop(p, None)
             else:
                 self.state["errors"] = _i(self.state.get("errors")) + 1
                 if provider:
+                    p = str(provider)
                     eb = self.state.setdefault("errors_by", {})
-                    eb[str(provider)] = _i(eb.get(str(provider))) + 1
-                    if eb[str(provider)] >= self.max_errors:
-                        self.state.setdefault("disabled_by", {})[str(provider)] = (
-                            "loi lien tiep %d lan (%s)" % (eb[str(provider)], reason))[:120]
+                    eb[p] = _i(eb.get(p)) + 1
+                    if eb[p] >= self.max_errors:
+                        self.state.setdefault("disabled_by", {})[p] = (
+                            "loi lien tiep %d lan (%s)" % (eb[p], clean_reason))[:120]
                 elif self.state["errors"] >= self.max_errors:
                     self.state["disabled"] = (
-                        f"loi lien tiep {self.state['errors']} lan ({reason})")[:120]
+                        f"loi lien tiep {self.state['errors']} lan ({clean_reason})")[:120]
             self.save()
 
     def disable(self, reason: str) -> None:
-        with _STATE_LOCK:
+        with _hold_state_lock():
             self._sync()
-            self.state["disabled"] = str(reason)[:120]
+            self.state["disabled"] = _redact_secrets(reason)[:120]
             self.save()
 
     def enable(self) -> None:
         """Go cau dao: ca toan cuc LAN theo tung provider."""
-        with _STATE_LOCK:
+        with _hold_state_lock():
             self._sync()
             self.state["disabled"] = ""
             self.state["errors"] = 0
             self.state.pop("disabled_by", None)
             self.state.pop("errors_by", None)
+            self.state.pop("hold_until_by", None)
+            self.state.pop("hold_reason_by", None)
+            self.state.pop("hold_probe_by", None)
+            self.state.pop("unreachable_by", None)
             self.save()
 
     def snapshot(self) -> dict:
@@ -1678,44 +1790,44 @@ _SYSTEM_V2 = {
 }
 
 
+_EPISTEMIC_RULE = (
+    "\nEPISTEMIC (bat buoc): nhan dinh tu mau nho n<20 PHAI gan nhan [UNVERIFIED n<20] "
+    "va ghi ro gioi han mau trong 'reasons'."
+)
+
+
 def _system_prompt(role: str) -> str:
-    """Prompt vai tro nang cap (08/10): persona -> process -> deliverables -> evidence.
+    """Prompt vai tro 3 tang co dinh prefix (`_CALIB_SUFFIX` + schema bat bien) cho prefix cache (`H-01`, `H-03`)."""
+    r = str(role)
+    base = _SYSTEM_V2.get(r) or _SYSTEM.get(r, _SYSTEM["critic"])
+    out = base + "\n" + _CALIB_SUFFIX
+    if r in ("review", "reflect"):
+        out += _EPISTEMIC_RULE
+    return out
 
-    Giu NGUYEN JSON schema cua _SYSTEM cu de parse_decision/StubProvider khong doi.
-    """
-    v2 = _SYSTEM_V2.get(str(role))
-    if v2:
-        return v2
-    return _SYSTEM.get(str(role), _SYSTEM["critic"])
 
-
-def build_prompt(role: str, payload: dict, max_tokens: int = 1200) -> tuple:
-    """(system, user) — payload JSON bi cat theo ngan sach token.
-
-    (14/10) Payload di qua `prompt_guard.sanitize_payload()` truoc khi vao prompt:
-    du lieu ngoai lai (ten cap, pattern/regime/ly do...) la KHONG dang tin — bo mau
-    chi thi, URL, ky tu dieu khien. Xem `prompt_guard.py`.
-
-    (09/11, B-045) Them CAU LENH HIEU CHUAN vao cuoi prompt nguoi dung: do that
-    `brier 0.341 > 0.25` (hoi dong "tu tin 83% nhung chi thang 57%"). Prompt chi NHAC;
-    phan CHAN cung nam o `cap_confidence()` (chay sau khi parse, khong phu thuoc model
-    co nghe loi hay khong).
-    """
+def build_prompt_checked(role: str, payload: dict, max_tokens: int = 1200) -> tuple:
+    """`(system, user, findings)` — quet prompt_guard + cat giua `elide_middle` giu dau & duoi JSON (`H-01`, `H-03`)."""
     system = _system_prompt(str(role))
+    findings: list = []
     try:
         from prompt_guard import sanitize_payload
-        body_data, _findings = sanitize_payload({"role": role, **(payload or {})})
+        body_data, findings = sanitize_payload({"role": role, **(payload or {})})
     except Exception:  # noqa: BLE001
         body_data = {"role": role, **(payload or {})}
     body = json.dumps(body_data, ensure_ascii=False, sort_keys=True, default=str)
-    # (09/11, B-045) Ngan sach token la cua CA prompt: phan cau lenh hieu chuan cung an
-    # vao do, neu khong tong se vuot (test `test_build_prompt_cat_theo_ngan_sach` bat duoc
-    # ngay: 1140 > 1000 ky tu). Tru theo do dai suffix thay vi noi ngan sach.
     limit = max(200, int(max_tokens) * 4 - len(_CALIB_SUFFIX))
     if len(body) > limit:
-        body = body[:limit] + "...(cat bot)"
-    return system, ("DU LIEU (JSON):\n" + body + "\n" + _CALIB_SUFFIX
-                     + "\nTRA VE JSON, KHONG giai thich them.")
+        body = HG.elide_middle(body, limit, marker="...(cat bot)...")
+    user = ("DU LIEU (JSON):\n" + body + "\n" + _CALIB_SUFFIX
+            + "\nTRA VE JSON, KHONG giai thich them.")
+    return system, user, findings
+
+
+def build_prompt(role: str, payload: dict, max_tokens: int = 1200) -> tuple:
+    """(system, user) — payload JSON bi cat theo ngan sach token (giu tuong thich nguoc)."""
+    system, user, _findings = build_prompt_checked(role, payload, max_tokens=max_tokens)
+    return system, user
 
 
 # ---- (09/11, B-045) HIEU CHUAN DO TIN: tran confidence khi bang chung it ----------
@@ -1843,7 +1955,7 @@ class AgentLayer:
         return provider, model, _timeout_for_model(self.cfg, timeout_model)
 
     # -- API chinh
-    def vote(self, role: str, payload: dict) -> Decision:
+    def vote(self, role: str, payload: dict, *, call_budget=None) -> Decision:
         """Xin y kien 1 agent. LUON tra Decision (khong bao gio nem loi)."""
         role = str(role or "critic")
         base = Decision(role=role, agent=f"{role}_agent",
@@ -1870,6 +1982,9 @@ class AgentLayer:
             d.update({"cache_hit": True, "ts": self._now(), "latency_ms": 0.0,
                       "cost_usd": 0.0})
             return Decision(**d)
+        cb = call_budget if call_budget is not None else HG.DecisionCallBudget(
+            max_calls=max(1, _i(getattr(self.cfg, "agent_max_loops", DEFAULT_MAX_LOOPS),
+                                DEFAULT_MAX_LOOPS)))
         system, user = build_prompt(role, payload or {}, self.max_prompt_tokens)
         est = cost_usd(model, approx_tokens(system + user),
                    _output_token_cap(self.cfg, model))
@@ -1877,20 +1992,27 @@ class AgentLayer:
         if not ok:
             base.note = why
             return base
+        if not cb.try_acquire(1):
+            base.note = "call_budget exhausted"
+            return base
         t0 = self._now()
         try:
-            attempts = max(1, _i(getattr(self.cfg, "agent_retry_attempts", 2)))
+            attempts = max(1, min(_i(getattr(self.cfg, "agent_retry_attempts", 2)),
+                                  1 + cb.remaining))
             res, used_attempts = _complete_with_retry(
                 provider, system, user, timeout=timeout, attempts=attempts)
-            parsed = parse_decision(res.get("text", ""), role=role, agent=base.agent)
+            if used_attempts > 1:
+                cb.try_acquire(used_attempts - 1)
+            raw_txt = res.get("text", "")
+            parsed = parse_decision(raw_txt, role=role, agent=base.agent)
             repairs = 0
-            # (08/10) JSON REPAIR: model tra van ban/markdown thay vi JSON -> hoi lai 1 lan
-            # voi chi dan cuc chat. Giai nhanh "consistent style or format" bang PROMPT
-            # thay vi fine-tune ($$$$) hay structured-output (khong phai provider nao cung ho tro).
+            rep_dom = HG.is_repetition_dominated(raw_txt)
             if (parsed.get("parse") != "ok"
+                    and not rep_dom
+                    and cb.remaining > 0
                     and bool(getattr(self.cfg, "agent_json_repair", True))):
                 ok_r, _why_r = self.budget.can_spend(est_cost=est, provider=_prov)
-                if ok_r:
+                if ok_r and cb.try_acquire(1):
                     res2, used2 = _complete_with_retry(
                         provider, system, user + _STRICT_SUFFIX,
                         timeout=timeout, attempts=1)
@@ -1903,19 +2025,23 @@ class AgentLayer:
                         parsed = parsed2
             base.action = parsed["action"]
             base.confidence = parsed["confidence"]
-            base.reasons = parsed["reasons"]
+            reasons_list = parsed["reasons"]
+            _ev_n = evidence_n(payload or {})
+            if role == "review" and base.action in ("ALLOW", "VETO") and _ev_n < CALIB_N_FULL:
+                reasons_list = HG.tag_epistemic_stance(reasons_list, _ev_n, min_n=CALIB_N_FULL)
+            base.reasons = reasons_list
             base.risk_flags = parsed["risk_flags"]
             base.tokens_in = _i(res.get("tokens_in"))
             base.tokens_out = _i(res.get("tokens_out"))
             base.cost_usd = cost_usd(model, base.tokens_in, base.tokens_out)
             base.note = "parse=" + str(parsed.get("parse"))
+            if rep_dom and parsed.get("parse") != "ok":
+                base.note += " (repetition_guard)"
             if repairs:
                 base.note += f" (repair x{repairs})"
             if used_attempts > 1:
                 base.note += f" (retry x{used_attempts - 1})"
             base.raw_text = str(res.get("text") or "")[:4000]
-            # (09/11, B-045) CHAN CUNG hieu chuan: co the coi thuong ngay ca khi agent
-            # khong nghe loi dan trong prompt. Ghi lai vao `note` de doc duoc DA bi ha.
             if bool(getattr(self.cfg, "agent_calib_cap", True)):
                 try:
                     _n = evidence_n(payload or {})
@@ -1932,8 +2058,32 @@ class AgentLayer:
             self.budget.note(cost=base.cost_usd, ok=True, provider=_prov)
         except Exception as e:  # noqa: BLE001  (fail-open tuyet doi)
             base.action = "NO_OPINION"
-            base.note = f"loi provider: {str(e)[:120]}"
+            base.note = f"loi provider: {_redact_secrets(str(e))}"[:120]
             self.budget.note(cost=0.0, ok=False, reason=base.note, provider=_prov)
+            if _prov not in ("", "stub"):
+                ecode = classify_provider_error(1, str(e))
+                low_e = str(e).lower()
+                if ecode in ("AUTH", "PAYMENT") and any(
+                    k in low_e for k in ("http 401", "http 403", "http 402",
+                                         "invalid api-key", "invalid api key",
+                                         "payment required", "unauthorized")
+                ):
+                    self.budget.hold_provider(_prov, reason=base.note,
+                                              hold_seconds=43200.0, allow_probe=False)
+                elif ecode in ("RATE", "QUOTA"):
+                    hdrs = getattr(getattr(e, "response", None), "headers", None)
+                    until_ts = HG.parse_retry_after(str(e), headers=hdrs, now=self._now())
+                    if until_ts > 0.0:
+                        self.budget.hold_provider(_prov, reason=base.note,
+                                                  hold_until=until_ts, allow_probe=True)
+                elif ecode == "NETWORK" and int(getattr(provider, "calls", 0) or 0) == 0:
+                    streak = _i((self.budget.state.get("unreachable_by") or {}).get(_prov), 0)
+                    delay_s = HG.plan_unreachable_retry(streak, calls_spent=0)
+                    with _hold_state_lock():
+                        ub = self.budget.state.setdefault("unreachable_by", {})
+                        ub[_prov] = streak + 1
+                    self.budget.hold_provider(_prov, reason=base.note,
+                                              hold_seconds=delay_s, allow_probe=True)
             if self.log:
                 self.log.warning("agents: %s loi (%s) -> NO_OPINION", role, base.note)
         base.latency_ms = round((self._now() - t0) * 1000.0, 2)
@@ -3132,24 +3282,41 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
     escalated = False
     debated = False
 
+    all_council_n = max(len(names), len(_council_models(cfg)))
+    council_call_budget = HG.DecisionCallBudget(
+        max_calls=_i(getattr(cfg, "agent_council_max_loops", max(24, all_council_n * 4)),
+                     max(24, all_council_n * 4)))
+
     def _run_round(ask: list, round_cfg, budget, round_payload=None) -> dict:
         def _one(name: str) -> Decision:
-            # (08/10) Timeout theo loai model: local (CPU) cham -> AGENT_LOCAL_TIMEOUT_SEC.
-            m_cfg = _CfgOverride(round_cfg,
-                                 agent_timeout_sec=_timeout_for_model(round_cfg, name))
-            member = AgentLayer(m_cfg, provider=make_provider(name), budget=budget, log=log)
-            dec = member.vote(role, round_payload or payload)
-            if dec.action in ("ALLOW", "VETO"):
+            prov_tag = name.split("/", 1)[0] if "/" in name else "copilot"
+            entered, gate_why = _STUCK_GATE.try_enter(prov_tag)
+            if not entered:
+                return Decision(role=role, agent=f"{role}_agent", action="NO_OPINION",
+                                model=name, provider=prov_tag, note=gate_why[:120],
+                                ts=time.time())
+            dec = Decision(role=role, agent=f"{role}_agent", action="NO_OPINION", ts=time.time())
+            try:
+                m_cfg = _CfgOverride(round_cfg,
+                                     agent_timeout_sec=_timeout_for_model(round_cfg, name))
+                member = AgentLayer(m_cfg, provider=make_provider(name), budget=budget, log=log)
+                dec = member.vote(role, round_payload or payload, call_budget=council_call_budget)
+                if dec.action in ("ALLOW", "VETO"):
+                    return dec
+                for fb in chains.get(name, []):
+                    fb_member = AgentLayer(round_cfg, provider=make_provider(fb),
+                                           budget=budget, log=log)
+                    d2 = fb_member.vote(role, round_payload or payload,
+                                        call_budget=council_call_budget)
+                    if d2.action in ("ALLOW", "VETO"):
+                        d2.note = str(d2.note or "") + f" (fallback {name}->{fb})"
+                        dec = d2
+                        return d2
+                    dec = d2
                 return dec
-            # (08/10) fallback chain: model chinh abstain/loi -> thu model ke tiep cung provider
-            for fb in chains.get(name, []):
-                fb_member = AgentLayer(round_cfg, provider=make_provider(fb), budget=budget, log=log)
-                d2 = fb_member.vote(role, round_payload or payload)
-                if d2.action in ("ALLOW", "VETO"):
-                    d2.note = str(d2.note or "") + f" (fallback {name}->{fb})"
-                    return d2
-                dec = d2
-            return dec
+            finally:
+                _STUCK_GATE.leave(
+                    prov_tag, timed_out=("timeout" in str(getattr(dec, "note", "")).lower()))
         out: dict = {}
         with _fut.ThreadPoolExecutor(max_workers=max(1, len(ask))) as pool:
             futs = {pool.submit(_one, name): name for name in ask}
@@ -3209,8 +3376,11 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
             rs = [str(r)[:70] for r in list(getattr(d, "reasons", []) or [])[:1] if r]
             if rs:
                 peer_lines.append(f"[{a}] {n}: {rs[0]}")
-        peer = (f"Vong 1: {n_allow}A / {n_veto}V (hoa={len(abstained)}). "
-                + ". ".join(peer_lines[:15]))[:2000]
+        peer = HG.elide_middle(
+            f"Vong 1: {n_allow}A / {n_veto}V (hoa={len(abstained)}). " + ". ".join(peer_lines[:15]),
+            2000,
+            marker="...(cat bot)...",
+        )
         r2 = dict(payload or {}); r2["peer_votes"] = peer; r2["role"] = role
         debated = True
         # (05/10) Nang cap tier khi can: hoi THEM nhung model o tier cao hon chua duoc hoi
@@ -3314,7 +3484,8 @@ def reflect_payload(digest: dict, blocked=()) -> dict:
 
 
 def run_reflection(cfg=None, layer=None, log=None, journal: str = JOURNAL_PATH,
-                   proposals_path: str = PROPOSALS_PATH, save: bool = True) -> dict:
+                   proposals_path: str = PROPOSALS_PATH, save: bool = True,
+                   *, digest_override: dict | None = None) -> dict:
     """Phase 3: agent phan tich hieu qua -> de xuat -> GATE TAT DINH -> ghi file.
 
     KHONG BAO GIO tu ap dung cau hinh: `save=True` chi GHI de xuat ACCEPTED vao
@@ -3322,7 +3493,15 @@ def run_reflection(cfg=None, layer=None, log=None, journal: str = JOURNAL_PATH,
     (`python agents.py --apply <id> --yes`).
     """
     blocked = tuple(getattr(cfg, "strategy_block", ()) or ())
-    digest = build_digest(journal, blocked=blocked)
+    digest = digest_override if digest_override is not None else build_digest(journal, blocked=blocked)
+    try:
+        import prompt_guard as _PG
+        _cdig, _find = _PG.sanitize_payload(digest)
+        if _PG.has_injection_findings(_find):
+            return {"skipped": "untrusted_input", "untrusted_input": True,
+                    "findings": _find, "digest": _cdig, "proposals": [], "accepted": []}
+    except Exception:  # noqa: BLE001
+        pass
     layer = layer or AgentLayer(cfg, log=log, journal=journal)
     if not layer.enabled():
         return {"skipped": "agents_enabled=false", "digest": digest}

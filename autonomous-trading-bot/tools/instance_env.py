@@ -53,8 +53,30 @@ def read_env_file(path: Path) -> dict:
         if not s or s.startswith("#") or "=" not in s:
             continue
         k, _, v = s.partition("=")
-        out[k.strip()] = v.strip()
+        out[k.strip()] = v.strip().strip('"').strip("'")
     return out
+
+
+def get_scoped_secret(key: str, target: "str | Path") -> str:
+    """Doc 1 bien tu `.env` cua profile chi dinh (`testnet`/`live`/path) — khong fallback OS env (`H-09`)."""
+    raw_tgt = str(target or "").strip()
+    if not raw_tgt:
+        raise ValueError("thieu scope target cho get_scoped_secret")
+    repo_root = Path(__file__).resolve().parent.parent
+    low = raw_tgt.lower()
+    if low == "testnet":
+        base = repo_root
+    elif low == "live":
+        base = repo_root.parent / "atb-live"
+    else:
+        base = Path(raw_tgt)
+    env_path = base / ".env"
+    if not env_path.is_file():
+        raise FileNotFoundError(f"khong thay .env cho target {target}: {env_path}")
+    vals = read_env_file(env_path)
+    if key not in vals or not vals[key]:
+        raise KeyError(f"khong co khoa '{key}' trong {env_path}")
+    return vals[key]
 
 
 def report(root: Path | None = None) -> dict:

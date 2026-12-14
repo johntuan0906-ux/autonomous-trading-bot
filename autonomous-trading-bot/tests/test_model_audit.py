@@ -22,6 +22,7 @@ class TestParseModels(unittest.TestCase):
         "# comment\n"
         "AGENT_COUNCIL_MODELS=claude-sonnet-5.5,grok-4.6\n"
         "AGENT_COUNCIL_QWEN=qwen3.8-max\n"
+        "AGENT_COUNCIL_QWENCLOUD=qwen3.8-27b\n"
         "AGENT_COUNCIL_LOCAL=llama3.2:3b\n"
         "AGENT_COUNCIL_MUSE_CLI=\n"
         "LOCAL_SKIP_MODELS=\n"
@@ -33,6 +34,7 @@ class TestParseModels(unittest.TestCase):
         models = [m for _, m in got]
         self.assertIn("claude-sonnet-5.5", models)
         self.assertIn("qwen3.8-max", models)
+        self.assertIn("qwen3.8-27b", models)
         self.assertIn("llama3.2:3b", models)
         self.assertNotIn("khong-phai-model", models)
         self.assertEqual(len(models), len(set(models)), "khong duoc lap model")
@@ -44,6 +46,7 @@ class TestParseModels(unittest.TestCase):
 class TestPhanLoai(unittest.TestCase):
     def test_provider_tu_tien_to(self):
         self.assertEqual(MA.provider_of("qwen/qwen3.8-max"), "qwen")
+        self.assertEqual(MA.provider_of("qwencloud/qwen3.8-27b"), "qwencloud")
         self.assertEqual(MA.provider_of("llama3.2:3b"), "ollama")
         self.assertEqual(MA.provider_of("claude-sonnet-5.5"), "claude")
         self.assertEqual(MA.provider_of("model-la-hoac"), "khong ro")
@@ -91,6 +94,11 @@ class TestVramVaKetLuan(unittest.TestCase):
         levels = [r[2] for r in rows]
         self.assertNotIn("KHONG NEN DUNG", levels,
                          "hoi dong mau khong duoc co model co do")
+
+    def test_qwencloud_duoc_xem_la_model_hosted(self):
+        rows = MA.audit_env("AGENT_COUNCIL_QWENCLOUD=qwen3.8-27b\n", vram_gb=1)
+        self.assertEqual(rows[0][1], "qwen3.8-27b")
+        self.assertEqual(rows[0][2], "OK")
 
 
 if __name__ == "__main__":

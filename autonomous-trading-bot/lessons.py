@@ -1,4 +1,4 @@
-﻿"""Rut kinh nghiem tu journal: ghep OPEN (co feature) voi CLOSE (co ket qua) -> bai hoc.
+"""Rut kinh nghiem tu journal: ghep OPEN (co feature) voi CLOSE (co ket qua) -> bai hoc.
 
     from lessons import build, gate_list, notes, write_files
     les = build("logs/journal.jsonl")
@@ -721,3 +721,60 @@ def write_files(les: dict, *, json_path="logs/lessons.json",
                 n_arch += 1
     return {"json": str(json_path), "md": str(md_path), "archived": n_arch,
             "human_kept": bool(human)}
+
+
+def classify_lifecycle(buckets: dict, *, stale_days: float = 30.0,
+                       archive_days: float = 60.0, pinned=(), now=None) -> dict:
+    """Phan loai vong doi bai hoc/skill: active | stale | archived (mien `pinned`, khong xoa, `H-07`)."""
+    t = float(now() if callable(now) else (now or time.time()))
+    pin_set = {str(x) for x in (pinned or ())}
+    stale_s = max(1.0, float(stale_days)) * 86400.0
+    arch_s = max(stale_s, float(archive_days) * 86400.0)
+    out = {"active": [], "stale": [], "archived": [], "pinned": sorted(pin_set), "statuses": {}}
+    for k, b in (buckets or {}).items():
+        ks = str(k)
+        if ks in pin_set:
+            out["active"].append(ks)
+            out["statuses"][ks] = "pinned"
+            continue
+        last_ts = float((b or {}).get("last_ts") or 0.0)
+        age = max(0.0, t - last_ts) if last_ts > 0 else arch_s
+        if age >= arch_s:
+            out["archived"].append(ks)
+            out["statuses"][ks] = "archived"
+        elif age >= stale_s:
+            out["stale"].append(ks)
+            out["statuses"][ks] = "stale"
+        else:
+            out["active"].append(ks)
+            out["statuses"][ks] = "active"
+    return out
+
+
+def record_skill_usage(sidecar_path, key: str, *, applied: bool = False,
+                       pinned: bool = False, now=None) -> dict:
+    """Ghi telemetry sidecar `.usage.json` cho skill/lesson tach khoi file .md (`H-07`)."""
+    p = Path(sidecar_path)
+    t = float(now() if callable(now) else (now or time.time()))
+    try:
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:  # noqa: BLE001
+        data = {}
+    rec = dict(data.get(str(key)) or {"viewed": 0, "applied": 0, "pinned": False, "last_ts": 0.0})
+    if applied:
+        rec["applied"] = int(rec.get("applied") or 0) + 1
+    else:
+        rec["viewed"] = int(rec.get("viewed") or 0) + 1
+    if pinned:
+        rec["pinned"] = True
+    rec["last_ts"] = t
+    data[str(key)] = rec
+    try:
+        import atomic as _AT
+        p.parent.mkdir(parents=True, exist_ok=True)
+        _AT.write_json_atomic(p, data, indent=1)
+    except OSError:
+        pass
+    return rec

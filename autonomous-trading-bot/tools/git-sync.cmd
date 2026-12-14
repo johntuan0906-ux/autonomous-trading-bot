@@ -14,6 +14,13 @@ set "MSG=%~1"
 if "%MSG%"=="" set "MSG=chore: cap nhat workspace"
 echo === Trang thai hien tai ===
 git status --short
+if exist "logs\verify_receipt.json" (
+  C:\Users\User\AppData\Local\Programs\Python\Python312\python.exe tools\harness_audit.py --check-receipt
+  if errorlevel 1 (
+    echo [LOI] verify_receipt lech SHA-256 .py. Chay lai kiem tra truoc khi commit.
+    exit /b 1
+  )
+)
 git add -A
 git diff --cached --quiet
 if not errorlevel 1 (

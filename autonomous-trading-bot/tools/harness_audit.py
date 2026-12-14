@@ -24,6 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE_DIR = ROOT.parent / "atb-live"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import hermes_guards as HG  # noqa: E402
 LEVELS = ("OK", "WARN", "FAIL")
 MARK = {"OK": "  ", "WARN": "??", "FAIL": "!!"}
 # (19/10) So model toi thieu phai TRA PHIEU trong 48h de coi hoi dong la "dang song".
@@ -219,6 +222,15 @@ def _chk_core(checks: list, base: Path, label: str) -> dict:
             add(checks, "OK" if age < 600 else "FAIL", "heartbeat",
                 "nhip cuoi %.0fs truoc" % age,
                 "python tools/restart_bot.py --target %s" % label.lower())
+            if isinstance(d.get("boot_code_files"), dict):
+                skew = HG.detect_code_skew(
+                    {"files": d["boot_code_files"]}, HG.compute_code_fingerprint(base))
+                if skew:
+                    add(checks, "WARN", "code-skew",
+                        "code doi sau boot: %s" % ", ".join(skew[:4]),
+                        "python tools/restart_bot.py --target %s" % label.lower())
+                else:
+                    add(checks, "OK", "code-skew", "khop ma nguon luc boot")
         except Exception:  # noqa: BLE001
             add(checks, "WARN", "heartbeat", "khong doc duoc heartbeat.json")
     else:
@@ -414,8 +426,44 @@ def main(argv=None) -> int:
     ap.add_argument("--both", action="store_true", help="cham ca 2 instance + so code")
     ap.add_argument("--with-exchange", action="store_true",
                     help="them kiem tra lenh bao ve tren san (goi API)")
+    ap.add_argument("--monitor-gate", action="store_true",
+                    help="cong SHA-256 diff cho agent/cron: wake_agent=false neu khong doi (SC-01)")
+    ap.add_argument("--write-receipt", action="store_true",
+                    help="ghi logs/verify_receipt.json gan voi SHA-256 cay .py hien tai (H-10)")
+    ap.add_argument("--check-receipt", action="store_true",
+                    help="kiem tra ma nguon .py co sua sau lan verify_receipt cuoi khong (H-10)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.check_receipt:
+        rcpt = HG.check_verify_receipt(ROOT)
+        if args.json:
+            print(json.dumps(rcpt, ensure_ascii=False, indent=2))
+        else:
+            print("VERIFY RECEIPT: %s" % ("OK" if rcpt.get("ok") else rcpt.get("reason")))
+        return 0 if rcpt.get("ok") else 1
+
+    if args.write_receipt:
+        import bug_catalog as BC
+        import drift_docs as DD
+        import security_audit as SA
+        dr = DD.report(root=ROOT)
+        sa = SA.verify(root=ROOT)
+        bc = BC.check()
+        _files, n_tests = count_test_funcs(ROOT / "tests")
+        checks_map = {
+            "tests_present": n_tests >= 100,
+            "bug_catalog": bool(bc.get("ok")),
+            "drift_docs": bool(dr.get("ok")),
+            "security_audit": bool(sa.get("ok")),
+        }
+        rec = HG.write_verify_receipt(ROOT, checks_map)
+        if args.json:
+            print(json.dumps(rec, ensure_ascii=False, indent=2))
+        else:
+            print("Da ghi verify_receipt.json (ok=%s, py_tree_sha=%s)"
+                  % (rec["ok"], rec["py_tree_sha"][:12]))
+        return 0 if rec.get("ok") else 1
 
     if args.both:
         reps = [audit_one(ROOT, "TESTNET", with_exchange=args.with_exchange),
@@ -424,6 +472,17 @@ def main(argv=None) -> int:
         base = ROOT if args.target == "testnet" else LIVE_DIR
         reps = [audit_one(base, args.target.upper(), with_exchange=args.with_exchange)]
 
+    if args.monitor_gate:
+        summary_lines = [
+            f"{r['label']}:{c['name']}:{c['level']}:{c['detail']}"
+            for r in reps for c in r.get("checks") or []
+        ]
+        gate = HG.check_monitor_gate(
+            "\n".join(summary_lines), ROOT / "logs" / "harness_monitor_gate.json",
+            key=("both" if args.both else args.target))
+        if args.json:
+            print(json.dumps({"reports": reps, "monitor_gate": gate}, ensure_ascii=False, indent=2))
+            return 2 if any(r["summary"]["ok"] for r in reps) else 0
     if args.json:
         print(json.dumps(reps, ensure_ascii=False, indent=2))
     else:

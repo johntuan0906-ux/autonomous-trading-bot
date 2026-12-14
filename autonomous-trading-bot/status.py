@@ -65,5 +65,13 @@ try:
         d = json.load(f)
     print(f"n_updates={d.get('n')} b={round(float(d.get('b', 0)), 3)}")
     print("w =", {k: round(v, 3) for k, v in d.get("w", {}).items()})
+    # (B-080) khoi `refit` co khi noi ve model TU LUC REFIT, khong phai model dang chay.
+    try:
+        from learner import OnlineLearner
+        _dr = OnlineLearner(path="logs/learner.json").refit_drift()
+        if _dr.get("warn"):
+            print(f"  CANH BAO (B-080): {_dr['warn']}")
+    except Exception as e:  # noqa: BLE001
+        print("  (khong do duoc drift:", str(e)[:80], ")")
 except Exception:
     print("(chua co logs/learner.json — learner chua hoc close nao)")

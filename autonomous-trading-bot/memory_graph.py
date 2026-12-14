@@ -23,6 +23,10 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+import prompt_guard
+
+DEMOTED_MEMORY_TAGS = frozenset({"daemon", "auto-analyze", "bot-logs", "cron"})
+
 ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "memory.db"
 GRAPH_JSON = ROOT / "graph_memory.json"
@@ -67,14 +71,30 @@ def _rel(rel: str) -> str:
 class MemoryGraph:
     """SQLite-backed MemoryGraph mirroring ts MemoryDatabase (falkordblite)."""
 
-    def __init__(self, db_path: str | os.PathLike = DB_PATH):
+    def __init__(self, db_path: str | os.PathLike = DB_PATH, *, read_only: bool = False):
         self.db_path = str(db_path)
-        self.conn = sqlite3.connect(self.db_path)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL;")
-        self.conn.execute("PRAGMA foreign_keys=ON;")
+        self.read_only = bool(read_only)
+        if self.read_only:
+            p = Path(self.db_path)
+            if not p.is_file():
+                raise FileNotFoundError(f"read-only MemoryGraph khong thay DB: {self.db_path}")
+            uri = f"file:{p.resolve().as_posix()}?mode=ro"
+            self.conn = sqlite3.connect(uri, uri=True)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA query_only=ON;")
+            self.conn.execute("PRAGMA foreign_keys=ON;")
+        else:
+            self.conn = sqlite3.connect(self.db_path)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL;")
+            self.conn.execute("PRAGMA foreign_keys=ON;")
+
+    def _require_writable(self) -> None:
+        if self.read_only:
+            raise PermissionError("MemoryGraph dang mo o che do read_only")
 
     def initialize_schema(self) -> None:
+        self._require_writable()
         self.conn.executescript(r"""
         CREATE TABLE IF NOT EXISTS memories(
           id TEXT PRIMARY KEY, type TEXT NOT NULL, title TEXT NOT NULL,
@@ -122,20 +142,36 @@ class MemoryGraph:
 # ===CHUNK2===
 
     def store_memory(self, memory: dict) -> str:
+        self._require_writable()
         mid = memory.get("id") or str(uuid.uuid4())
         ntype = _valid_type(memory.get("type") or "general")
-        tags = json.dumps([t.lower().strip() for t in (memory.get("tags") or []) if t])
+        raw_tags = [str(t).lower().strip() for t in (memory.get("tags") or []) if t]
+        title = str(memory["title"])
+        content = str(memory["content"])
+        summary = memory.get("summary")
+        ctx = dict(memory.get("context") or {})
+        scan = prompt_guard.scan_memory_text(
+            f"{title}\n{content}\n{summary or ''}",
+            allow_imperative=("seed:1" in raw_tags),
+        )
+        if scan["blocked"]:
+            if memory.get("reject_on_threat"):
+                raise ValueError("memory bi chan do threat pattern: " + ",".join(scan["threat_reasons"]))
+            if "threat-blocked" not in raw_tags:
+                raw_tags.append("threat-blocked")
+            ctx["threat_scan"] = list(scan["reasons"])
+        tags = json.dumps(raw_tags)
         now = _now()
         self.conn.execute(
             "INSERT OR REPLACE INTO memories(id,type,title,content,summary,tags,"
             "importance,confidence,usage_count,created_at,updated_at,context) "
             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            (mid, ntype, memory["title"], memory["content"], memory.get("summary"),
+            (mid, ntype, title, content, summary,
              tags, float(memory.get("importance", 0.5)),
              float(memory.get("confidence", 0.8)),
              int(memory.get("usage_count", 0)), memory.get("created_at", now),
              memory.get("updated_at", now),
-             json.dumps(memory.get("context") or {})))
+             json.dumps(ctx)))
         self.conn.commit()
         return mid
 
@@ -145,15 +181,17 @@ class MemoryGraph:
             return None
         m = dict(row)
         m["tags"] = json.loads(m["tags"])
-        m["usage_count"] = m["usage_count"] + 1
-        self.conn.execute("UPDATE memories SET usage_count=?, last_accessed=?, updated_at=? WHERE id=?",
-                          (m["usage_count"], _now(), _now(), mid))
-        self.conn.commit()
+        if not self.read_only:
+            m["usage_count"] = m["usage_count"] + 1
+            self.conn.execute("UPDATE memories SET usage_count=?, last_accessed=?, updated_at=? WHERE id=?",
+                              (m["usage_count"], _now(), _now(), mid))
+            self.conn.commit()
         if include_rels:
             m["relationships"] = self._relview(mid)
         return m
 
     def update_memory(self, mid: str, patch: dict) -> bool:
+        self._require_writable()
         sets, vals = [], []
         for k, v in patch.items():
             if k in ("id", "type") or k is None:
@@ -169,6 +207,7 @@ class MemoryGraph:
         return True
 
     def delete_memory(self, mid: str) -> bool:
+        self._require_writable()
         cur = self.conn.execute("DELETE FROM memories WHERE id=?", (mid,))
         self.conn.commit()
         return cur.rowcount > 0
@@ -179,6 +218,9 @@ class MemoryGraph:
         types = query.get("types") or []
         min_imp = float(query.get("min_importance") or 0)
         limit = int(query.get("limit") or 50)
+        sanitize_for_prompt = bool(query.get("sanitize_for_prompt", False))
+        demote_daemon = bool(query.get("demote_daemon", True))
+        fetch_limit = min(max(limit * 3, limit), 300) if demote_daemon else limit
         conds, params = [], []
         if types:
             ph = ",".join("?" * len(types))
@@ -200,17 +242,30 @@ class MemoryGraph:
             sql = ("SELECT memories.* FROM memories "
                    + ("WHERE " + " AND ".join(conds) if conds else "")
                    + " ORDER BY importance DESC, created_at DESC LIMIT ?")
-        params.append(limit)
+        params.append(fetch_limit)
         rows = self.conn.execute(sql, tuple(params)).fetchall()
-        out = []
+        primary, demoted = [], []
         for r in rows:
             d = dict(r)
             try:
                 d["tags"] = json.loads(d.get("tags") or "[]")
             except Exception:
                 d["tags"] = []
-            out.append(d)
-        return out
+            tag_set = {str(t).lower() for t in (d["tags"] or [])}
+            if sanitize_for_prompt:
+                scan = prompt_guard.scan_memory_text(
+                    f"{d.get('title') or ''}\n{d.get('content') or ''}",
+                    allow_imperative=False,
+                )
+                if "threat-blocked" in tag_set or scan["blocked"]:
+                    why = ",".join(scan["threat_reasons"] or ["threat-blocked"])
+                    d["title"] = f"[BLOCKED: {why}]"
+                    d["content"] = f"[BLOCKED: {why}]"
+            if demote_daemon and (tag_set & DEMOTED_MEMORY_TAGS):
+                demoted.append(d)
+            else:
+                primary.append(d)
+        return (primary + demoted)[:limit]
 
     def get_related(self, mid: str, rel_types: list[str] | None = None,
                     limit: int = 20) -> list[dict]:
@@ -236,6 +291,7 @@ class MemoryGraph:
         return out
 
     def create_relationship(self, from_id, to_id, rel_type, props: dict | None = None) -> str:
+        self._require_writable()
         props = props or {}
         rid = str(uuid.uuid4()); now = _now()
         self.conn.execute(

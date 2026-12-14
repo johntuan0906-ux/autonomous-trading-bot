@@ -52,6 +52,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import atomic  # noqa: E402
+import hermes_guards as HG  # noqa: E402
+
+_DAEMON_LOOP_GUARD = HG.SlidingLoopGuard()
 
 LOG_DIR = ROOT / "logs"
 STATE_PATH = LOG_DIR / "council_daemon.json"
@@ -587,6 +590,25 @@ def run_cycle(*, live: bool = False, now=None, max_usd_day: float = DEFAULT_MAX_
         rep["skipped"] = skipped
         topics = keep[:max(1, int(max_topics))]
         rep["agenda_total"] = len(ag["topics"])
+        if topics and write:
+            agenda_sig = json.dumps([t.get("key") for t in topics], ensure_ascii=False)
+            loop_state = dict(state.get("loop_guard") or {})
+            lg = _DAEMON_LOOP_GUARD.admit(
+                "council_cycle",
+                agenda_sig,
+                state=loop_state,
+                now=now_t,
+                max_events=int(max_cycles_day),
+                window_sec=3600.0,
+                cooldown_sec=300.0,
+                dedup_ttl_sec=60.0 if not live else 0.0,
+            )
+            state["loop_guard"] = lg["state"]
+            if not lg["ok"] and live:
+                rep["mode"] = "loop_guarded"
+                rep["reason"] = f"SlidingLoopGuard chan ({lg['reason']})"
+                _beat("loop_guarded", len(topics), rep["reason"])
+                return rep
         models_n = max(1, int(max_models))
         est = round(len(topics) * models_n * EST_USD_PER_VOTE, 4)
         rep["est_usd"] = est if live else 0.0
@@ -601,6 +623,10 @@ def run_cycle(*, live: bool = False, now=None, max_usd_day: float = DEFAULT_MAX_
         rep["topics"] = topics
         cost_total, votes_total = 0.0, 0
         for t in topics:
+            den_map = (state.get("topic_denials") or {}).get(t["key"]) or {}
+            if float(den_map.get("cooldown_until") or 0.0) > now_t:
+                rep["skipped"].append({"key": t["key"], "reason": "denial_breaker"})
+                continue
             entry = {"ts": now_t, "mode": rep["mode"], "key": t["key"], "kind": t["kind"],
                      "question": t["question"], "context": t["context"],
                      "verdict": "DRY_RUN" if not live else "", "rows": [],
@@ -611,8 +637,6 @@ def run_cycle(*, live: bool = False, now=None, max_usd_day: float = DEFAULT_MAX_
                     payload = build_payload(t["question"], t["allow"], t["veto"], t["context"])
                     res = council_fn(payload) or {}
                     decs = _votes_of(res)
-                    # (21/10) Model treo/thieu phieu ⇒ hoi BO SUNG 1 lan bang model du phong.
-                    # Do that 16:24: chi 1/2 model tra phieu ⇒ quyet dinh dua tren 1 goc nhin.
                     if fallback_fn is not None and len(decs) < int(min_votes):
                         try:
                             decs2 = _votes_of(fallback_fn(payload) or {})
@@ -628,9 +652,11 @@ def run_cycle(*, live: bool = False, now=None, max_usd_day: float = DEFAULT_MAX_
                     entry["rule"] = rb["rule"]
                     entry["binding"] = rb["binding"]
                     entry["cost_usd"] = _votes_cost(res)
+                    HG.record_topic_denial(state, t["key"], failed=(entry["verdict"] == "ERROR"), now=now_t)
                 except Exception as e:  # noqa: BLE001  (1 chu de loi khong lam chet vong)
                     entry["verdict"] = "ERROR"
                     entry["error"] = str(e)[:200]
+                    HG.record_topic_denial(state, t["key"], failed=True, now=now_t)
             cost_total += float(entry.get("cost_usd") or 0.0)
             votes_total += int(entry.get("n") or 0)
             rep["results"].append(entry)
@@ -661,6 +687,45 @@ def run_cycle(*, live: bool = False, now=None, max_usd_day: float = DEFAULT_MAX_
         return rep
     finally:
         release_lock(lock_path)
+
+
+def should_retain_cycle(rep: dict) -> bool:
+    """Chi dong bo chu ky daemon vao memory.db khi co ket qua hanh dong that (`H-04`)."""
+    if not isinstance(rep, dict):
+        return False
+    mode = str(rep.get("mode") or "").lower()
+    if mode in ("dry-run", "locked", "budget_blocked", "cycles_blocked", "loop_guarded"):
+        return False
+    results = list(rep.get("results") or [])
+    return any(
+        str((r or {}).get("verdict") or "").upper() in ("ALLOW", "VETO")
+        and (int((r or {}).get("n_allow") or 0) + int((r or {}).get("n_veto") or 0)) > 0
+        for r in results
+    )
+
+
+def sync_cycle_to_memory(rep: dict, *, db_path=None) -> dict:
+    """Ghi tom tat chu ky daemon co gia tri vao memory_graph voi tag `daemon` de FTS5 ha uu tien (`H-04`)."""
+    if not should_retain_cycle(rep):
+        return {"retained": False, "reason": str((rep or {}).get("mode") or "silent")}
+    import memory_graph as MG
+    g = MG.MemoryGraph(db_path=db_path or MG.DB_PATH)
+    g.initialize_schema()
+    written = []
+    for r in rep.get("results") or []:
+        verdict = str((r or {}).get("verdict") or "").upper()
+        if verdict not in ("ALLOW", "VETO"):
+            continue
+        mid = g.store_memory({
+            "type": "decision",
+            "title": f"Daemon {r.get('key')} -> {verdict}",
+            "content": f"{r.get('question')} | verdict={verdict} (A={r.get('n_allow')}, V={r.get('n_veto')})",
+            "tags": ["daemon", str(r.get("kind") or "council")],
+            "importance": 0.4,
+            "confidence": 0.7,
+        })
+        written.append(mid)
+    return {"retained": bool(written), "ids": written}
 
 
 
@@ -882,7 +947,7 @@ def main(argv=None) -> int:
                      float(rep.get("cost_usd") or 0.0), rep["budget"]["spend"]), flush=True)
         except Exception as e:  # noqa: BLE001
             print("[COUNCIL] loi chu ky: %s" % str(e)[:200], flush=True)
-        time.sleep(max(30.0, float(args.interval)))
+        time.sleep(HG.clamp_loop_interval(args.interval, min_sec=60.0))
     return 0
 
 

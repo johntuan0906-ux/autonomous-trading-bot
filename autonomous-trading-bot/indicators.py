@@ -1,6 +1,8 @@
 """Pure pandas/numpy technical indicators + technical momentum score in [-1, +1]."""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -78,28 +80,20 @@ def _body(o: float, c: float) -> float:
 
 
 def candle_signal(df: pd.DataFrame) -> dict:
-    """Nhan dien mau nen Nhat cuoi. Tra {pattern, bias in [-1,+1]}.
-    Tin cay tang khi o vung S/R + volume — bot ket hop o technical_score."""
+    """Nhan dien mau nen Nhat cuoi (uu tien cum 2-3 nen -> pin bar -> marubozu/doji).
+    Tra {pattern, bias in [-1,+1]}. Tin cay tang khi o vung S/R + volume."""
     try:
-        o = df["open"].tail(3).values
-        h = df["high"].tail(3).values
-        l = df["low"].tail(3).values
-        c = df["close"].tail(3).values
+        o = df["open"].tail(3).astype(float).values
+        h = df["high"].tail(3).astype(float).values
+        l = df["low"].tail(3).astype(float).values
+        c = df["close"].tail(3).astype(float).values
         o0, h0, l0, c0 = o[-1], h[-1], l[-1], c[-1]
         rng = max(h0 - l0, 1e-9)
         body = _body(o0, c0)
         upper_w = h0 - max(o0, c0)
         lower_w = min(o0, c0) - l0
         bull = c0 > o0
-        if body / rng < 0.1:
-            return {"pattern": "DOJI", "bias": 0.0}
-        if lower_w / rng > 0.6 and body / rng < 0.35:
-            return {"pattern": "HAMMER", "bias": 0.6}
-        if upper_w / rng > 0.6 and body / rng < 0.35:
-            return {"pattern": "SHOOTING_STAR", "bias": -0.6}
-        if body / rng > 0.85:
-            return {"pattern": "MARUBOZU_BULL" if bull else "MARUBOZU_BEAR",
-                    "bias": 0.5 if bull else -0.5}
+        # 1) Cum nhieu nen truoc de khong bi MARUBOZU/DOJI nuot
         if len(c) >= 2:
             o1, c1 = o[-2], c[-2]
             if c1 < o1 and bull and c0 >= o1 and o0 <= c1:
@@ -107,32 +101,194 @@ def candle_signal(df: pd.DataFrame) -> dict:
             if c1 > o1 and not bull and c0 <= o1 and o0 >= c1:
                 return {"pattern": "BEAR_ENGULFING", "bias": -0.7}
         if len(c) >= 3:
-            oo = df["open"].tail(3).values
-            cc = df["close"].tail(3).values
-            if all(cc[i] > oo[i] for i in range(3)):
+            if all(c[i] > o[i] for i in range(3)):
                 return {"pattern": "THREE_WHITE", "bias": 0.7}
-            if all(cc[i] < oo[i] for i in range(3)):
+            if all(c[i] < o[i] for i in range(3)):
                 return {"pattern": "THREE_BLACK", "bias": -0.7}
             b1 = _body(o[-2], c[-2]) / max(h[-2] - l[-2], 1e-9)
             if c[-3] < o[-3] and b1 < 0.3 and bull and body / rng > 0.5:
                 return {"pattern": "MORNING_STAR", "bias": 0.7}
             if c[-3] > o[-3] and b1 < 0.3 and not bull and body / rng > 0.5:
                 return {"pattern": "EVENING_STAR", "bias": -0.7}
+        # 2) Pin bar truoc DOJI de than manh râu dai khong bi nuot
+        if lower_w / rng > 0.6 and body / rng < 0.35:
+            return {"pattern": "HAMMER", "bias": 0.6}
+        if upper_w / rng > 0.6 and body / rng < 0.35:
+            return {"pattern": "SHOOTING_STAR", "bias": -0.6}
+        # 3) Nen don dong luong / trung tinh
+        if body / rng > 0.85:
+            return {"pattern": "MARUBOZU_BULL" if bull else "MARUBOZU_BEAR",
+                    "bias": 0.5 if bull else -0.5}
+        if body / rng < 0.1:
+            return {"pattern": "DOJI", "bias": 0.0}
         return {"pattern": "NONE", "bias": 0.0}
     except Exception:
         return {"pattern": "NONE", "bias": 0.0}
 
 
-def mtf_trend(exchange, symbol: str, tf_big: str = "1h", limit: int = 60) -> dict:
-    """Xu huong khung lon (boi canh) truoc khung nho: EMA50 vs EMA200.
-    Tra {bias: +1/-1/0, ema50, ema200, close}. Loi -> bias 0."""
+TF_MS: dict[str, int] = {
+    "1m": 60_000,
+    "3m": 180_000,
+    "5m": 300_000,
+    "15m": 900_000,
+    "30m": 1_800_000,
+    "45m": 2_700_000,
+    "1h": 3_600_000,
+    "2h": 7_200_000,
+    "4h": 14_400_000,
+    "1d": 86_400_000,
+    "1w": 604_800_000,
+}
+
+_TF_UNIT_MS: dict[str, int] = {
+    "m": 60_000,
+    "h": 3_600_000,
+    "d": 86_400_000,
+    "w": 604_800_000,
+}
+
+
+def parse_tf_ms(tf: str) -> int:
+    """Quy doi chuoi khung thoi gian (1m..1w, ke ca 45m) sang millisecond."""
+    raw = str(tf or "").strip()
+    if raw in TF_MS:
+        return TF_MS[raw]
+    low = raw.lower()
+    if low in TF_MS:
+        return TF_MS[low]
+    m = re.match(r"^(\d+)([mhdw])$", low)
+    if not m:
+        raise ValueError(f"Unsupported timeframe: {tf!r}")
+    qty = int(m.group(1))
+    if qty <= 0:
+        raise ValueError(f"Invalid timeframe quantity: {tf!r}")
+    return qty * _TF_UNIT_MS[m.group(2)]
+
+
+def to_epoch_ms(ts_series: pd.Series) -> np.ndarray:
+    """Chuyen cot ts (datetime64, chuoi ISO hoac epoch s/ms/us) sang int64 epoch ms."""
+    if pd.api.types.is_datetime64_any_dtype(ts_series):
+        s = pd.to_datetime(ts_series, utc=True, errors="coerce")
+        return ((s - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta("1ms")).fillna(-1).to_numpy(dtype=np.int64)
+    if pd.api.types.is_numeric_dtype(ts_series):
+        arr = pd.to_numeric(ts_series, errors="coerce").to_numpy(dtype=np.float64)
+        valid = arr[np.isfinite(arr)]
+        if len(valid) > 0:
+            med = float(np.median(np.abs(valid)))
+            if med > 1e14:
+                arr = arr // 1000.0
+            elif med < 1e11:
+                arr = arr * 1000.0
+        return np.where(np.isfinite(arr), arr, -1).astype(np.int64)
+    s = pd.to_datetime(ts_series, utc=True, errors="coerce")
+    return ((s - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta("1ms")).fillna(-1).to_numpy(dtype=np.int64)
+
+
+def resample_ohlcv(
+    df: pd.DataFrame,
+    target_tf: str,
+    *,
+    base_tf: str | None = None,
+    drop_incomplete: bool = True,
+) -> pd.DataFrame:
+    """Tong hop nen sang khung lon hon bang NumPy reduceat (~8.7ms/40 cap), khop Pandas label='left'."""
+    cols = ["ts", "open", "high", "low", "close", "volume"]
+    for col in cols:
+        if col not in df.columns:
+            raise ValueError(f"Missing required column: {col}")
+    if df.empty:
+        return pd.DataFrame(columns=cols)
+
+    ts_ms = to_epoch_ms(df["ts"])
+    o = df["open"].to_numpy(dtype=np.float64)
+    h = df["high"].to_numpy(dtype=np.float64)
+    l = df["low"].to_numpy(dtype=np.float64)
+    c = df["close"].to_numpy(dtype=np.float64)
+    v = df["volume"].to_numpy(dtype=np.float64)
+
+    if len(ts_ms) > 1 and bool(np.any(ts_ms[1:] < ts_ms[:-1])):
+        order = np.argsort(ts_ms, kind="mergesort")
+        ts_ms, o, h, l, c, v = ts_ms[order], o[order], h[order], l[order], c[order], v[order]
+
+    bucket_ms = parse_tf_ms(target_tf)
+    if base_tf:
+        base_ms = parse_tf_ms(base_tf)
+    elif len(ts_ms) >= 2:
+        diffs = np.diff(ts_ms)
+        pos_diffs = diffs[diffs > 0]
+        base_ms = int(np.median(pos_diffs)) if len(pos_diffs) > 0 else bucket_ms
+    else:
+        base_ms = bucket_ms
+
+    if base_ms <= 0 or bucket_ms < base_ms or (bucket_ms % base_ms) != 0:
+        raise ValueError(f"Cannot resample {base_ms}ms -> {target_tf} ({bucket_ms}ms)")
+
+    buckets = ts_ms // bucket_ms
+    change = np.empty(len(buckets), dtype=bool)
+    change[0] = True
+    change[1:] = buckets[1:] != buckets[:-1]
+    starts = np.flatnonzero(change)
+    ends = np.empty_like(starts)
+    ends[:-1] = starts[1:] - 1
+    ends[-1] = len(buckets) - 1
+
+    out_ts = buckets[starts] * bucket_ms
+    out_o = o[starts]
+    out_h = np.maximum.reduceat(h, starts)
+    out_l = np.minimum.reduceat(l, starts)
+    out_c = c[ends]
+    out_v = np.add.reduceat(v, starts)
+
+    if drop_incomplete and bucket_ms > base_ms and len(out_ts) > 0:
+        if (ts_ms[ends[-1]] + base_ms) < (out_ts[-1] + bucket_ms):
+            out_ts = out_ts[:-1]
+            out_o = out_o[:-1]
+            out_h = out_h[:-1]
+            out_l = out_l[:-1]
+            out_c = out_c[:-1]
+            out_v = out_v[:-1]
+
+    return pd.DataFrame({
+        "ts": pd.to_datetime(out_ts, unit="ms"),
+        "open": out_o,
+        "high": out_h,
+        "low": out_l,
+        "close": out_c,
+        "volume": out_v,
+    })
+
+
+def mtf_trend(
+    exchange,
+    symbol: str,
+    tf_big: str = "1h",
+    limit: int = 60,
+    *,
+    base_df: pd.DataFrame | None = None,
+    base_tf: str = "15m",
+) -> dict:
+    """Xu huong khung lon (EMA50 vs EMA200): uu tien resample cuc bo tu cache base_df de tiet kiem REST weight."""
     try:
-        df = exchange.fetch_ohlcv(symbol, tf_big, limit)
+        df = None
+        if base_df is not None and isinstance(base_df, pd.DataFrame) and "ts" in base_df.columns:
+            try:
+                rs = resample_ohlcv(base_df, tf_big, base_tf=base_tf, drop_incomplete=True)
+                need = max(int(limit or 60), 51)
+                if len(rs) >= need:
+                    df = rs.tail(max(int(limit or 60), 200)).reset_index(drop=True)
+            except Exception:
+                df = None
+        if df is None:
+            if exchange is None:
+                return {"bias": 0, "ema50": 0.0, "ema200": 0.0, "close": 0.0}
+            df = exchange.fetch_ohlcv(symbol, tf_big, limit)
         if len(df) < 10:
             return {"bias": 0, "ema50": 0.0, "ema200": 0.0, "close": 0.0}
         close = df["close"].astype(float)
-        e50 = float(ema(close, 50).iloc[-1])
-        e200 = float(ema(close, min(200, len(df))).iloc[-1])
+        fast_span = 50 if len(df) > 50 else max(2, len(df) // 2)
+        slow_span = min(200, len(df))
+        e50 = float(ema(close, fast_span).iloc[-1])
+        e200 = float(ema(close, slow_span).iloc[-1])
         px = float(close.iloc[-1])
         return {"bias": 1 if e50 > e200 else -1, "ema50": e50, "ema200": e200, "close": px}
     except Exception:
@@ -377,6 +533,91 @@ def market_regime(df: pd.DataFrame) -> dict:
         return {"regime": reg, "bias": bias, "atr_pct": round(a, 6)}
     except Exception:
         return {"regime": "SIDEWAY", "bias": 0.0, "atr_pct": 0.0}
+
+
+def inside_bar_fakey(df: pd.DataFrame) -> dict:
+    """Phat hien bay pha vo gia Inside Bar Fakey nhan qua (R&D Price Action).
+
+    Mother[-3] -> Inside[-2] -> Trigger[-1] quet rau vuot bien Mother roi dong nguoc qua midpoint Inside Bar.
+    Tra {'signal': +1/-1/0, 'mother_high': float, 'mother_low': float}.
+    """
+    try:
+        if len(df) < 3:
+            return {"signal": 0, "mother_high": 0.0, "mother_low": 0.0}
+        h = df["high"].tail(3).astype(float).to_numpy()
+        l = df["low"].tail(3).astype(float).to_numpy()
+        c = df["close"].tail(3).astype(float).to_numpy()
+        if not (np.all(np.isfinite(h)) and np.all(np.isfinite(l)) and np.all(np.isfinite(c))):
+            return {"signal": 0, "mother_high": 0.0, "mother_low": 0.0}
+        mh, ml = float(h[-3]), float(l[-3])
+        if (mh - ml) <= 1e-9 or not (h[-2] <= mh and l[-2] >= ml):
+            return {"signal": 0, "mother_high": round(mh, 6), "mother_low": round(ml, 6)}
+        ib_mid = 0.5 * (float(h[-2]) + float(l[-2]))
+        sig = 0
+        if l[-1] < ml and h[-1] <= mh and c[-1] > ib_mid:
+            sig = 1
+        elif h[-1] > mh and l[-1] >= ml and c[-1] < ib_mid:
+            sig = -1
+        return {"signal": sig, "mother_high": round(mh, 6), "mother_low": round(ml, 6)}
+    except Exception:
+        return {"signal": 0, "mother_high": 0.0, "mother_low": 0.0}
+
+
+def parallel_channel_bounce(df: pd.DataFrame, window: int = 40, tol_atr: float = 0.5) -> dict:
+    """Phat hien bat bien kenh gia song song nhan qua (R&D Mean-Reversion).
+
+    Fit hoi quy tuyen tinh tren (window - 1) nen truoc do, chieu sang nen hien tai de tranh bien dang kenh.
+    Tra {'signal': +1/-1/0, 'upper': float, 'lower': float, 'slope': float}.
+    """
+    try:
+        w = max(20, int(window or 40))
+        if len(df) < w:
+            return {"signal": 0, "upper": 0.0, "lower": 0.0, "slope": 0.0}
+        sub = df.tail(w)
+        op = sub["open"].astype(float).to_numpy()
+        hi = sub["high"].astype(float).to_numpy()
+        lo = sub["low"].astype(float).to_numpy()
+        cl = sub["close"].astype(float).to_numpy()
+        a = float(atr(df, 14).iloc[-1])
+        if not (np.isfinite(a) and a > 0):
+            return {"signal": 0, "upper": 0.0, "lower": 0.0, "slope": 0.0}
+
+        x = np.arange(w - 1, dtype=np.float64)
+        y = cl[:-1]
+        slope, intercept = np.polyfit(x, y, 1)
+        y_hat = intercept + slope * x
+        res_hi = hi[:-1] - y_hat
+        res_lo = lo[:-1] - y_hat
+        up_off = float(np.percentile(res_hi, 90))
+        lo_off = float(np.percentile(res_lo, 10))
+        width = up_off - lo_off
+        if width < 1.5 * a or width > 8.0 * a:
+            return {"signal": 0, "upper": 0.0, "lower": 0.0, "slope": round(float(slope), 6)}
+
+        half = max(4, (w - 1) // 2)
+        span1 = float(np.max(res_hi[:half]) - np.min(res_lo[:half]))
+        span2 = float(np.max(res_hi[half:]) - np.min(res_lo[half:]))
+        if span1 <= 0 or span2 <= 0 or abs(span2 - span1) / max(span1, span2) > 0.50:
+            return {"signal": 0, "upper": 0.0, "lower": 0.0, "slope": round(float(slope), 6)}
+
+        center_now = float(intercept + slope * (w - 1))
+        upper = center_now + up_off
+        lower = center_now + lo_off
+        mid = 0.5 * (upper + lower)
+
+        sig = 0
+        if (lo[-1] <= lower + tol_atr * a or lo[-2] <= lower + tol_atr * a) and cl[-1] > op[-1] and lower < cl[-1] < mid:
+            sig = 1
+        elif (hi[-1] >= upper - tol_atr * a or hi[-2] >= upper - tol_atr * a) and cl[-1] < op[-1] and mid < cl[-1] < upper:
+            sig = -1
+        return {
+            "signal": sig,
+            "upper": round(float(upper), 6),
+            "lower": round(float(lower), 6),
+            "slope": round(float(slope), 6),
+        }
+    except Exception:
+        return {"signal": 0, "upper": 0.0, "lower": 0.0, "slope": 0.0}
 
 
 def _clamp(x: float, lo: float = -1.0, hi: float = 1.0) -> float:

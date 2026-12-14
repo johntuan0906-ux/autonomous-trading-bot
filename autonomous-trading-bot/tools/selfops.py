@@ -30,6 +30,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import hermes_guards as HG
+
+_STORE_HEALTH = HG.StoreHealthProbe(throttle_sec=60.0)
+_SELFOPS_LOOP_GUARD = HG.SlidingLoopGuard()
+
 ROOT = Path(__file__).resolve().parent.parent
 for _p in (ROOT, ROOT / "tools"):
     if str(_p) not in sys.path:
@@ -410,14 +415,18 @@ def _run_cmd(cmd: list, timeout: float = 120.0, cwd=None) -> dict:
 
 
 def _log(rec: dict, path=None) -> None:
-    """Ghi 1 dong `logs/autonomy.jsonl` (append, loi -> im lang: khong lam chet vong)."""
+    """Ghi 1 dong `logs/autonomy.jsonl` co StoreHealthProbe (`SC-10`)."""
+    if not _STORE_HEALTH.should_attempt_write():
+        return
     p = Path(path or AUTONOMY_LOG)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+        _STORE_HEALTH.note_recovered()
+    except OSError as e:
+        if _STORE_HEALTH.note_error(e):
+            print(f"[selfops] store degraded: {str(e)[:120]}", file=sys.stderr)
 
 
 def run(items: list, apply: bool = False, allow_live_state: bool = False,
@@ -453,6 +462,14 @@ def run(items: list, apply: bool = False, allow_live_state: bool = False,
                 except Exception as e:  # noqa: BLE001
                     rec.update({"rc": -1, "out": "%s: %s" % (type(e).__name__, str(e)[:150])})
             elif it.get("cmd"):
+                if it.get("id") == "refit" and not is_live:
+                    try:
+                        ledger = HG.ContentLedger(Path(root or ROOT))
+                        snap = ledger.snapshot(Path(root or ROOT) / "logs" / "learner.json", kind="refit")
+                        if snap.get("ok"):
+                            rec["rollback_id"] = snap["id"]
+                    except Exception:  # noqa: BLE001
+                        pass
                 r = _run_cmd(it["cmd"], cwd=str(root or ROOT))
                 rec.update({"applied": True, "rc": r["rc"], "out": r["out"]})
         _log(rec, log_path)
@@ -518,8 +535,17 @@ def main(argv=None) -> int:
                     help="cho phep restart/reset tren LIVE (mac dinh TAT)")
     ap.add_argument("--queue", action="store_true",
                     help="day viec 'can nguoi' vao tools/ops_queue.py")
+    ap.add_argument("--monitor-gate", action="store_true",
+                    help="cong SHA-256 diff: wake_agent=false khi ke hoach khong doi (SC-01)")
+    ap.add_argument("--rollback", default="", metavar="ENTRY_ID",
+                    help="khoi phuc blob sha256 da chup truoc refit (H-07)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.rollback:
+        res_rb = HG.ContentLedger(ROOT).rollback(args.rollback)
+        print(json.dumps(res_rb, ensure_ascii=False, indent=1))
+        return 0 if res_rb.get("ok") else 1
 
     import council_gaps as CG
     # (09/11) LIVE nam o thu muc khac (`atb-live`): doc SAI instance thi ke hoach vo nghia
@@ -537,6 +563,10 @@ def main(argv=None) -> int:
               instance=args.instance, root=base)
     if args.queue and args.apply:
         push_to_queue(items)
+    if args.monitor_gate:
+        plan_txt = "\n".join(f"{it.get('id')}:{it.get('action')}" for it in items)
+        rep["monitor_gate"] = HG.check_monitor_gate(
+            plan_txt, Path(base) / "logs" / "selfops_gate.json", key=args.instance)
     if args.json:
         print(json.dumps({"plan": items, "result": rep}, ensure_ascii=False, indent=1,
                          default=str))

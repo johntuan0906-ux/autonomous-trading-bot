@@ -30,6 +30,12 @@ FEATURES = ["tech", "sent", "rsi_bias", "trend", "macd", "vol_norm",
             "regime", "htf", "struct", "oi", "fund", "liq",
             "vwap", "sweep", "retest", "liqdom"]
 
+# (B-080) Nguong canh bao "trong so da troi khoi moc refit" — xem `OnlineLearner.refit_drift`.
+# 0.15 ≈ ||w|| cua model co tin hieu yeu; model trung tinh co ||w|| = 0 nen bat ky
+# chuyen dong nao vuoc qua floor deu bi coi la "khong con phai model da kiem dinh".
+DRIFT_WARN_ABS = float(os.getenv("LEARNER_DRIFT_WARN_ABS", "0.15"))
+DRIFT_WARN_RATIO = float(os.getenv("LEARNER_DRIFT_WARN_RATIO", "2.0"))
+
 
 def news_features(headlines: list | None) -> dict:
     """Bien tin thanh features: macro_risk, crypto_risk, etf_flow, econ_event.
@@ -274,3 +280,58 @@ class OnlineLearner:
                            if k not in ("w", "b", "n", "ts")}
         except Exception:
             pass
+
+    def w_norm(self) -> float:
+        """Chuan L2 cua trong so = "độ lớn" cua model (0 = trung tinh)."""
+        return math.sqrt(sum(float(v) ** 2 for v in self.w.values()))
+
+    def refit_drift(self) -> dict:
+        """(B-080) Trong so HIEN TAI co con la model da kiem dinh holdout khong.
+
+        B-034 (01/11) moi vá mot nua: `save()` giu khoi `refit` khi hoc online, nhung
+        khoi do noi ve model **tai luc refit**, khong noi ve model **dang chay**. Do that
+        07/12/2026 tren LIVE: `refit.neutral=true` (⇒ `w` phai = 0) nhung thuc te
+        **16/20 trong so ≠ 0**, `b=0.6328`, `n=458`, lan hoc cuoi 30/11 ⇒ SGD da dung
+        lại mot model KHAC trong khi bang chung holdout van tự xưng "trung tinh" ⇒ moi
+        ket luan derived tu learner (BLOCKED_LEARN, veto, selfops) mat goc.
+
+        Chi doc — KHONG ghi, KHONG doi hanh vi trading.
+        """
+        ref = self._extra.get("refit") if isinstance(self._extra, dict) else None
+        now = self.w_norm()
+        out = {"known": bool(isinstance(ref, dict) and ref),
+               "neutral_claim": bool((ref or {}).get("neutral")) if isinstance(ref, dict) else False,
+               "w_norm_now": round(now, 4), "w_norm_refit": None,
+               "n_updates": int(self.n_updates), "n_since": None, "drifted": True, "warn": ""}
+        if not out["known"]:
+            out["warn"] = ("khong co khoi `refit` ⇒ model CHUA kiem dinh holdout, "
+                          "dung lam bang chung veto/cap quyen duoc")
+            return out
+        n_ref = (ref or {}).get("n_at_refit")
+        if isinstance(n_ref, (int, float)) and n_ref > 0:
+            out["n_since"] = int(max(0, self.n_updates - int(n_ref)))
+        norm_ref = (ref or {}).get("w_norm")
+        if isinstance(norm_ref, (int, float)) and norm_ref >= 0:
+            out["w_norm_refit"] = round(float(norm_ref), 4)
+            # Troi khi do lon thay doi ro ret: tuyet doi hoac ty le so voi moc.
+            floor = max(DRIFT_WARN_ABS, DRIFT_WARN_RATIO * float(norm_ref))
+            if float(norm_ref) <= DRIFT_WARN_ABS:
+                drifted = now >= DRIFT_WARN_ABS          # moc trung tinh (w = 0)
+            else:
+                drifted = now >= floor
+            out["drifted"] = bool(drifted)
+            if drifted:
+                out["warn"] = ("trong so da troi khoi moc refit: ||w||=%.3f vs %.3f khi refit"
+                               " (n+%s) ⇒ model dang chay KHONG phai model da kiem dinh"
+                               % (now, float(norm_ref), out.get("n_since")))
+            return out
+        # File cu (truoc B-080) khong luu moc `w_norm`: dung dung `neutral` de do.
+        if out["neutral_claim"] and now >= DRIFT_WARN_ABS:
+            out["drifted"] = True
+            out["warn"] = ("refit CONG BO trung tinh nhung ||w||=%.3f (> %.2f) va file khong "
+                           "co moc `w_norm` ⇒ SGD da dung lại model khác; chay "
+                           "`tools/learner_refit.py --write` de tao lai bang chung"
+                           % (now, DRIFT_WARN_ABS))
+            return out
+        out["drifted"] = False
+        return out

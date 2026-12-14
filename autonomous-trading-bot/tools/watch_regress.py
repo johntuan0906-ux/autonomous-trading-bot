@@ -39,6 +39,7 @@ LIVE_DIR = ROOT.parent / "atb-live"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
+import hermes_guards as HG  # noqa: E402
 import ops as OPS          # noqa: E402
 
 STATE_NAME = "logs/regress_watch.json"
@@ -199,6 +200,17 @@ def health(name: str, rep: dict, pids=None, *, max_hb_sec: float = MAX_HB_SEC,
     for prov, why in (ags.get("disabled_by") or {}).items():
         bad.append("%s: provider AI '%s' bi cau dao TAT (%s) -> het quota? "
                    "go tay: python agents.py --reset-budget" % (name, prov, str(why)[:70]))
+    for prov, until_val in (ags.get("hold_until_by") or {}).items():
+        try:
+            u = float(until_val or 0.0)
+        except (TypeError, ValueError):
+            u = 0.0
+        if u > 0.0 and prov not in (ags.get("disabled_by") or {}):
+            h_why = str((ags.get("hold_reason_by") or {}).get(prov) or "hold")
+            bad.append("%s: provider AI '%s' dang HOLD (%s)" % (name, prov, h_why[:60]))
+    if (rep or {}).get("code_skew"):
+        bad.append("%s: LECH MA NGUON boot vs dia (%s) -> can restart"
+                   % (name, ", ".join(str(x) for x in list(rep["code_skew"])[:4])))
     if str(ags.get("disabled") or ""):
         bad.append("%s: tang AGENT dang TAT TOAN CUC (%s) -> python agents.py --reset-budget"
                    % (name, str(ags.get("disabled"))[:80]))
@@ -338,6 +350,16 @@ def scan_instance(name: str, base: Path, *, baseline=None, minutes: float = 7.0,
         rep["child_pid"] = int(rep.get("pid") or 0)
     except (TypeError, ValueError):
         rep["child_pid"] = 0
+    # SC-06: Phat hien lech code luc boot (neu supervisor ghi boot_code_files trong heartbeat.json).
+    try:
+        hb_raw = json.loads((base / "logs" / "heartbeat.json").read_text(encoding="utf-8"))
+        if isinstance(hb_raw, dict) and isinstance(hb_raw.get("boot_code_files"), dict):
+            cur_fp = HG.compute_code_fingerprint(base)
+            skew = HG.detect_code_skew({"files": hb_raw["boot_code_files"]}, cur_fp)
+            if skew:
+                rep["code_skew"] = skew
+    except Exception:  # noqa: BLE001
+        pass
     if pids is not None:
         rep["supervisor_alive"] = int(rep.get("supervisor_pid") or 0) in pids
         rep["child_alive"] = bool(rep.get("child_pid")) and rep["child_pid"] in pids
@@ -457,19 +479,33 @@ def problem_kind(text: str) -> str:
 
 
 def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
-           cooldown_s: float = 3600.0) -> dict:
-    """Bao DONG khi co tai phat: ghi vet + cau hoi van hanh.
-
-    Chong SPAM nhung KHONG im lang vinh vien: bao lai khi so lan tai phat **tang len**
-    VA da qua `cooldown_s` (mac dinh 1h) ke tu lan bao truoc. (Ban dau chi bao 1 lan
-    duy nhat ⇒ mot bao dong GIA se lam tat moi canh bao that ve sau — do that 20/10.)
-
-    `enqueue` tiem duoc (test khong dung den `ops_queue` that). Tra {sent, state}.
-    """
+           cooldown_s: float = 3600.0, auto_resolve_fn=None) -> dict:
+    """Bao DONG khi co tai phat: ghi vet + cau hoi van hanh + auto-resolve khi xanh (`SC-04`)."""
     st = dict(state if state is not None else load_state(path))
     done = dict(st.get("notified") or {})
     now_t = float(now() if callable(now) else (now or time.time()))
     sent: list = []
+    resolved: list = []
+    for i in rep.get("instances") or []:
+        iname = str(i.get("name") or "")
+        active_kinds = {problem_kind(p) for p in (i.get("problems") or [])}
+        prefix = f"{iname}/PROBLEM/"
+        for k in list(done.keys()):
+            if not k.startswith(prefix):
+                continue
+            old_kind = k[len(prefix):]
+            if old_kind not in active_kinds:
+                prev_entry = done.pop(k, {}) or {}
+                if auto_resolve_fn is not None and i.get("dir"):
+                    q_dir = Path(str(i["dir"])) / "logs" / "ops_questions.json"
+                    d_dir = Path(str(i["dir"])) / "logs" / "ops_queue.json"
+                    res_list = auto_resolve_fn(
+                        str(prev_entry.get("text") or f"Van de tien trinh/an toan tai {iname}"),
+                        sig=str(prev_entry.get("sig") or ""),
+                        reason=f"van de '{old_kind}' tai {iname} da tu hoi phuc",
+                        open_path=q_dir, done_path=d_dir, now=now_t,
+                    )
+                    resolved.extend(res_list or [])
     for i in rep.get("instances") or []:
         for code, s in (i.get("sightings") or {}).items():
             if int((s or {}).get("n") or 0) <= 0:
@@ -497,10 +533,6 @@ def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
                               priority="high")
             done[key] = {"ts": now_t, "n": int(s["n"])}
             sent.append({"key": key, "record": rec})
-    # (22/10) VAN DE TIEN TRINH / AN TOAN: truoc day chi IN ra roi thoi (khong vao
-    # `ops_queue`) ⇒ dung lop loi "im lang": kill-switch TRIPPED, supervisor chet, vi the
-    # TRAN, lenh bao ve TRUNG... deu khong ai duoc hoi. Nay day vao hang doi theo LOAI
-    # van de: bao lai moi `cooldown_s` khi van con ⇒ khong spam nhung cung khong tat.
     for i in rep.get("instances") or []:
         for p in (i.get("problems") or []):
             kind = problem_kind(p)
@@ -515,26 +547,25 @@ def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
                        % (time.strftime("%Y-%m-%d %H:%M:%S"), kind, i.get("name"), p),
                        path=(Path(path).parent / LOG_NAME) if path else None)
             rec = {"ok": True, "key": key}
+            sig = HG.incident_signature(str(i.get("name") or ""), p)
             if enqueue is not None:
                 kw = {"why": why, "options": ["da xu ly / khong can", "can sua tiep"],
                       "priority": "high"}
-                # (26/10) Cau hoi phai vao DUNG hang doi cua instance (LIVE -> atb-live):
-                # task chay `--target both` tu repo TESTNET, khong co duong dan thi cau hoi
-                # cua LIVE se nam trong hang doi TESTNET (nguoi van hanh LIVE khong thay).
                 if i.get("dir"):
                     kw["open_path"] = Path(str(i["dir"])) / "logs" / "ops_questions.json"
                 rec = enqueue("Van de tien trinh/an toan tai %s: %s" % (i.get("name"), p),
                               **kw)
+                sig = str(rec.get("sig") or sig) if isinstance(rec, dict) else sig
                 if isinstance(rec, dict) and rec.get("ok") is False:
                     append_log("%s KHONG GHI DUOC HANG DOI cho %s: %s"
                                % (time.strftime("%Y-%m-%d %H:%M:%S"), i.get("name"),
                                   str(rec.get("path") or "?")),
                                path=(Path(path).parent / LOG_NAME) if path else None)
-            done[key] = {"ts": now_t, "kind": kind, "text": str(p)[:200]}
+            done[key] = {"ts": now_t, "kind": kind, "sig": sig, "text": str(p)[:200]}
             sent.append({"key": key, "record": rec})
     st["notified"] = done
     st["saved"] = save_state(st, path)
-    return {"sent": sent, "state": st}
+    return {"sent": sent, "resolved": resolved, "state": st}
 
 
 # ---------------------------------------------------------------- tu sua: lenh trung
@@ -665,6 +696,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-notify", action="store_true", help="khong them cau hoi van hanh")
     ap.add_argument("--no-auto-dedupe", action="store_true",
                     help="khong TU GOM lenh bao ve TRUNG (mac dinh: tu gom, chi hoi neu that bai)")
+    ap.add_argument("--monitor-gate", action="store_true",
+                    help="cong SHA-256 diff: wake_agent=false khi trang thai khong doi (SC-01)")
     ap.add_argument("--install-task", action="store_true")
     ap.add_argument("--uninstall-task", action="store_true")
     ap.add_argument("--task-status", action="store_true")
@@ -720,11 +753,19 @@ def main(argv=None) -> int:
         st = touch_state(rep, state=st)          # vet lan kiem tra (chung minh con chay)
         # (22/10) Khong chi tai phat LOG: van de tien trinh/an toan (kill-switch TRIPPED,
         # supervisor chet, vi the TRAN, lenh bao ve TRUNG) cung phai vao `ops_queue`.
-        if not args.no_notify and (rep["regressions"] or rep["problems"]):
+        if not args.no_notify:
             import ops_queue as OQ
-            rep["notify"] = notify(rep, state=st, enqueue=OQ.add)
+            if rep["regressions"] or rep["problems"] or (st.get("notified") or {}):
+                rep["notify"] = notify(rep, state=st, enqueue=OQ.add,
+                                       auto_resolve_fn=OQ.auto_resolve)
+            else:
+                rep["state_saved"] = st.get("saved")
         else:
             rep["state_saved"] = st.get("saved")
+        if args.monitor_gate:
+            summary_txt = "\n".join(sorted(list(rep.get("problems") or []) + list(rep.get("regressions") or []))) or "OK"
+            rep["monitor_gate"] = HG.check_monitor_gate(
+                summary_txt, ROOT / "logs" / "watch_regress_gate.json", key=args.target)
         return rep
 
     if not args.watch:
@@ -748,7 +789,7 @@ def main(argv=None) -> int:
                        % (time.strftime("%Y-%m-%d %H:%M:%S"),
                           "; ".join(list(rep.get("problems") or [])
                                     + list(rep.get("regressions") or []))))
-        time.sleep(max(30.0, float(args.interval)))
+        time.sleep(HG.clamp_loop_interval(args.interval, min_sec=60.0))
 
 
 if __name__ == "__main__":

@@ -1,13 +1,50 @@
 """Central configuration — loads from environment (.env supported)."""
 from __future__ import annotations
 
+import contextlib
 import os
 from dataclasses import dataclass, field
 
 try:
-    from dotenv import load_dotenv  # type: ignore
+    from dotenv import dotenv_values, load_dotenv  # type: ignore
 except Exception:  # noqa: BLE001
+    dotenv_values = None  # type: ignore
     load_dotenv = None  # type: ignore
+
+
+@contextlib.contextmanager
+def scoped_instance_env(instance_dir_or_target):
+    """Context manager tam nap `.env` cua `testnet`/`live` va khoi phuc `os.environ` khi thoat (`H-09`)."""
+    from pathlib import Path as _P
+    raw = str(instance_dir_or_target or "").strip()
+    low = raw.lower()
+    root_dir = _P(__file__).resolve().parent
+    if low == "testnet":
+        base = root_dir
+    elif low == "live":
+        base = root_dir.parent / "atb-live"
+    else:
+        base = _P(raw)
+    env_file = base / ".env"
+    if not env_file.is_file():
+        raise FileNotFoundError(f"scoped_instance_env: khong thay {env_file}")
+    if dotenv_values is not None:
+        vals = {k: str(v) for k, v in (dotenv_values(str(env_file)) or {}).items() if v is not None}
+    else:
+        vals = {}
+        for ln in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = ln.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, _, v = s.partition("=")
+            vals[k.strip()] = v.strip().strip('"').strip("'")
+    snap = dict(os.environ)
+    try:
+        os.environ.update(vals)
+        yield {"root": str(base), "env_file": str(env_file), "values": dict(vals)}
+    finally:
+        os.environ.clear()
+        os.environ.update(snap)
 
 
 def load_instance_env(instance_dir) -> str:
@@ -475,6 +512,22 @@ class Settings:
         default_factory=lambda: _get("AGENT_COUNCIL_QWEN", ""))
     agent_council_qwen_until: str = field(
         default_factory=lambda: _get("AGENT_COUNCIL_QWEN_UNTIL", ""))
+    # QwenCloud hosted OpenAI-compatible API; separate from Qwen Code CLI and local endpoint.
+    agent_council_qwencloud: str = field(
+        default_factory=lambda: _get("AGENT_COUNCIL_QWENCLOUD", ""))
+    agent_council_qwencloud_until: str = field(
+        default_factory=lambda: _get("AGENT_COUNCIL_QWENCLOUD_UNTIL", ""))
+    agent_qwencloud_base_url: str = field(default_factory=lambda: _get(
+        "QWENCLOUD_BASE_URL",
+        "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1"))
+    agent_qwencloud_api_key: str = field(
+        default_factory=lambda: _get("DASHSCOPE_API_KEY", ""))
+    agent_qwencloud_timeout_sec: float = field(
+        default_factory=lambda: _get_float("QWENCLOUD_TIMEOUT_SEC", 60.0))
+    agent_qwencloud_max_tokens: int = field(
+        default_factory=lambda: _get_int("QWENCLOUD_MAX_TOKENS", 512))
+    agent_qwencloud_reasoning_effort: str = field(
+        default_factory=lambda: _get("QWENCLOUD_REASONING_EFFORT", "medium"))
     # (08/10) Retry loi tam thoi (429/5xx/timeout) truoc khi NO_OPINION (tong so lan goi).
     agent_retry_attempts: int = field(
         default_factory=lambda: _get_int("AGENT_RETRY_ATTEMPTS", 3))

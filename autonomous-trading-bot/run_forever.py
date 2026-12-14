@@ -17,6 +17,10 @@ import time
 from pathlib import Path
 
 import atomic
+import hermes_guards as HG
+
+_STORE_HEALTH = HG.StoreHealthProbe(throttle_sec=60.0)
+BOOT_FINGERPRINT: dict = {}
 
 ROOT = Path(__file__).resolve().parent
 PY = sys.executable
@@ -90,11 +94,15 @@ def touch_heartbeat(path=None) -> None:
             d = {}
         d["ts"] = time.time()
         d.setdefault("phase", "supervisor_touch")
-        # (21/10) Nguyên tử: file bị cắt ngang ⇒ supervisor/deadman đọc ra {} và tưởng bot
-        # đã chết ⇒ restart loop. Ghi tmp + replace để KHÔNG BAO GIỜ có file nửa vời.
-        atomic.write_json_atomic(p, d, indent=None)
-    except OSError:
-        pass
+        if BOOT_FINGERPRINT:
+            d["boot_code_sha"] = BOOT_FINGERPRINT.get("combined")
+            d["boot_code_files"] = BOOT_FINGERPRINT.get("files")
+        if _STORE_HEALTH.should_attempt_write():
+            atomic.write_json_atomic(p, d, indent=None)
+            _STORE_HEALTH.note_recovered()
+    except OSError as e:
+        if _STORE_HEALTH.note_error(e):
+            _mark(f"store_health degraded khi ghi heartbeat: {str(e)[:120]}")
 
 
 def rotate_log(path, max_bytes: int = 5 * 1024 * 1024, keep: int = 2) -> bool:
@@ -368,6 +376,9 @@ def main() -> int:
         if rotate_log(_p):
             _mark(f"rotate log: {_p.name} -> .1")
     _mark(f"=== supervisor start pid={os.getpid()} ===")
+    global BOOT_FINGERPRINT
+    BOOT_FINGERPRINT = HG.compute_code_fingerprint(ROOT)
+    skew_warned: set[str] = set()
     n = 0
     delay = RESTART_DELAY_SEC
     # (08/10) Dong bo STATE.md + auto-live: chay lan dau sau 30s, sau do moi STATE_SYNC_SEC.
@@ -376,6 +387,11 @@ def main() -> int:
     try:
         while True:
             n += 1
+            cur_fp = HG.compute_code_fingerprint(ROOT)
+            skew = [f for f in HG.detect_code_skew(BOOT_FINGERPRINT, cur_fp) if f not in skew_warned]
+            if skew:
+                skew_warned.update(skew)
+                _mark("code_skew detected (code tren dia doi sau boot): " + ", ".join(skew))
             env = child_env()
             ensure_llamafile(env)      # (15/10) hoi dong khong duoc cam vi server local chet
             _mark("turbo start #%d (BINANCE_TESTNET=%s, SYMBOLS=%s, MAX_POSITIONS=%s)"
@@ -396,6 +412,10 @@ def main() -> int:
                         break
                     age = heartbeat_age()
                     if should_restart(age, True, WATCHDOG_SEC):
+                        HG.dump_watchdog_stacks(
+                            ROOT / "logs" / "watchdog_dump.log",
+                            reason=f"pid={p.pid} hb_age={age:.1f}s",
+                        )
                         _mark(f"watchdog: nhip tim cu {age:.0f}s > {WATCHDOG_SEC}s "
                               f"nhung pid={p.pid} van song -> KILL + restart")
                         _kill_tree(p.pid)
@@ -412,7 +432,13 @@ def main() -> int:
             # -> state_sync/auto-live/git NGUNG han).
             next_sync, sync_proc = spawn_sync_if_due(next_sync, sync_proc)
             kill_blocked = tail_has(ERR, KILL_BLOCKED)
+            rc_stats = HG.update_restart_counter(
+                ROOT / "logs" / "restart_counts.json",
+                fast_exit=(run_sec < FAST_EXIT_SEC and not kill_blocked),
+            )
             delay = plan_delay(run_sec, delay, kill_blocked)
+            if int(rc_stats.get("streak") or 0) >= 5 and not kill_blocked:
+                _mark(f"crash-loop streak={rc_stats['streak']} (1h={rc_stats['window_fast_exits']})")
             if kill_blocked:
                 _mark(f"turbo exit rc={rc} sau {run_sec:.0f}s — KILL-SWITCH dang chan: "
                       "bot KHONG the trade cho toi khi co nguoi xu ly "

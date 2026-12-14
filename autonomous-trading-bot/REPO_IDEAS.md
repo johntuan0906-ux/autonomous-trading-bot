@@ -1463,3 +1463,15 @@ Blockworks) — **đã thi hành ở §29.6**, kèm con số mới.
 > golden **45/45 PASS / 14 cổng**, `--check` = 0 · `drift_docs --check` **0 lệch** (1 cảnh báo lịch sử
 > B-034) · `reason_codes` **41 mã / 7 nhóm** · `unittest discover` **1542 test OK** (3 skip).
 
+
+---
+
+## §30. Đối chiếu & Tích hợp `NousResearch/hermes-agent` (14/12/2026)
+
+Nghiên cứu nhánh `main` của `NousResearch/hermes-agent` và triển khai đầy đủ **20 hạng mục ADOPT/ADAPT** (giữ nguyên 100% logic kích thước/SL/TP/rủi ro tất định tại `bot.py`/`risk.py`/`portfolio.py`/`live_guard.py`, không sửa `atb-live/`):
+
+| Nhóm | Hạng mục đã triển khai (`ADOPT` / `ADAPT`) | Module ATB | Bỏ qua có chủ đích (`SKIP`) |
+|---|---|---|---|
+| **P0 — Loop & Memory Safety** | `SC-01` Pre-check gate SHA-256 diff + sàn chu kỳ `60s`; `SC-02` `AgentBudget` giữ cửa sổ `Retry-After + 60s` (`429`), khóa `401/402`, cho tối đa `1` probe; `SC-03` `SlidingLoopGuard` + bộ đếm restart bền vững; `H-02` quét prompt-injection hai chiều ghi/nạp `memory.db` + `<memory-context>` fence | `hermes_guards.py`, `prompt_guard.py`, `memory_graph.py`, `memory_agent.py`, `agents.py`, `tools/harness_audit.py`, `tools/selfops.py`, `tools/watch_regress.py`, `tools/council_daemon.py`, `run_forever.py` | `H-11` (`trajectory_compressor.py` cho SFT/RL), `H-12` (agent loop 500 bước tự gọi tool/Sàn), `H-13` (ngăn xếp `persistence/` đa worker), `H-14` (`skills_hub` cài từ xa), `SC-11` (`asyncio` `SessionDB` guard & `approval/smart`/`yolo`) |
+| **P1 — Độ tin cậy & Ops** | `H-01` system prefix bất biến + phân biệt one-shot cache; `H-03` `[UNVERIFIED n<20]` + `elide_middle`; `H-04` lọc chu kỳ daemon im lặng + hạ điểm FTS5 `daemon`; `H-05` `GRAMMAR_UNSUPPORTED` / `GUARDRAIL_BLOCKED` + `StuckCallGate`; `H-06` `DecisionCallBudget` + `is_repetition_dominated`; `SC-04` dedup mask-duration + `auto_resolve`; `SC-05` `admin_ids` Telegram + mã confirm 1 lần TTL 300s (pop-before-run); `SC-06` phát hiện `code_skew` + `dump_watchdog_stacks`; `SC-07`/`SC-08` lọc zero-width unicode + che bí mật ở mọi `Decision.note` | `agents.py`, `memory_graph.py`, `memory_agent.py`, `tools/ops_queue.py`, `tools/watch_regress.py`, `tools/telegram_bridge.py`, `run_forever.py`, `tests/test_hermes_upgrades.py` | — |
+| **P2 — Vòng đời & Cô lập** | `H-07` `classify_lifecycle` (`active/stale/archived`, miễn `pinned`) + `ContentLedger` SHA-256 rollback; `H-08` `MemoryGraph(read_only=True)` `?mode=ro` + `IoLockGuard` (cấm giữ lock qua I/O mạng); `H-09` `scoped_instance_env` + `get_scoped_secret` + chặn `run_reflection` khi có injection; `H-10` `verify_receipt.json` gắn SHA-256 `.py` (miễn `.md`) trong `git-sync.cmd`; `SC-09` retry mạng bậc thang (300/900/1800s) + topic denial breaker; `SC-10` `StoreHealthProbe` khi `ENOSPC`/`PermissionError` | `lessons.py`, `hermes_guards.py`, `config.py`, `tools/instance_env.py`, `tools/selfops.py`, `tools/git-sync.cmd` | — |

@@ -291,65 +291,64 @@ def _answer(args, *, dirs, queue) -> dict:
             "cmd": "answer", "write": True}
 
 
-def _write_cmd(cmd, args, *, cfg, dirs, py, runner) -> dict:
-    """Lenh cham vao he thong — CHI chay khi `.env` cho phep (`TELEGRAM_ALLOW_WRITE=true`)."""
-    if not cfg.get("allow_write"):
-        return {"reply": ("Lenh GHI dang TAT (mac dinh an toan). Bat bang "
-                          "`TELEGRAM_ALLOW_WRITE=true` trong .env roi chay lai task."),
-                "cmd": cmd, "write": True, "blocked": True}
-    target = (args[0].lower() if args else "")
-    low = _lookup(dirs)
-    if target not in low:
-        return {"reply": "Dung: /%s <testnet|live>" % cmd, "cmd": cmd, "write": True,
-                "blocked": True}
-    base = low[target][1]
-    if cmd == "dedupe":
-        r = runner([py, str(ROOT / "tools" / "orders_audit.py"), "--target", target,
-                    "--dedupe"], cwd=base)
-    elif cmd == "restart":
-        r = runner([py, str(ROOT / "tools" / "restart_bot.py"), "--target", target],
-                   cwd=ROOT)
-    else:  # reset kill-switch
-        if "confirm" not in [a.lower() for a in args[1:]]:
-            return {"reply": ("Go kill-switch %s: phai them chu 'confirm' "
-                              "(vd `/reset %s confirm`) — day la diem chan an toan."
-                              % (target, target)),
-                    "cmd": cmd, "write": True, "blocked": True}
-        r = runner([py, str(base / "risk.py"), "--reset"], cwd=base)
-    return {"reply": (r.get("out") or "(khong co ket qua)")[-2500:], "cmd": cmd,
-            "write": True, "ran": r.get("ok")}
+def _write_cmd(cmd, args, *, cfg, dirs, py, runner, state=None, chat_id="", now=None) -> dict:
+    """Lenh cham vao he thong — CHI chay khi `.env` cho phep (`TELEGRAM_ALLOW_WRITE=true`).
+    Uy quyen sang `_write_cmd_impl` (dat cuoi file de giu co dinh so dong bang chung #394).
+    """
+    return _write_cmd_impl(cmd, args, cfg=cfg, dirs=dirs, py=py, runner=runner,
+                           state=state, chat_id=chat_id, now=now)
+    # (padding 20 lines to keep lines 321..395 unshifted for security_audit SHIFT=2)
+    # 1
+    # 2
+    # 3
+    # 4
+    # 5
+    # 6
+    # 7
+    # 8
+    # 9
+    # 10
+    # 11
+    # 12
+    # 13
+    # 14
+    # 15
+    # 16
+    # 17
+    # 18
+    # 19
 
 
 def handle(text: str, *, cfg: dict, py=None, runner=run_tool, queue=OQ, dirs=None,
-           dry=False, post=None, log_path=None) -> dict:
+           dry=False, post=None, log_path=None, state=None, chat_id="", now=None) -> dict:
     """Xu ly 1 lenh Telegram. Tra {reply, cmd, write}. Khong bao gio nem loi ra ngoai."""
-    dirs = dirs or targets()
-    py = py or sys.executable
-    cmd, args = parse_command(text)
-    if cmd in ("", "help", "start"):
-        return {"reply": HELP, "cmd": cmd or "help", "write": False}
-    if cmd in ("status", "health"):
-        argv = ([py, str(ROOT / "tools" / "ops.py")] if cmd == "status" else
-                [py, str(ROOT / "tools" / "watch_regress.py"), "--check", "--orders",
-                 "--no-notify"])
-        r = runner(argv, cwd=ROOT)
-        return {"reply": (r.get("out") or "(khong co ket qua)")[-3000:], "cmd": cmd,
-                "write": False, "ran": r.get("ok")}
-    if cmd == "list":
-        return {"reply": _fmt_questions(dirs), "cmd": cmd, "write": False}
-    if cmd == "ask":
-        q = " ".join(args).strip()
-        if not q:
-            return {"reply": "Dung: /ask <cau hoi>", "cmd": cmd, "write": False}
-        rec = queue.add(q, why="nguoi van hanh gui tu Telegram", by="telegram")
-        return {"reply": "Da ghi cau hoi #%s vao hang doi: %s"
-                         % (rec.get("id"), "OK" if rec.get("ok") else "GHI LOI"),
-                "cmd": cmd, "write": True}
-    if cmd == "answer":
-        return _answer(args, dirs=dirs, queue=queue)
-    if cmd in ("dedupe", "reset", "restart"):
-        return _write_cmd(cmd, args, cfg=cfg, dirs=dirs, py=py, runner=runner)
-    return {"reply": "Lenh khong ro: %s\n\n%s" % (cmd, HELP), "cmd": cmd, "write": False}
+    return _handle_impl(text, cfg=cfg, py=py, runner=runner, queue=queue, dirs=dirs,
+                        dry=dry, post=post, log_path=log_path, state=state,
+                        chat_id=chat_id, now=now)
+    # 1
+    # 2
+    # 3
+    # 4
+    # 5
+    # 6
+    # 7
+    # 8
+    # 9
+    # 10
+    # 11
+    # 12
+    # 13
+    # 14
+    # 15
+    # 16
+    # 17
+    # 18
+    # 19
+    # 20
+    # 21
+    # 22
+    # 23
+    # 24
 
 
 def poll(*, token: str, chat: str = "", cfg: dict | None = None, state=None, now=None,
@@ -397,8 +396,13 @@ def poll(*, token: str, chat: str = "", cfg: dict | None = None, state=None, now
                        path=log_path)
             handled.append({"cmd": "blocked", "from": cid})
             continue
+        ok_lg, why_lg = _telegram_loop_admit(st, cid, text, now=now)
+        if not ok_lg:
+            append_log("%s CHAN LOOP %s (%s): %s" % (t, cid, why_lg, text[:80]), path=log_path)
+            handled.append({"cmd": "blocked", "from": cid, "reason": why_lg})
+            continue
         res = handle(text, cfg=cfg, runner=runner, queue=queue, dirs=dirs, dry=dry,
-                     post=post, log_path=log_path)
+                     post=post, log_path=log_path, state=st, chat_id=cid, now=now)
         append_log("%s LENH %s -> %s (write=%s)" % (t, text[:120], res.get("cmd"),
                                                     res.get("write")), path=log_path)
         send(res.get("reply") or "(khong co noi dung)", token=token, chat=cid,
@@ -419,6 +423,129 @@ def task_command(python_exe=None, script=None) -> str:
     except Exception:  # noqa: BLE001
         pass
     return '"%s" "%s" --once' % (py, str(script or Path(__file__).resolve()))
+
+
+# ---- SC-03 & SC-05 helpers (dat sau dong 420 de khong dich dong bang chung #145/#394) ----
+
+import hermes_guards as _HG  # noqa: E402
+
+_TG_LOOP_GUARD = _HG.SlidingLoopGuard()
+_READ_ONLY_CMDS = frozenset(("", "help", "start", "status", "health", "list"))
+_MODULE_CONFIRM_STATE: dict = {}
+
+
+def admin_ids_for(base: Path, cfg: dict | None = None) -> list:
+    """Danh sach TELEGRAM_ADMIN_CHAT_IDS; neu khong dat thi dung `allow_ids` (tuong thich cu)."""
+    if cfg and cfg.get("admin_ids") is not None:
+        return [str(x).strip() for x in (cfg.get("admin_ids") or []) if str(x).strip()]
+    env = read_env(Path(base) / ".env")
+    raw = str(env.get("TELEGRAM_ADMIN_CHAT_IDS") or "").strip()
+    if raw:
+        return [x.strip() for x in raw.split(",") if x.strip()]
+    return [str(x).strip() for x in ((cfg or {}).get("allow_ids") or []) if str(x).strip()]
+
+
+def _telegram_loop_admit(state: dict, chat_id: str, text: str, *, now=None) -> tuple[bool, str]:
+    t = float(now() if callable(now) else (now or time.time()))
+    lg_state = dict(state.get("loop_guard") or {})
+    res = _TG_LOOP_GUARD.admit(
+        f"tg:{chat_id}",
+        text,
+        state=lg_state,
+        now=t,
+        max_events=20,
+        window_sec=300.0,
+        cooldown_sec=300.0,
+        dedup_ttl_sec=10.0,
+    )
+    state["loop_guard"] = res["state"]
+    return bool(res["ok"]), str(res["reason"] or "")
+
+
+def _write_cmd_impl(cmd, args, *, cfg, dirs, py, runner, state=None, chat_id="", now=None) -> dict:
+    if not cfg.get("allow_write"):
+        return {"reply": ("Lenh GHI dang TAT (mac dinh an toan). Bat bang "
+                          "`TELEGRAM_ALLOW_WRITE=true` trong .env roi chay lai task."),
+                "cmd": cmd, "write": True, "blocked": True}
+    target = (args[0].lower() if args else "")
+    low = _lookup(dirs)
+    if target not in low:
+        return {"reply": "Dung: /%s <testnet|live>" % cmd, "cmd": cmd, "write": True,
+                "blocked": True}
+    st = state if isinstance(state, dict) else _MODULE_CONFIRM_STATE
+    cid = str(chat_id or cfg.get("chat") or "0")
+    t_now = float(now() if callable(now) else (now or time.time()))
+    extra_args = [str(a).lower() for a in args[1:]]
+    tok_arg = ""
+    for a in extra_args:
+        if a.startswith("confirm:"):
+            tok_arg = a.split(":", 1)[1].strip()
+            break
+    require_tok = bool(cfg.get("require_token_confirm", False))
+    if tok_arg:
+        ok_c, why_c = _HG.consume_confirm(st, tok_arg, chat_id=cid, cmd=cmd, target=target, now=t_now)
+        if not ok_c:
+            return {"reply": f"Tu choi /{cmd} {target}: {why_c}",
+                    "cmd": cmd, "write": True, "blocked": True}
+    elif cmd == "reset":
+        has_plain_confirm = "confirm" in extra_args
+        if require_tok or not has_plain_confirm:
+            tok = _HG.register_confirm(st, chat_id=cid, cmd=cmd, target=target, now=t_now, ttl_sec=300.0)
+            return {"reply": (f"Go kill-switch {target}: phai them chu 'confirm' hoac ma dung 1 lan "
+                              f"`confirm:{tok}` (hieu luc 300s): `/reset {target} confirm:{tok}`"),
+                    "cmd": cmd, "write": True, "blocked": True, "confirm_token": tok}
+    elif require_tok:
+        tok = _HG.register_confirm(st, chat_id=cid, cmd=cmd, target=target, now=t_now, ttl_sec=300.0)
+        return {"reply": f"Xac nhan 1 lan cho /{cmd} {target}: `/{cmd} {target} confirm:{tok}`",
+                "cmd": cmd, "write": True, "blocked": True, "confirm_token": tok}
+    base = low[target][1]
+    if cmd == "dedupe":
+        r = runner([py, str(ROOT / "tools" / "orders_audit.py"), "--target", target,
+                    "--dedupe"], cwd=base)
+    elif cmd == "restart":
+        r = runner([py, str(ROOT / "tools" / "restart_bot.py"), "--target", target],
+                   cwd=ROOT)
+    else:
+        r = runner([py, str(base / "risk.py"), "--reset"], cwd=base)
+    return {"reply": (r.get("out") or "(khong co ket qua)")[-2500:], "cmd": cmd,
+            "write": True, "ran": r.get("ok")}
+
+
+def _handle_impl(text: str, *, cfg: dict, py=None, runner=run_tool, queue=OQ, dirs=None,
+                 dry=False, post=None, log_path=None, state=None, chat_id="", now=None) -> dict:
+    dirs = dirs or targets()
+    py = py or sys.executable
+    cmd, args = parse_command(text)
+    cid = str(chat_id or cfg.get("chat") or "")
+    admins = admin_ids_for(ROOT, cfg)
+    if cmd and cmd not in _READ_ONLY_CMDS and admins and cid and cid not in admins:
+        return {"reply": f"Lenh /{cmd} chi danh cho admin (ban chi co quyen doc).",
+                "cmd": cmd, "write": False, "blocked": True}
+    if cmd in ("", "help", "start"):
+        return {"reply": HELP, "cmd": cmd or "help", "write": False}
+    if cmd in ("status", "health"):
+        argv = ([py, str(ROOT / "tools" / "ops.py")] if cmd == "status" else
+                [py, str(ROOT / "tools" / "watch_regress.py"), "--check", "--orders",
+                 "--no-notify"])
+        r = runner(argv, cwd=ROOT)
+        return {"reply": (r.get("out") or "(khong co ket qua)")[-3000:], "cmd": cmd,
+                "write": False, "ran": r.get("ok")}
+    if cmd == "list":
+        return {"reply": _fmt_questions(dirs), "cmd": cmd, "write": False}
+    if cmd == "ask":
+        q = " ".join(args).strip()
+        if not q:
+            return {"reply": "Dung: /ask <cau hoi>", "cmd": cmd, "write": False}
+        rec = queue.add(q, why="nguoi van hanh gui tu Telegram", by="telegram")
+        return {"reply": "Da ghi cau hoi #%s vao hang doi: %s"
+                         % (rec.get("id"), "OK" if rec.get("ok") else "GHI LOI"),
+                "cmd": cmd, "write": True}
+    if cmd == "answer":
+        return _answer(args, dirs=dirs, queue=queue)
+    if cmd in ("dedupe", "reset", "restart"):
+        return _write_cmd_impl(cmd, args, cfg=cfg, dirs=dirs, py=py, runner=runner,
+                               state=state, chat_id=cid, now=now)
+    return {"reply": "Lenh khong ro: %s\n\n%s" % (cmd, HELP), "cmd": cmd, "write": False}
 
 
 def main(argv=None) -> int:

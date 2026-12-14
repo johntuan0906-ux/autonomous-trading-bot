@@ -7,6 +7,10 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
+**Triển khai 20 hạng mục `NousResearch/hermes-agent` & hoàn tất phần Qwen bỏ dở (14/12/2026 — TESTNET only, `atb-live/` 0 sửa đổi)**:
+- **Phần Qwen**: nâng cấp [tools/learner_refit.py](tools/learner_refit.py) (`pair_trades_rich`, `sample_weights` với `--half-life-days` nhân quả từng fold & `--r-weight`, `blocked_avg_r`/`allowed_avg_r`) + 7 test trong `tests/test_learner_refit.py::TestTimeDecayVaRWeight`; chạy sweep offline report-only 20 cấu hình (TESTNET tốt nhất `hl=0, rw=True, tune=True` logloss `0.6983` vs `0.8149`; LIVE read-only tốt nhất `hl=3.0, rw=False, tune=True` `0.6701` vs `0.6825`; mọi cấu hình `tune=True` đều có `n_blocked_test=0` → giữ nguyên **chưa `--write`**); thêm `.qwen/` vào `.gitignore` và `QWENCLOUD_SKIP_MODELS=qwencloud/qwen4-max` vào `.env` TESTNET. Check BTC/USDT `1h` đóng lúc `2026-12-14 01:00 UTC` có `atr_pct=0.77% < 2.00%`, đủ điều kiện mở lại TESTNET khi người vận hành chạy `tools/restart_bot.py --target testnet --reset`.
+- **20 hạng mục Hermes (`H-01`..`H-10`, `SC-01`..`SC-10`)**: tạo [hermes_guards.py](hermes_guards.py) cùng nâng cấp `prompt_guard.py`, `memory_graph.py`, `memory_agent.py`, `agents.py`, `config.py`, `lessons.py`, `run_forever.py`, `tools/{ops_queue,watch_regress,council_daemon,telegram_bridge,selfops,harness_audit,instance_env}.py`, `tools/git-sync.cmd`, khóa bằng [tests/test_hermes_upgrades.py](tests/test_hermes_upgrades.py). Giữ nguyên toàn bộ `bot.py`, `risk.py`, `portfolio.py`, `live_guard.py` (không đưa agent tool loop/LLM approval vào phần tiền).
+
 **HỘI ĐỒNG (03/12/2026)**: Council vẫn ở chế độ advisory/shadow. Cấu hình có các route Copilot CLI,
 Antigravity, Qwen, Muse và local; xác minh phiếu mới nhất bằng `python agents.py --council-health --hours 48`.
 Các thay đổi code/cấu hình LIVE chưa được nạp vào tiến trình đang chạy; chỉ restart an toàn khi flat.

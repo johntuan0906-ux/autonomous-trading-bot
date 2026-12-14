@@ -29,6 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import atomic  # noqa: E402
+import hermes_guards as HG  # noqa: E402
+
+_STORE_HEALTH = HG.StoreHealthProbe(throttle_sec=60.0)
 
 OPEN_PATH = "logs/ops_questions.json"
 DONE_PATH = "logs/ops_queue.json"
@@ -76,43 +79,47 @@ def _read_list(p: Path) -> list:
 
 
 def _write_list(p: Path, items: list) -> bool:
-    """Ghi nguyen tu (tmp + fsync + replace) — khong lam hong file khi crash."""
+    """Ghi nguyen tu (tmp + fsync + replace) — co StoreHealthProbe giam spam loi o dia (`SC-10`)."""
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         atomic.write_json_atomic(p, items, indent=1)
+        _STORE_HEALTH.note_recovered()
         return True
     except OSError as e:
-        # (26/10) Loi ghi KHONG duoc im lang (truoc day `return False` trong thinh lang).
-        print("[LOI] khong ghi duoc hang doi %s: %s" % (p, str(e)[:120]),
-              file=sys.stderr)
+        can_log = _STORE_HEALTH.should_attempt_write()
+        first = _STORE_HEALTH.note_error(e)
+        if first or can_log or not _STORE_HEALTH.is_store_error(e):
+            print("[LOI] khong ghi duoc hang doi %s: %s" % (p, str(e)[:120]),
+                  file=sys.stderr)
         return False
 
 
 def add(question: str, *, why: str = "", options=(), priority: str = "normal",
         cfg=None, open_path=None, now=None, by: str = "agent") -> dict:
-    """Them 1 cau hoi DANG CHO. Tra ban ghi da them (co `id`).
-
-    (01/11) CHONG TRUNG: neu cau hoi Y NGUYEN (cung chuoi `question`) dang OPEN thi
-    KHONG them dong moi — chi tang `n_repeat` + cap nhat `last_ts`. Do that: hang doi
-    LIVE co **90 cau OPEN**, trong do **88 dong y nguyen** "1 cap lenh bao ve TRUNG ->
-    gom lai" (1 cau/gio trong 4,5 ngay) ⇒ nguoi van hanh khong doc duoc hang doi, hoi
-    dong bi hoi lai cung 1 cau, va `--check` bao "ton dong > 24h" lien tuc. Giu `ts` GOC
-    (khong lam moi) de quy tac ton dong van hoat dong, va giu 1 dong duy nhat de doc.
-    """
+    """Them 1 cau hoi DANG CHO. Dedup ca chuoi Y NGUYEN lan chu ky mask-duration (`SC-04`)."""
     o, _ = _paths(cfg, open_path, None)
     items = _read_list(o)
     ts = float(now() if callable(now) else time.time())
     q = str(question)[:400]
+    scope = str(Path(o).parent.parent.name or "root")
+    sig = HG.incident_signature(scope, q)
     for x in items:
-        if (isinstance(x, dict) and str(x.get("status") or "OPEN") == "OPEN"
-                and str(x.get("question")) == q):
+        if not isinstance(x, dict) or str(x.get("status") or "OPEN") != "OPEN":
+            continue
+        x_q = str(x.get("question") or "")
+        x_sig = str(x.get("sig") or "") or HG.incident_signature(scope, x_q)
+        if x_q == q or x_sig == sig:
             x["n_repeat"] = int(x.get("n_repeat") or 1) + 1
             x["last_ts"] = ts
+            x["question"] = q
+            x["sig"] = sig
+            if why:
+                x["why"] = str(why)[:600]
             ok = _write_list(o, items)
             return {"ok": ok, "path": str(o), "duplicate": True, **x}
     ids = [int(x.get("id") or 0) for x in items if isinstance(x, dict)]
     rec = {"id": (max(ids) + 1) if ids else 1,
-           "ts": ts,
+           "ts": ts, "sig": sig,
            "question": q, "why": str(why)[:600],
            "options": [str(x)[:120] for x in (options or [])],
            "priority": str(priority if priority in PRIORITIES else "normal"),
@@ -120,6 +127,44 @@ def add(question: str, *, why: str = "", options=(), priority: str = "normal",
     items.append(rec)
     ok = _write_list(o, items)
     return {"ok": ok, "path": str(o), **rec}
+
+
+def auto_resolve(match_text: str = "", *, sig: str = "", by: str = "auto_resolve",
+                 reason: str = "van de da tu hoi phuc", cfg=None,
+                 open_path=None, done_path=None, now=None) -> list:
+    """Tu dong dong cau hoi OPEN khi incident da xanh tro lai (`SC-04`)."""
+    o, d = _paths(cfg, open_path, done_path)
+    items = _read_list(o)
+    if not items:
+        return []
+    t = float(now() if callable(now) else time.time())
+    resolved, keep = [], []
+    want_prefix = str(match_text or "").strip().lower()
+    want_sig = str(sig or "").strip()
+    for x in items:
+        if not isinstance(x, dict):
+            continue
+        q_low = str(x.get("question") or "").lower()
+        hit = bool(want_sig and str(x.get("sig") or "") == want_sig) or bool(
+            want_prefix and want_prefix in q_low
+        )
+        if hit and str(x.get("status") or "OPEN") == "OPEN":
+            closed = dict(x)
+            closed.update({
+                "status": "AUTO_RESOLVED",
+                "answer": str(reason)[:600],
+                "answered_ts": t,
+                "answered_by": str(by)[:40],
+            })
+            resolved.append(closed)
+        else:
+            keep.append(x)
+    if resolved:
+        hist = _read_list(d)
+        hist.extend(resolved)
+        _write_list(o, keep)
+        _write_list(d, hist)
+    return resolved
 
 
 def open_items(cfg=None, open_path=None) -> list:

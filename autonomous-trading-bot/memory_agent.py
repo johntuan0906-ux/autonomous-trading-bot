@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 
+import hermes_guards as HG
+import prompt_guard
 from memory_graph import DB_PATH, ROOT, MemoryGraph, observe
 
 EPISODIC, SEMANTIC, PROCEDURAL = "episodic", "semantic", "procedural"
@@ -141,7 +143,7 @@ class ReflectionEngine:
         return self.mem.search(REFLECTION, None, limit)
 # ===AGENT2B===
 
-    def analyze_logs(self, max_lines: int = 400) -> dict:
+    def analyze_logs(self, max_lines: int = 400, *, persist_empty: bool = False) -> dict:
         """Tự trích insight từ logs/*.log (SL hits, strategy WR, lỗi) -> memories."""
         logdir = ROOT / "logs"
         mistakes, lessons, patterns, decisions = [], [], [], []
@@ -174,6 +176,9 @@ class ReflectionEngine:
                 lessons.append(f"strategy {strat} WR {avg:.0f}% -> hạ ưu tiên")
             elif avg >= 65:
                 decisions.append(f"tăng ưu tiên strategy {strat} (WR {avg:.0f}%)")
+        if not persist_empty and not (mistakes or lessons or patterns or decisions):
+            return {"skipped": "silent_run", "mistakes": [], "lessons": [],
+                    "patterns": [], "decisions": []}
         return self.reflect(content=f"auto-analyze logs: {len(strat_wr)} strat, "
                                     f"{sum(sl_hits.values())} SL hits",
                             mistakes=mistakes[:12], lessons=lessons[:8],
@@ -242,24 +247,44 @@ class ContextEngine:
                 "skills": self.learn.list_skills(6),
                 "prefs": self.mem.get_by_tags(["user-preference"])[:5]}
 
-    def build_context(self, query: str = "", limit: int = 12) -> str:
-        """Trả text ngắn (~20-40 dòng) thay vì phải đọc lại nhiều file nguồn."""
+    def build_context(self, query: str = "", limit: int = 12,
+                      max_chars: int = 6000, fence: bool = True) -> str:
+        """Trả text ngắn (~20-40 dòng) đã quét threat hai chiều, gắn nhãn epistemic và bọc fence."""
         ctx = self.get_context(query, limit)
         out = ["## MEMORY CONTEXT" + (f' (query="{query}")' if query else "")]
+
+        def _render_entry(title: str, raw: str, tags=()) -> tuple[str, str]:
+            tset = {str(t).lower() for t in (tags or [])}
+            sc = prompt_guard.scan_memory_text(f"{title}\n{raw}", allow_imperative=False)
+            if "threat-blocked" in tset or sc["blocked"]:
+                why = ",".join(sc["threat_reasons"] or ["threat-blocked"])
+                blk = f"[BLOCKED: {why}]"
+                return blk, blk
+            t_clean, _ = prompt_guard.clean_text(title, max_len=90)
+            c_clean, _ = prompt_guard.clean_text(raw, max_len=160)
+            nm = re.search(r"\bn\s*[=:]\s*(\d+)", f"{t_clean} {c_clean}", re.IGNORECASE)
+            if nm and int(nm.group(1)) < 20:
+                c_clean = f"[UNVERIFIED n<20] {c_clean}"
+            return t_clean, c_clean
+
         if ctx["relevant"]:
             out.append("### Relevant")
             for m in ctx["relevant"]:
-                out.append(f"- [{m['type']}] {m['title'][:90]} :: {str(m['content'])[:120]}")
+                tt, cc = _render_entry(str(m.get("title") or ""), str(m.get("content") or ""), m.get("tags") or [])
+                out.append(f"- [{m['type']}] {tt} :: {cc}")
         if ctx["skills"]:
             out.append("### Skills")
             for s in ctx["skills"][:6]:
-                out.append(f"- {s.get('name')}: {str(s.get('description'))[:80]} "
+                sname, sdesc = _render_entry(str(s.get("name") or ""), str(s.get("description") or ""))
+                out.append(f"- {sname}: {sdesc} "
                            f"(used={s.get('usage_count')}, sr={s.get('success_rate')})")
         if ctx["prefs"]:
             out.append("### Prefs")
             for p in ctx["prefs"]:
-                out.append(f"- {str(p['content'])[:100]}")
-        return "\n".join(out)
+                _, pclean = _render_entry("pref", str(p.get("content") or ""), p.get("tags") or [])
+                out.append(f"- {pclean}")
+        body = HG.elide_middle("\n".join(out), max_chars, marker="\n...(cat bot)...\n")
+        return prompt_guard.fence_memory_context(body) if fence else body
 
 
 class DreamEngine:

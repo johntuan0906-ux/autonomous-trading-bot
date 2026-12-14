@@ -15,11 +15,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-from indicators import market_regime, technical_score
+from indicators import (
+    inside_bar_fakey,
+    market_regime,
+    parallel_channel_bounce,
+    parse_tf_ms,
+    technical_score,
+    to_epoch_ms,
+    trend_quality_gate,
+)
 from learner import signal_score_100, structure_score
 from strategy import classify_strategy
 from trade_mgmt import FEE_ROUNDTRIP_PCT, SLIPPAGE_PCT, manage, new_trade, trade_result
@@ -45,6 +56,186 @@ VARIANTS: dict[str, dict] = {
     "V6_hep_4_8": dict(sl_mult=4.0, tp_mult=8.0, partial_at_r=1.0,
                        partial_pct=0.3, be_at_r=0.0, trail_atr_mult=0.0),
 }
+
+
+_HEADER_ALIASES = frozenset({
+    "ts", "timestamp", "open_time", "opentime", "time", "datetime", "date",
+    "open", "o", "high", "h", "low", "l", "close", "c", "volume", "vol", "v",
+    "ticker", "symbol", "pair",
+})
+
+
+def _detect_csv_layout(path: Path) -> tuple[str, bool, int]:
+    """Phat hien delimiter, header hay headerless, va so dong comment dau file."""
+    skip_rows = 0
+    first_line = ""
+    with path.open("r", encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            s = ln.strip()
+            if not s or s.startswith("#") or s.startswith("//"):
+                skip_rows += 1
+                continue
+            first_line = s
+            break
+    if not first_line:
+        raise ValueError(f"Empty CSV/ASCII file: {path}")
+    for cand in (",", "\t", ";"):
+        if cand in first_line:
+            sep = cand
+            parts = [p.strip() for p in first_line.split(cand)]
+            break
+    else:
+        sep = r"\s+"
+        parts = first_line.split()
+    has_header = any(p.lower().strip('"').strip("'") in _HEADER_ALIASES for p in parts)
+    return sep, has_header, skip_rows
+
+
+def load_csv_klines(
+    path: str | os.PathLike,
+    *,
+    timeframe: str | None = None,
+    drop_forming: bool = True,
+    now_ms: int | None = None,
+) -> pd.DataFrame:
+    """Nap du lieu lich su CSV/ASCII chuan UTC-ms (ho tro CSV co header, Binance Vision 12 cot, AmiBroker ASCII)."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(f"CSV/ASCII file not found: {p}")
+
+    sep, has_header, skip_rows = _detect_csv_layout(p)
+    read_kw: dict = {"sep": sep, "skiprows": skip_rows, "comment": "#"}
+    if sep == r"\s+":
+        read_kw["engine"] = "python"
+
+    if has_header:
+        raw = pd.read_csv(p, **read_kw)
+        col_map: dict[str, str] = {}
+        for col in raw.columns:
+            norm = re.sub(r"[^a-z0-9_]", "", str(col).strip().lower())
+            col_map.setdefault(norm, col)
+
+        ts_col = next(
+            (col_map[k] for k in ("ts", "timestamp", "open_time", "opentime", "datetime") if k in col_map),
+            None,
+        )
+        if ts_col is not None:
+            ts_series = raw[ts_col]
+        elif "date" in col_map and "time" in col_map:
+            ts_series = raw[col_map["date"]].astype(str).str.strip() + " " + raw[col_map["time"]].astype(str).str.strip()
+        elif "date" in col_map:
+            ts_series = raw[col_map["date"]]
+        elif "time" in col_map:
+            ts_series = raw[col_map["time"]]
+        else:
+            raise ValueError(f"Cannot locate timestamp/date column in {p}: {list(raw.columns)}")
+
+        def _pick(keys: tuple[str, ...]) -> pd.Series | None:
+            for k in keys:
+                if k in col_map:
+                    return raw[col_map[k]]
+            return None
+
+        o_s = _pick(("open", "o"))
+        h_s = _pick(("high", "h"))
+        l_s = _pick(("low", "l"))
+        c_s = _pick(("close", "c"))
+        v_s = _pick(("volume", "vol", "v"))
+        if any(s is None for s in (o_s, h_s, l_s, c_s)):
+            raise ValueError(f"Missing OHLC column(s) in {p}: {list(raw.columns)}")
+    else:
+        raw = pd.read_csv(p, header=None, **read_kw)
+        if raw.shape[1] < 5:
+            raise ValueError(f"Need >= 5 columns in headerless file {p}, got {raw.shape[1]}")
+        idx = 0
+        c0 = str(raw.iloc[0, 0]).strip()
+        # AmiBroker ASCII co the co cot Ticker dau tien (vd BTCUSDT,2026-12-01,00:15:00,...)
+        if re.match(r"^[A-Za-z][A-Za-z0-9_/\-:]*$", c0) and not re.match(r"^\d{4}[-/]\d{2}[-/]\d{2}", c0):
+            idx = 1
+        if idx + 1 < raw.shape[1] and re.search(r"[-/]", str(raw.iloc[0, idx])) and ":" in str(raw.iloc[0, idx + 1]):
+            ts_series = raw.iloc[:, idx].astype(str).str.strip() + " " + raw.iloc[:, idx + 1].astype(str).str.strip()
+            ohlc_start = idx + 2
+        else:
+            ts_series = raw.iloc[:, idx]
+            ohlc_start = idx + 1
+        if ohlc_start + 4 > raw.shape[1]:
+            raise ValueError(f"Not enough OHLC columns in {p}")
+        o_s = raw.iloc[:, ohlc_start]
+        h_s = raw.iloc[:, ohlc_start + 1]
+        l_s = raw.iloc[:, ohlc_start + 2]
+        c_s = raw.iloc[:, ohlc_start + 3]
+        v_s = raw.iloc[:, ohlc_start + 4] if ohlc_start + 4 < raw.shape[1] else pd.Series(0.0, index=raw.index)
+
+    ts_ms = to_epoch_ms(ts_series)
+    o = pd.to_numeric(o_s, errors="coerce").to_numpy(dtype=np.float64)
+    h = pd.to_numeric(h_s, errors="coerce").to_numpy(dtype=np.float64)
+    l = pd.to_numeric(l_s, errors="coerce").to_numpy(dtype=np.float64)
+    c = pd.to_numeric(c_s, errors="coerce").to_numpy(dtype=np.float64)
+    v = (
+        pd.to_numeric(v_s, errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
+        if v_s is not None
+        else np.zeros(len(ts_ms), dtype=np.float64)
+    )
+
+    valid = (
+        (ts_ms > 0)
+        & np.isfinite(o) & np.isfinite(h) & np.isfinite(l) & np.isfinite(c) & np.isfinite(v)
+        & (o > 0) & (h > 0) & (l > 0) & (c > 0)
+        & (h >= l) & (v >= 0)
+    )
+    out = pd.DataFrame({
+        "_ts_ms": ts_ms[valid],
+        "open": o[valid],
+        "high": h[valid],
+        "low": l[valid],
+        "close": c[valid],
+        "volume": v[valid],
+    })
+    out = out.drop_duplicates(subset=["_ts_ms"], keep="last").sort_values("_ts_ms").reset_index(drop=True)
+
+    if drop_forming and timeframe and not out.empty:
+        tf_ms = parse_tf_ms(timeframe)
+        ref_now = int(now_ms if now_ms is not None else pd.Timestamp.now(tz="UTC").timestamp() * 1000)
+        out = out[(out["_ts_ms"] + tf_ms) <= ref_now].reset_index(drop=True)
+
+    if out.empty:
+        raise ValueError(f"No valid closed klines remaining after cleaning: {p}")
+
+    out["ts"] = pd.to_datetime(out.pop("_ts_ms"), unit="ms")
+    return out[["ts", "open", "high", "low", "close", "volume"]]
+
+
+def resolve_csv_for_symbol(
+    symbol: str,
+    csv_path: str = "",
+    csv_dir: str = "",
+    timeframe: str = "15m",
+) -> Path | None:
+    """Tim file CSV/ASCII tuong ung voi `symbol` trong `csv_path` hoac `csv_dir`."""
+    if csv_path:
+        p = Path(csv_path)
+        if not p.is_file():
+            raise FileNotFoundError(f"CSV file not found: {p}")
+        return p
+    if not csv_dir:
+        return None
+    d = Path(csv_dir)
+    if not d.is_dir():
+        raise FileNotFoundError(f"CSV directory not found: {d}")
+    raw = symbol.replace("/", "").split(":")[0].upper()
+    base = symbol.split("/")[0].upper()
+    tf = str(timeframe or "").strip().lower()
+    candidates = [
+        f"{raw}_{tf}.csv", f"{raw}-{tf}.csv", f"{raw}.csv",
+        f"{raw}_{tf}.txt", f"{raw}.txt",
+        f"{base}_{tf}.csv", f"{base}.csv",
+    ]
+    by_lower = {f.name.lower(): f for f in d.iterdir() if f.is_file()}
+    for name in candidates:
+        hit = by_lower.get(name.lower())
+        if hit is not None:
+            return hit
+    return None
 
 
 def fetch_klines(symbol: str, timeframe: str = "5m", days: int = 30,
@@ -75,23 +266,41 @@ def fetch_klines(symbol: str, timeframe: str = "5m", days: int = 30,
 
 def build_signals(df: pd.DataFrame, atr_period: int = 14, min_alpha: float = 0.05,
                   min_score100: float = 0.0, warmup: int = 210,
-                  window: int = 220) -> list[dict]:
-    """Duyet tung nen: technical_score tren cua so truot -> tin hieu.
+                  window: int = 220, mode: str = "baseline") -> list[dict]:
+    """Duyet tung nen: technical_score (hoac che do R&D) tren cua so truot -> tin hieu.
 
     Entry = open cua nen ke tiep (tranh look-ahead).
     """
     out: list[dict] = []
     n = len(df)
+    mode_l = str(mode or "baseline").strip().lower()
     for i in range(warmup, n - 1):
         sub = df.iloc[max(0, i - window + 1):i + 1]
         try:
             t = technical_score(sub, atr_period)
         except Exception:
             continue
-        alpha = float(t.get("score", 0.0))
-        if abs(alpha) < min_alpha:
-            continue
+        if mode_l == "fakey":
+            fk = inside_bar_fakey(sub)
+            sig = int(fk.get("signal") or 0)
+            if sig == 0:
+                continue
+            alpha = 0.60 * float(sig)
+        elif mode_l == "channel_bounce":
+            ch = parallel_channel_bounce(sub)
+            sig = int(ch.get("signal") or 0)
+            if sig == 0:
+                continue
+            alpha = 0.60 * float(sig)
+        else:
+            alpha = float(t.get("score", 0.0))
+            if abs(alpha) < min_alpha:
+                continue
         direction = "LONG" if alpha > 0 else "SHORT"
+        if mode_l == "st_adx":
+            blocked, _ = trend_quality_gate(direction, t, use_supertrend=True, adx_min=25.0)
+            if blocked:
+                continue
         d = 1.0 if direction == "LONG" else -1.0
         try:
             st = structure_score(sub)
@@ -115,14 +324,19 @@ def build_signals(df: pd.DataFrame, atr_period: int = 14, min_alpha: float = 0.0
             btc_align=True)
         if min_score100 > 0 and sc["total"] < min_score100:
             continue
-        strat = classify_strategy(
-            direction, regime=reg_name, struct=float(st.get("struct", 0.0)),
-            bos=str(st.get("bos", "NONE")), retest=False,
-            sweep=bool(t.get("sweep")), sweep_bias=float(t.get("sweep_bias") or 0.0),
-            near_sr=t.get("near_sr"),
-            pattern_bias=float(t.get("pattern_bias") or 0.0),
-            vol_confirm=bool(t.get("vol_confirm")), htf=0,
-            rsi=float(t.get("rsi") or 50.0))
+        if mode_l == "fakey":
+            strat = "PA_INSIDE_BAR_FAKEY"
+        elif mode_l == "channel_bounce":
+            strat = "PA_CHANNEL_BOUNCE"
+        else:
+            strat = classify_strategy(
+                direction, regime=reg_name, struct=float(st.get("struct", 0.0)),
+                bos=str(st.get("bos", "NONE")), retest=False,
+                sweep=bool(t.get("sweep")), sweep_bias=float(t.get("sweep_bias") or 0.0),
+                near_sr=t.get("near_sr"),
+                pattern_bias=float(t.get("pattern_bias") or 0.0),
+                vol_confirm=bool(t.get("vol_confirm")), htf=0,
+                rsi=float(t.get("rsi") or 50.0))
         out.append({"i": i, "direction": direction, "alpha": round(alpha, 4),
                     "atr": float(t.get("atr") or 0.0),
                     "entry": float(df["open"].iloc[i + 1]),
@@ -328,24 +542,36 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--symbols", default=",".join(SYMBOLS))
     ap.add_argument("--risk", type=float, default=0.005, help="risk/lệnh (0.005 = 0.5%)")
     ap.add_argument("--balance", type=float, default=1000.0)
+    ap.add_argument("--csv", default="", help="duong dan file CSV/ASCII cho 1 symbol (0 API)")
+    ap.add_argument("--csv-dir", default="", help="thu muc chua file <SYMBOL>_<TF>.csv (0 API)")
+    ap.add_argument("--mode", default="baseline",
+                    choices=("baseline", "fakey", "channel_bounce", "st_adx"),
+                    help="che do sinh tin hieu backtest")
     ap.add_argument("--out", default="logs/backtest_result.json")
     args = ap.parse_args(argv)
 
-    try:
-        import ccxt  # type: ignore
-        ex = ccxt.binance({"options": {"defaultType": "future"}, "enableRateLimit": True})
-    except Exception as exc:  # pragma: no cover
-        print(f"[FAIL] khong import duoc ccxt: {exc}")
-        return 2
-
+    ex = None
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
     frames: dict[str, pd.DataFrame] = {}
     for sym in symbols:
         try:
-            df = fetch_klines(sym, args.tf, args.days, exchange=ex)
+            csv_file = resolve_csv_for_symbol(sym, args.csv, args.csv_dir, args.tf)
+            if csv_file is not None:
+                df = load_csv_klines(csv_file, timeframe=args.tf)
+                src_tag = f"CSV {csv_file.name}"
+            else:
+                if ex is None:
+                    try:
+                        import ccxt  # type: ignore
+                        ex = ccxt.binance({"options": {"defaultType": "future"}, "enableRateLimit": True})
+                    except Exception as exc:  # pragma: no cover
+                        print(f"[FAIL] khong import duoc ccxt: {exc}")
+                        return 2
+                df = fetch_klines(sym, args.tf, args.days, exchange=ex)
+                src_tag = f"{args.days} ngay"
             if len(df) > 300:
                 frames[sym] = df
-                print(f"[OK] {sym}: {len(df)} nen ({args.tf}, {args.days} ngay)")
+                print(f"[OK] {sym}: {len(df)} nen ({args.tf}, {src_tag})")
             else:
                 print(f"[SKIP] {sym}: chi {len(df)} nen")
         except Exception as exc:
@@ -359,7 +585,7 @@ def main(argv: list[str] | None = None) -> int:
     full: dict = {}
     sig_cache: dict[str, list[dict]] = {}
     for sym, df in frames.items():
-        sigs = build_signals(df, min_alpha=args.min_alpha, min_score100=args.score)
+        sigs = build_signals(df, min_alpha=args.min_alpha, min_score100=args.score, mode=args.mode)
         for s in sigs:
             s["symbol"] = sym
         sig_cache[sym] = sigs
@@ -382,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
         full[name] = {"stats": st, "verdict": v, "by_pair": per_sym}
 
     print("\n" + "=" * 96)
-    print(f"BACKTEST {args.tf} | {args.days} ngay | min_alpha={args.min_alpha} "
+    print(f"BACKTEST {args.tf} | mode={args.mode} | {args.days} ngay | min_alpha={args.min_alpha} "
           f"| score>={args.score} | risk={args.risk:.2%}")
     print("=" * 96)
     hdr = (f"{'variant':24} {'n':>5} {'WR%':>6} {'PF':>6} {'E(R)':>7} "

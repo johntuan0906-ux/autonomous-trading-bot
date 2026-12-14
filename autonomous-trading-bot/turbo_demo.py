@@ -56,7 +56,7 @@ from risk import save_state as save_risk_state
 
 SYMBOLS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
 FEE_ROUNDTRIP_PCT = 0.001  # 0.05% x 2 chieu x leverage buffer
-LEARN_MIN_EDGE = -0.30  # nguong hoc: duoi muc nay thi giam size/khong vao
+LEARN_MIN_EDGE = -0.30  # nguong hoc: duoi muc nay thi BO QUA lenh (continue) — khong co duong "giam size"
 
 #: (27/11, B-076) Cache danh sach OPEN chua CLOSE theo `(duong dan, mtime)` — adopt chay
 #: lai moi vong ADOPT dinh ky nen doc journal moi vong la lang phi; mtime doi khi bot ghi
@@ -458,7 +458,9 @@ def _fetch_one(args):
         out["error"] = f"DATA_FAIL {str(e)[:120]}"
         return out
     try:
-        out["mtf_b"] = mtf_trend(bot.exchange, sym, "1h", 60)["bias"]
+        out["mtf_b"] = mtf_trend(
+            bot.exchange, sym, "1h", 60, base_df=out["df"], base_tf=cfg.timeframe
+        )["bias"]
     except Exception:
         out["mtf_b"] = 0
     try:

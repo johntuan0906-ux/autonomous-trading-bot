@@ -254,6 +254,7 @@ python agents.py --stats       # ngân sách/chi phí/đã tối ưu + đếm AG
 | `vscode_lm` | **subscription Copilot** qua VS Code | Mở `vscode_lm_bridge/` trong VS Code → lệnh *Copilot LM Bridge: Start server* | Dùng Language Model API chính thức (`vscode.lm`); VS Code phải đang mở; có rate-limit |
 | `openai` / `anthropic` | API key trả theo token | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Ổn định nhất, dễ dự toán chi phí (gọi REST, không cần SDK) |
 | `openai_compatible` | BYOK bất kỳ | `AGENT_COMPAT_BASE_URL` + `AGENT_COMPAT_MODEL` (+ key) | Azure/OpenRouter/Ollama/vLLM… (Ollama = 0đ nhưng máy này không GPU) |
+| QwenCloud council (`qwencloud/`) | QwenCloud API | `AGENT_COUNCIL_QWENCLOUD`, `QWENCLOUD_BASE_URL`, `DASHSCOPE_API_KEY` | Hosted route riêng; key bắt buộc; structured JSON; timeout 60s; không dùng endpoint local |
 
 > ⚠️ **Không** dùng endpoint nội bộ của extension Copilot Chat (`api.githubcopilot.com`)
 > hay trích token của extension để gọi trực tiếp: đó không phải API công khai, vi phạm
@@ -595,12 +596,13 @@ bỏ các feed còn lại, và timeout socket được trả về nguyên trạn
 Get-ChildItem -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 ```
 
-## 10. (08/10) Hội đồng 5 provider + chống treo/quota + shadow A/B
+## 10. (08/10) Hội đồng provider + chống treo/quota + shadow A/B
 
 Áp dụng từ khảo sát 22 repo (AutoResearch, OmniRoute, Qwen Code, harness, overmind...):
 
 | Tính năng | Cấu hình | Mặc định |
 |---|---|---|
+| **QwenCloud hosted council** (`qwencloud/qwen3.8-27b`) | `AGENT_COUNCIL_QWENCLOUD`, `QWENCLOUD_BASE_URL`, `DASHSCOPE_API_KEY`, `QWENCLOUD_MAX_TOKENS`, `QWENCLOUD_REASONING_EFFORT` | tắt khi thiếu model hoặc key |
 | **Provider thứ 4: Qwen Code** (headless `qwen -p`, không cần key) | `AGENT_COUNCIL_QWEN`, `AGENT_QWEN_BIN`, `AGENT_QWEN_ARGS`, `QWEN_SKIP_MODELS` | tắt |
 | **Provider thứ 5: Muse Code CLI** (app Muse, headless `muse exec`; cần `muse login` 1 lần hoặc `META_API_KEY`) | `AGENT_COUNCIL_MUSE_CLI`, `AGENT_MUSE_CLI_BIN`, `AGENT_MUSE_CLI_ARGS`, `MUSE_CLI_SKIP_MODELS` | **tắt (08/10)** |
 | **Retry lỗi tạm thời** 429/5xx/timeout trước khi NO_OPINION (401/400 fail ngay) | `AGENT_RETRY_ATTEMPTS` | 2 |

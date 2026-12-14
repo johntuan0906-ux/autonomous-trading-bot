@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 14/12/2026 17:38:13 · commit `b9b7ccf1`
+- **Cập nhật**: 14/12/2026 18:08:13 · commit `7de1ac87`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `15324` · round `42` · nhịp tim cách đây 24.1s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4999.39 USDT
+- **Bot**: pid `15324` · round `50` · nhịp tim cách đây 94.6s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4998.71 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3137 lệnh đóng, WR 41.28%, E(R) 0.2389, PnL -919.09$)
@@ -39,12 +39,13 @@
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
-## Vị thế đang quản lý (3)
+## Vị thế đang quản lý (4)
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | AKE/USDT:USDT | SHORT | 132890.0 | 0.0005099 | 0.00054 | 0.00045 | False | False | 0.0 |
 | BANK/USDT:USDT | SHORT | 10752.0 | 0.01025 | 0.010622 | 0.009506 | False | False | 0.0 |
+| MANTA/USDT:USDT | SHORT | 3724.3 | 0.0289 | 0.029974 | 0.026752 | False | False | 0.093 |
 | NIL/USDT:USDT | SHORT | 3252.0 | 0.0353 | 0.03653 | 0.03284 | False | False | 0.163 |
 
 ---

@@ -3,11 +3,11 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 14/12/2026 14:43:21 · commit `df99f814`
+- **Cập nhật**: 14/12/2026 15:08:12 · commit `63e27304`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `19100` · round `1991` · nhịp tim cách đây 23.1s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `15324` · round `None` · nhịp tim cách đây 28.8s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: ? USDT
-- **Kill-switch**: ⚠️ TRIPPED — volatility ATR 3.20% >= 2.00%
+- **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3137 lệnh đóng, WR 41.28%, E(R) 0.2389, PnL -919.09$)
 
@@ -19,14 +19,14 @@
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — cua so 7 ngay: khong co lenh dong nao; kill-switch dang TRIPPED (volatility ATR 3.20% >= 2.00%) — chay `python risk.py --reset`
+- `live_ready.py`: **CHUA HOAN THANH** — cua so 7 ngay: khong co lenh dong nao
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 613 lần cập nhật trọng số · Hội đồng AI: **5 model**
+- Learner: 613 lần cập nhật trọng số · Hội đồng AI: **4 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 

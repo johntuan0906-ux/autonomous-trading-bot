@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 15/12/2026 19:38:27 · commit `fc6d8863`
+- **Cập nhật**: 15/12/2026 20:08:27 · commit `8df910d3`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `15324` · round `476` · nhịp tim cách đây 79.8s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 5014.13 USDT
+- **Bot**: pid `15324` · round `484` · nhịp tim cách đây 116.3s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 5013.23 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3138 lệnh đóng, WR 41.27%, E(R) 0.2386, PnL -921.64$)
+## Hiệu suất (journal: 3139 lệnh đóng, WR 41.29%, E(R) 0.2386, PnL -920.45$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 1 | 0.0 | 0.0 | 0.0 | -0.6365 | -2.55 |
-| 14 ngày | 32 | 43.75 | 4.088 | 3.076 | 0.507 | 40.19 |
-| 30 ngày | 83 | 53.01 | 2.985 | 2.614 | 0.5059 | 130.56 |
+| 7 ngày | 2 | 50.0 | 0.468 | 0.468 | -0.1694 | -1.36 |
+| 14 ngày | 33 | 45.45 | 4.144 | 3.138 | 0.5007 | 41.38 |
+| 30 ngày | 84 | 53.57 | 2.999 | 2.629 | 0.5034 | 131.75 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.000 < 1.2; PF($) cua so 7 ngay = 0.000 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.468 < 1.2; PF($) cua so 7 ngay = 0.468 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 614 lần cập nhật trọng số · Hội đồng AI: **4 model**
+- Learner: 615 lần cập nhật trọng số · Hội đồng AI: **4 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -43,10 +43,10 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| AERO/USDT:USDT | SHORT | 244.58 | 0.3255 | 0.32517450000000003 | 0.302604 | True | True | 1.31 |
 | AKE/USDT:USDT | SHORT | 93023.0 | 0.0005099 | 0.0005093901 | 0.00045 | True | True | 1.728 |
 | AVAX/USDT:USDT | SHORT | 7.0 | 5.446 | 5.956498 | 4.425004 | False | False | 0.033 |
 | LTC/USDT:USDT | SHORT | 2.281 | 39.02 | 40.772924 | 35.514152 | False | False | 0.342 |
+| USELESS/USDT:USDT | LONG | 699.0 | 0.0823 | 0.076582 | 0.093736 | False | False | 0.612 |
 
 ---
 

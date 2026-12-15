@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 16/12/2026 05:08:32 · commit `347c51ae`
+- **Cập nhật**: 16/12/2026 05:38:32 · commit `f041d100`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `15324` · round `634` · nhịp tim cách đây 170.8s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 5013.02 USDT
+- **Bot**: pid `15324` · round `643` · nhịp tim cách đây 34.9s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 5011.75 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3140 lệnh đóng, WR 41.27%, E(R) 0.2382, PnL -924.48$)
@@ -45,7 +45,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 |---|---|---|---|---|---|---|---|---|
 | AKE/USDT:USDT | SHORT | 93023.0 | 0.0005099 | 0.0005093901 | 0.00045 | True | True | 1.834 |
 | AVAX/USDT:USDT | SHORT | 7.0 | 5.446 | 5.956498 | 4.425004 | False | False | 0.033 |
-| FARTCOIN/USDT:USDT | LONG | 938.9 | 0.0577 | 0.05344 | 0.06622 | False | False | 0.188 |
+| FARTCOIN/USDT:USDT | LONG | 938.9 | 0.0577 | 0.05344 | 0.06622 | False | False | 0.399 |
 | USELESS/USDT:USDT | LONG | 699.0 | 0.0823 | 0.076582 | 0.093736 | False | False | 0.804 |
 
 ---

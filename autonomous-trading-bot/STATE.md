@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 15/12/2026 13:08:24 · commit `81ee4b64`
+- **Cập nhật**: 15/12/2026 13:38:24 · commit `d7e6711a`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `15324` · round `367` · nhịp tim cách đây 163.9s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 5017.26 USDT
+- **Bot**: pid `15324` · round `376` · nhịp tim cách đây 31.7s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 5017.56 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3138 lệnh đóng, WR 41.27%, E(R) 0.2386, PnL -921.64$)
@@ -43,11 +43,11 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| AERO/USDT:USDT | SHORT | 244.58 | 0.3255 | 0.32517450000000003 | 0.302604 | True | True | 1.039 |
-| AKE/USDT:USDT | SHORT | 93023.0 | 0.0005099 | 0.0005093901 | 0.00045 | True | True | 1.671 |
+| AERO/USDT:USDT | SHORT | 244.58 | 0.3255 | 0.32517450000000003 | 0.302604 | True | True | 1.275 |
+| AKE/USDT:USDT | SHORT | 93023.0 | 0.0005099 | 0.0005093901 | 0.00045 | True | True | 1.701 |
 | LTC/USDT:USDT | SHORT | 2.281 | 39.02 | 40.772924 | 35.514152 | False | False | 0.011 |
 | MANTA/USDT:USDT | SHORT | 2607.01 | 0.0289 | 0.0288711 | 0.026752 | True | True | 1.769 |
-| NIL/USDT:USDT | SHORT | 2276.4 | 0.0353 | 0.035264699999999996 | 0.03284 | True | True | 1.545 |
+| NIL/USDT:USDT | SHORT | 2276.4 | 0.0353 | 0.035264699999999996 | 0.03284 | True | True | 1.626 |
 
 ---
 

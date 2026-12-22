@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 22/12/2026 21:34:55 · commit `a0b65a70`
+- **Cập nhật**: 22/12/2026 22:04:56 · commit `cf092fd3`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `13704` · round `176` · nhịp tim cách đây 22.1s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: ? USDT
+- **Bot**: pid `13704` · round `184` · nhịp tim cách đây 75.7s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 5010.87 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3142 lệnh đóng, WR 41.25%, E(R) 0.2383, PnL -921.0$)
@@ -35,7 +35,7 @@
 | < 20 | **giảm lệnh** | 1.0% | 1 | SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
 | 20 – < 62 | **cân bằng** | 0.5% | 2 | SOL/USDT:USDT,XRP/USDT:USDT,LINK/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
 | 62 – < 100 | **cân bằng + BTC** | 1.0% | 2 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
-| 100 trở lên | **an toàn** | 1.0% | 4 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,LINK/USDT:USDT,AVAX/USDT:USDT |
+| 100 trở lên | **an toàn** ⬅ **hiện tại** | 1.0% | 4 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,LINK/USDT:USDT,AVAX/USDT:USDT |
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
@@ -46,7 +46,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | PENGU/USDT:USDT | SHORT | 35087.0 | 0.003129 | 0.003243 | 0.002901 | False | False | 0.561 |
 | Q/USDT:USDT | SHORT | 4535.0 | 0.02285 | 0.023732 | 0.021086 | False | False | 0.522 |
 | RIVER/USDT:USDT | SHORT | 76.9 | 1.017 | 1.069014 | 0.912972 | False | False | 0.558 |
-| SKY/USDT:USDT | SHORT | 2398.0 | 0.04318 | 0.044848 | 0.039844 | False | False | 0.462 |
+| SKY/USDT:USDT | SHORT | 2398.0 | 0.04318 | 0.044848 | 0.039844 | False | False | 0.612 |
 
 ---
 

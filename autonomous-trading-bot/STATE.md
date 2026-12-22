@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 23/12/2026 04:35:00 · commit `3e603d53`
+- **Cập nhật**: 23/12/2026 05:05:00 · commit `466cc48e`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `13704` · round `293` · nhịp tim cách đây 44.4s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4995.89 USDT
+- **Bot**: pid `13704` · round `301` · nhịp tim cách đây 125.4s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4995.43 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3142 lệnh đóng, WR 41.25%, E(R) 0.2383, PnL -921.0$)
+## Hiệu suất (journal: 3144 lệnh đóng, WR 41.22%, E(R) 0.2375, PnL -929.35$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 2 | 0.0 | 1.615 | 1.807 | 0.3704 | 3.48 |
-| 14 ngày | 5 | 20.0 | 0.787 | 0.824 | -0.1213 | -1.91 |
-| 30 ngày | 66 | 48.48 | 1.845 | 1.591 | 0.2711 | 48.39 |
+| 7 ngày | 4 | 0.0 | 0.591 | 0.615 | -0.3367 | -4.87 |
+| 14 ngày | 7 | 14.29 | 0.454 | 0.467 | -0.3849 | -10.26 |
+| 30 ngày | 68 | 47.06 | 1.68 | 1.444 | 0.2324 | 40.04 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 14 ngay = 0.787 < 1.2; PF($) cua so 14 ngay = 0.824 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.591 < 1.2; PF($) cua so 7 ngay = 0.615 < 1.1; PF(R) cua so 14 ngay = 0.454 < 1.2; PF($) cua so 14 ngay = 0.467 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 616 lần cập nhật trọng số · Hội đồng AI: **4 model**
+- Learner: 618 lần cập nhật trọng số · Hội đồng AI: **4 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -43,10 +43,10 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| PENGU/USDT:USDT | SHORT | 35087.0 | 0.003129 | 0.003243 | 0.002901 | False | False | 0.965 |
+| CAKE/USDT:USDT | LONG | 61.0 | 1.4578 | 1.393264 | 1.586872 | False | False | 0.138 |
+| CTSI/USDT:USDT | LONG | 5698.0 | 0.01677 | 0.016068 | 0.018174 | False | False | 0.199 |
 | Q/USDT:USDT | SHORT | 4535.0 | 0.02285 | 0.023732 | 0.021086 | False | False | 0.522 |
-| SKY/USDT:USDT | SHORT | 2398.0 | 0.04318 | 0.044848 | 0.039844 | False | False | 0.947 |
-| XLM/USDT:USDT | LONG | 555.0 | 0.11356 | 0.106354 | 0.127972 | False | False | 0.171 |
+| XLM/USDT:USDT | LONG | 555.0 | 0.11356 | 0.106354 | 0.127972 | False | False | 0.362 |
 
 ---
 

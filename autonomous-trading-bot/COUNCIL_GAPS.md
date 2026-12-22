@@ -2,10 +2,10 @@
 
 | # | Thieu hut | Do (hien tai -> can) | Tu lam |
 |---|---|---|---|
-| 1 | calibration | brier: 0.2686 -> <= 0.25 | co |
+| 1 | calibration | brier: 0.276 -> <= 0.25 | co |
 
 ## calibration (high)
-- Do: **brier = 0.2686** (can: <= 0.25)
+- Do: **brier = 0.276** (can: <= 0.25)
 - Can thu thap / lam:
   - [ ] >= 30 phieu co `confidence` VA co ket qua that
   - [ ] phan bo confidence theo khoang (calibration bins) de biet lech o dau

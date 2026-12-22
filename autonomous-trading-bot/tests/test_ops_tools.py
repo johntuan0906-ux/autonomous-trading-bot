@@ -167,6 +167,47 @@ class TestRestartBot(unittest.TestCase):
             self.assertIsNone(RB.live_open_positions(Path(tmp)),
                               "khong co .env/key -> None (khong suy dien)")
 
+    def test_ensure_one_giu_nguyen_khi_supervisor_con_song(self):
+        called = []
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "logs").mkdir(parents=True)
+            (d / "logs" / ".supervisor.lock").write_text("4321", encoding="utf-8")
+            old = RB.TARGETS["testnet"]
+            RB.TARGETS["testnet"] = d
+            try:
+                rep = RB.ensure_one("testnet", alive_fn=lambda p: p == 4321,
+                                    start_fn=lambda p: called.append(p) or 9999)
+            finally:
+                RB.TARGETS["testnet"] = old
+        self.assertTrue(rep["alive"])
+        self.assertEqual(rep["started_pid"], 0)
+        self.assertEqual(called, [])
+
+    def test_ensure_one_chi_bat_lai_khi_chet_va_khong_reset_killswitch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "logs").mkdir(parents=True)
+            (d / "logs" / ".supervisor.lock").write_text("4321", encoding="utf-8")
+            ks = d / "logs" / "risk_state.json"
+            ks.write_text('{"tripped": true}', encoding="utf-8")
+            old = RB.TARGETS["testnet"]
+            RB.TARGETS["testnet"] = d
+            try:
+                rep = RB.ensure_one("testnet", alive_fn=lambda p: False,
+                                    start_fn=lambda p: 8888)
+            finally:
+                RB.TARGETS["testnet"] = old
+            self.assertFalse(rep["alive"])
+            self.assertEqual(rep["started_pid"], 8888)
+            self.assertTrue(ks.exists(), "ensure khong duoc tu xoa kill-switch")
+
+    def test_task_command_dung_pythonw_va_co_ensure(self):
+        cmd = RB.task_command("testnet", python_exe=r"C:\Python312\pythonw.exe")
+        self.assertIn("pythonw.exe", cmd)
+        self.assertIn("restart_bot.py", cmd)
+        self.assertIn("--target testnet --ensure", cmd)
+
 
 class TestOpsReport(unittest.TestCase):
     LOG = (

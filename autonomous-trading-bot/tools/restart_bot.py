@@ -237,6 +237,37 @@ def restart_one(target: str, reset: bool, wait: bool, dry: bool,
     return rep
 
 
+TASK_NAMES = {"testnet": "ATB-Supervisor-Testnet", "live": "ATB-Supervisor-Live"}
+
+
+def ensure_one(target: str, dry: bool = False, *, alive_fn=None, start_fn=None) -> dict:
+    """Chi bat supervisor neu dang dung (khong kill, khong reset kill-switch)."""
+    d = instance_dir(target)
+    if not d.exists():
+        return {"target": target, "dir": str(d), "err": "khong co thu muc instance"}
+    pid = read_supervisor_pid(d)
+    is_up = bool((alive_fn or pid_alive)(pid))
+    if is_up:
+        return {"target": target, "dir": str(d), "supervisor_pid": pid,
+                "alive": True, "started_pid": 0}
+    if dry:
+        return {"target": target, "dir": str(d), "supervisor_pid": pid,
+                "alive": False, "dry_run": True, "started_pid": 0}
+    sp = int((start_fn or start)(d))
+    return {"target": target, "dir": str(d), "supervisor_pid": pid,
+            "alive": False, "started_pid": sp}
+
+
+def task_command(target: str = "testnet", python_exe: str | None = None) -> str:
+    """Lenh Task Scheduler goi --ensure bang pythonw.exe (an console)."""
+    tools_dir = str(Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import backup as BK
+    py = python_exe or BK.hidden_python()
+    return '"%s" "%s" --target %s --ensure' % (py, Path(__file__).resolve(), target)
+
+
 def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(description="Restart bot an toan (dung -> reset -> chay)")
     ap.add_argument("--target", choices=("both", "testnet", "live"), default="both")
@@ -247,13 +278,60 @@ def main(argv: list | None = None) -> int:
                     help="giay cho toi da khi --wait-flat")
     ap.add_argument("--stagger", type=float, default=90.0,
                     help="giay cho giua 2 instance (mac dinh 90 — tranh chong vong quet dau)")
+    ap.add_argument("--ensure", action="store_true",
+                    help="chi bat supervisor neu dang dung (khong kill, khong reset kill-switch)")
+    ap.add_argument("--install-task", action="store_true",
+                    help="dang ky Task Scheduler giu supervisor song moi --task-min phut")
+    ap.add_argument("--uninstall-task", action="store_true", help="go Task Scheduler")
+    ap.add_argument("--task-status", action="store_true", help="kiem tra Task Scheduler")
+    ap.add_argument("--task-min", type=int, default=10, help="chu ky task (phut, mac dinh 10)")
+    ap.add_argument("--json", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001
         pass
+    if args.install_task or args.uninstall_task or args.task_status:
+        if args.target not in TASK_NAMES:
+            print("chon ro --target testnet hoac --target live khi thao tac task")
+            return 2
+        tools_dir = str(Path(__file__).resolve().parent)
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import backup as BK
+        action = ("install" if args.install_task else
+                  "uninstall" if args.uninstall_task else "status")
+        tname = TASK_NAMES[args.target]
+        cmd = task_command(args.target)
+        res = BK.run_schtasks(BK.schtasks_argv(action, tname, command=cmd,
+                                              sched="MINUTE", mod=args.task_min))
+        res.update({"action": action, "task": tname, "command": cmd})
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=1))
+        else:
+            print("task %s: %s" % (tname, "OK" if res["ok"] else "LOI (%s)" % res["code"]))
+            print("  lenh: %s  (moi %d phut)" % (cmd, args.task_min))
+            if res.get("out"):
+                print("  %s" % res["out"].replace("\n", "\n  ")[:300])
+        return 0 if res["ok"] else 1
     targets = ["live", "testnet"] if args.target == "both" else [args.target]
+    if args.ensure:
+        reps = []
+        started_any = False
+        for t in targets:
+            if started_any and not args.dry_run and args.stagger > 0:
+                print("... cho %.0fs de lech pha vong quet" % args.stagger)
+                time.sleep(max(0.0, args.stagger))
+            rep = ensure_one(t, args.dry_run)
+            reps.append(rep)
+            if rep.get("started_pid"):
+                started_any = True
+            if not args.json:
+                print("%-8s %s" % (t.upper(), json.dumps(rep, ensure_ascii=False)))
+        if args.json:
+            print(json.dumps(reps[0] if len(reps) == 1 else reps, ensure_ascii=False, indent=1))
+        return 0
     for i, t in enumerate(targets):
         if i and not args.dry_run:
             print("... cho %.0fs de lech pha vong quet" % args.stagger)

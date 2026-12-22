@@ -347,5 +347,61 @@ class TestGoLive(unittest.TestCase):
         self.assertFalse(res["ok"])
 
 
+class TestStrictLiveReadyNotify(unittest.TestCase):
+    def _rep(self, ok=True, n7=25, n14=30, n30=68):
+        return {
+            "ok": ok,
+            "blockers": [] if ok else ["PF(R) < 1.2"],
+            "windows": {
+                7: {"n": n7, "bot": {"n": n7}},
+                14: {"n": n14, "bot": {"n": n14}},
+                30: {"n": n30, "bot": {"n": n30}},
+            },
+        }
+
+    def test_chua_du_20_lenh_bot_7_14_ngay_thi_chua_bao(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            q, tg = [], []
+            res = SS.notify_when_testnet_ready(
+                _cfg(testnet=True), Path(tmp),
+                rep_ready=self._rep(ok=True, n7=4, n14=5, n30=68),
+                enqueue_fn=lambda msg, **kw: q.append((msg, kw)),
+                tg_fn=lambda cfg, text: tg.append(text),
+            )
+            self.assertFalse(res["ok"])
+            self.assertFalse(res["notified"])
+            self.assertEqual(q, [])
+            self.assertEqual(tg, [])
+            self.assertEqual(len(res["missing_samples"]), 2)
+
+    def test_dat_chuan_thi_bao_1_lan_va_reset_marker_khi_tut_nguong(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            q, tg = [], []
+            enq = lambda msg, **kw: q.append((msg, kw))
+            tgs = lambda cfg, text: tg.append(text)
+            r1 = SS.notify_when_testnet_ready(
+                _cfg(testnet=True), base, rep_ready=self._rep(True, 22, 25, 60),
+                enqueue_fn=enq, tg_fn=tgs)
+            r2 = SS.notify_when_testnet_ready(
+                _cfg(testnet=True), base, rep_ready=self._rep(True, 22, 25, 60),
+                enqueue_fn=enq, tg_fn=tgs)
+            self.assertTrue(r1["notified"])
+            self.assertFalse(r2["notified"])
+            self.assertTrue(r2["already_notified"])
+            self.assertEqual(len(q), 1)
+            self.assertEqual(len(tg), 1)
+            r3 = SS.notify_when_testnet_ready(
+                _cfg(testnet=True), base, rep_ready=self._rep(False, 22, 25, 60),
+                enqueue_fn=enq, tg_fn=tgs)
+            self.assertFalse(r3["ready"])
+            r4 = SS.notify_when_testnet_ready(
+                _cfg(testnet=True), base, rep_ready=self._rep(True, 23, 26, 61),
+                enqueue_fn=enq, tg_fn=tgs)
+            self.assertTrue(r4["notified"])
+            self.assertEqual(len(q), 2)
+            self.assertEqual(len(tg), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

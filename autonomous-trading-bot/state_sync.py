@@ -511,6 +511,94 @@ def target_paths(target: str) -> tuple:
     return base, base / "STATE.md", base / "logs" / "state_snapshot.json"
 
 
+READY_NOTIFY_FILE = "live_ready_notified.json"
+
+
+def strict_live_ready_status(rep_ready: dict, min_bot_trades: int = 20) -> dict:
+    """Chi coi la DAT CHUAN khi live_ready OK va ca 3 cua so 7/14/30d du >= min_bot_trades lenh BOT."""
+    base_ok = bool((rep_ready or {}).get("ok"))
+    wins = (rep_ready or {}).get("windows") or {}
+    bot_counts: dict = {}
+    missing_samples: list = []
+    for d in (7, 14, 30):
+        w = wins.get(d) if d in wins else wins.get(str(d))
+        if not isinstance(w, dict):
+            w = {}
+        b = w.get("bot")
+        if isinstance(b, dict) and "n" in b:
+            n_bot = int(b.get("n") or 0)
+        else:
+            n_bot = int(w.get("n") or 0)
+        bot_counts[str(d)] = n_bot
+        if n_bot < int(min_bot_trades):
+            missing_samples.append(f"cua so {d} ngay: n_bot={n_bot} < {min_bot_trades}")
+    strict_ok = bool(base_ok and wins and not missing_samples)
+    return {
+        "ok": strict_ok,
+        "base_ok": base_ok,
+        "bot_counts": bot_counts,
+        "missing_samples": missing_samples,
+        "blockers": list((rep_ready or {}).get("blockers") or []),
+    }
+
+
+def notify_when_testnet_ready(cfg, base_dir: Path | None = None, *,
+                              rep_ready: dict | None = None,
+                              enqueue_fn=None, tg_fn=None) -> dict:
+    """Bao 1 lan qua ops_queue + Telegram khi TESTNET vuot tat ca cong live_ready + du mau BOT."""
+    if not bool(getattr(cfg, "testnet", True)):
+        return {"ready": False, "notified": False, "skipped": "not_testnet"}
+    base = Path(base_dir) if base_dir else ROOT
+    if rep_ready is None:
+        import live_ready
+        rep_ready = live_ready.check(cfg, journal_path=str(base / "logs" / "journal.jsonl"))
+    st = strict_live_ready_status(rep_ready)
+    marker = base / "logs" / READY_NOTIFY_FILE
+    prev = as_dict(read_json(marker, {}))
+    if not st["ok"]:
+        if prev.get("ready"):
+            try:
+                atomic.write_json_atomic(
+                    marker, {"ready": False, "ts": time.time(), "bot_counts": st["bot_counts"]})
+            except OSError:
+                pass
+        return {"ready": False, "notified": False, **st}
+    if prev.get("ready"):
+        return {"ready": True, "notified": False, "already_notified": True, **st}
+    msg = (
+        "TESTNET DA DAT CHUAN SANG LIVE: live_ready OK + du mau lenh BOT 7/14/30d=%s (>=20). "
+        "Chua tu dong bat LIVE — cho nguoi van hanh xac nhan dong bo & mo lai atb-live."
+        % json.dumps(st["bot_counts"], ensure_ascii=False)
+    )
+    if enqueue_fn is None:
+        tools_dir = str(base / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import ops_queue as OQ
+        enqueue_fn = lambda q, **kw: OQ.add(
+            q, open_path=base / "logs" / "ops_questions.json", by="state_sync", **kw)
+    try:
+        enqueue_fn(
+            msg,
+            priority="high",
+            why="TESTNET vuot tat ca 7 cong live_ready + >=20 lenh BOT o moi cua so 7/14/30 ngay",
+            options=["xac nhan sync & mo lai LIVE", "tiep tuc theo doi TESTNET"],
+        )
+    except Exception as e:  # noqa: BLE001
+        log("live_ready_gate ops_queue loi: %s" % str(e)[:120])
+    try:
+        (tg_fn or notify_tg)(cfg, "✅ " + msg)
+    except Exception as e:  # noqa: BLE001
+        log("live_ready_gate telegram loi: %s" % str(e)[:120])
+    try:
+        atomic.write_json_atomic(
+            marker, {"ready": True, "ts": time.time(), "bot_counts": st["bot_counts"]})
+    except OSError:
+        pass
+    log("live_ready_gate: DAT CHUAN -> da bao ops_queue + Telegram (%s)" % st["bot_counts"])
+    return {"ready": True, "notified": True, **st}
+
+
 def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(description="Dong bo STATE.md + (tuy chon) tu dong sang LIVE")
     ap.add_argument("--git", action="store_true", help="commit + push STATE.md len GitHub")
@@ -544,6 +632,10 @@ def main(argv: list | None = None) -> int:
     log("STATE.md: n=%s PF(R)=%s PF($)=%s | live_ready=%s | vi demo=%s | vi the=%d"
         % (snap["journal"]["n"], snap["journal"]["pf_r"], snap["journal"]["pf_pnl"],
            snap["live_ready"]["verdict"], snap["equity_demo"], len(snap["positions"])))
+    try:
+        notify_when_testnet_ready(cfg, ROOT)
+    except Exception as e:  # noqa: BLE001
+        log("live_ready_gate loi: %s" % str(e)[:120])
     if args.git:
         res = git_commit_push("chore(state): cap nhat STATE.md %s (n=%s, PF(R)=%s, %s)"
                               % (snap["ts_human"], snap["journal"]["n"], snap["journal"]["pf_r"],

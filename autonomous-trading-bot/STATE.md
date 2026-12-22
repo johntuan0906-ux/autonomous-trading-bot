@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 22/12/2026 10:52:20 · commit `1aa27f88`
+- **Cập nhật**: 22/12/2026 11:04:44 · commit `41edff26`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `9248` · round `None` · nhịp tim cách đây 28.6s (watchdog 360s) → ĐANG CHẠY
+- **Bot**: pid `13704` · round `None` · nhịp tim cách đây 16.7s (watchdog 360s) → ĐANG CHẠY
 - **Ví demo**: ? USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3140 lệnh đóng, WR 41.27%, E(R) 0.2382, PnL -924.48$)
+## Hiệu suất (journal: 3142 lệnh đóng, WR 41.25%, E(R) 0.2383, PnL -921.0$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 2 | 50.0 | 0.295 | 0.295 | -0.3555 | -2.84 |
-| 14 ngày | 3 | 33.33 | 0.181 | 0.181 | -0.4492 | -5.39 |
-| 30 ngày | 66 | 51.52 | 1.941 | 1.675 | 0.2846 | 52.33 |
+| 7 ngày | 4 | 25.0 | 1.013 | 1.076 | 0.0074 | 0.63 |
+| 14 ngày | 5 | 20.0 | 0.787 | 0.824 | -0.1213 | -1.91 |
+| 30 ngày | 68 | 50.0 | 1.923 | 1.682 | 0.2872 | 55.81 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.295 < 1.2; PF($) cua so 7 ngay = 0.295 < 1.1; PF(R) cua so 14 ngay = 0.181 < 1.2; PF($) cua so 14 ngay = 0.181 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 1.013 < 1.2; PF($) cua so 7 ngay = 1.076 < 1.1; PF(R) cua so 14 ngay = 0.787 < 1.2; PF($) cua so 14 ngay = 0.824 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -39,14 +39,9 @@
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
-## Vị thế đang quản lý (4)
+## Vị thế đang quản lý (0)
 
-| Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
-|---|---|---|---|---|---|---|---|---|
-| AKE/USDT:USDT | SHORT | 93023.0 | 0.0005099 | 0.0005093901 | 0.00045 | True | True | 1.834 |
-| AVAX/USDT:USDT | SHORT | 7.0 | 5.446 | 5.956498 | 4.425004 | False | False | 0.033 |
-| FARTCOIN/USDT:USDT | LONG | 938.9 | 0.0577 | 0.05344 | 0.06622 | False | False | 0.446 |
-| USELESS/USDT:USDT | LONG | 699.0 | 0.0823 | 0.076582 | 0.093736 | False | False | 0.804 |
+_không có vị thế nào trong `managed_state.json`_
 
 ---
 

@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 23/12/2026 00:34:57 · commit `63df6be4`
+- **Cập nhật**: 23/12/2026 01:04:58 · commit `25e1c8b1`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `13704` · round `226` · nhịp tim cách đây 54.1s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 5014.59 USDT
+- **Bot**: pid `13704` · round `234` · nhịp tim cách đây 140.4s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 5014.33 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3142 lệnh đóng, WR 41.25%, E(R) 0.2383, PnL -921.0$)
@@ -46,7 +46,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | PENGU/USDT:USDT | SHORT | 35087.0 | 0.003129 | 0.003243 | 0.002901 | False | False | 0.965 |
 | Q/USDT:USDT | SHORT | 4535.0 | 0.02285 | 0.023732 | 0.021086 | False | False | 0.522 |
 | RIVER/USDT:USDT | SHORT | 76.9 | 1.017 | 1.069014 | 0.912972 | False | False | 0.558 |
-| SKY/USDT:USDT | SHORT | 2398.0 | 0.04318 | 0.044848 | 0.039844 | False | False | 0.899 |
+| SKY/USDT:USDT | SHORT | 2398.0 | 0.04318 | 0.044848 | 0.039844 | False | False | 0.947 |
 
 ---
 

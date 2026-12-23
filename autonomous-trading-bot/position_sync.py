@@ -271,8 +271,11 @@ def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
                 dup = False
                 if unclosed_fn is not None:
                     try:
+                        # (23/12, B-090) kem SL GOC: gia vao cua `mt` vua bi `sync_entry`
+                        # ghi de theo san nen khong con so duoc voi gia ke hoach.
                         dup = bool(unclosed_fn(pair=sym, direction=d,
-                                               qty=float(qty), entry=float(pos.entry)))
+                                               qty=float(qty), entry=float(pos.entry),
+                                               sl=float(getattr(mt, "initial_sl", 0) or 0)))
                     except Exception:  # noqa: BLE001
                         dup = False          # loi doc journal -> cu ghi nhu cu (khong chan nham)
                 if dup:

@@ -65,8 +65,8 @@ _PENDING_CACHE: dict = {}
 JOURNAL_PATH = "logs/journal.jsonl"
 
 
-def _pending_rows(cfg=None) -> list:
-    """[(cap, huong, gia vao)] cua OPEN **chua CLOSE** (so khop MEM — `journal.matches_pending`).
+def _pending_rows(cfg=None, with_sl: bool = False) -> list:
+    """[(cap, huong, gia vao[, SL goc])] cua OPEN **chua CLOSE** (so khop MEM — `journal.matches_pending`).
 
     Truoc day cho nay goi `_open_keys(cfg)` — mot ham **KHONG TON TAI** ⇒ `NameError`
     bi `position_sync.adopt` nuot (`except Exception: dup = False`) nen B-073 khong co
@@ -77,10 +77,10 @@ def _pending_rows(cfg=None) -> list:
         mt = os.path.getmtime(path)
     except OSError:
         return []
-    key = (path, mt)
+    key = (path, mt, with_sl)
     if key not in _PENDING_CACHE:
         _PENDING_CACHE.clear()
-        _PENDING_CACHE[key] = journal.pending_positions(path)
+        _PENDING_CACHE[key] = journal.pending_positions(path, with_sl=with_sl)
     return _PENDING_CACHE[key]
 
 
@@ -1589,7 +1589,8 @@ def adopt_now(bot, cfg, ex, log, syms) -> dict:
                               # CLOSE — chan ban ghi lap moi lan restart / vong ADOPT
                               # (27/11, B-076) so khop MEM (cap+huong+gia vao ±0,5%, BO qty)
                               # vi journal ghi gia KE HOACH va qty da giam sau partial.
-                              unclosed_fn=lambda **kw: journal.matches_pending(_pending_rows(cfg), **kw),
+                              unclosed_fn=lambda **kw: journal.matches_pending(
+                                  _pending_rows(cfg, with_sl=True), **kw),
                               adopt_external=_adopt_ext)
         bot._external_open = set(rep.get("external") or ()) | set(rep.get("ignored") or ())
         heartbeat({"phase": "adopt_done", "adopted": len(rep["adopted"])})

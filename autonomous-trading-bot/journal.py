@@ -106,8 +106,10 @@ def rec_key(*, pair: str = "", direction: str = "", qty=0.0, entry=0.0) -> tuple
             round(_f(qty), 10), round(_f(entry), 10))
 
 
-def pending_positions(path: str = "logs/journal.jsonl") -> list:
+def pending_positions(path: str = "logs/journal.jsonl", with_sl: bool = False) -> list:
     """[(cap, huong, gia vao)] cua OPEN con **chua co CLOSE** — de so khop MEM (B-076).
+
+    `with_sl=True` ⇒ them SL goc lam phan tu thu 4 (B-090, xem `matches_pending`).
 
     Khac `pending_keys()` (khop TUYET DOI ca qty + gia): o day **bo qty** vi qty tren
     san da giam sau partial trong khi OPEN giu qty ban dau, va gia vao chi can lech
@@ -115,17 +117,22 @@ def pending_positions(path: str = "logs/journal.jsonl") -> list:
     Chi DOC journal.
     """
     opens, closes = _load(path)
-    return [(_pair(o), _dir(o), _f(o.get("entry")))
+    return [(_pair(o), _dir(o), _f(o.get("entry"))) + ((_f(o.get("sl")),) if with_sl else ())
             for o in _unclosed_opens(opens, closes)]
 
 
 def matches_pending(rows, *, pair: str = "", direction: str = "", qty=0.0,
-                    entry=0.0, entry_pct: float = ADOPT_ENTRY_TOL_PCT) -> bool:
+                    entry=0.0, entry_pct: float = ADOPT_ENTRY_TOL_PCT, sl=0.0) -> bool:
     """True neu `rows` (tu `pending_positions`) da co vi the nay chua CLOSE.
 
     So khop: cap + huong, roi gia vao lech <= `entry_pct` (tuong doi). Gia vao khong
     doc duoc (<=0) o MOT trong hai ben ⇒ coi la khop (tranh ghi lap khi thieu du lieu).
     `qty` chi de tuong thich chu ky goi `rec_key` — KHONG dung (xem `pending_positions`).
+
+    (23/12, B-090) `sl` = SL GOC cua vi the: trung SL goc ⇒ CHINH la lenh do, du gia khop
+    truot qua `entry_pct`. Do that TESTNET 23/12: ADA lech 0,91%, ALT 0,77% ⇒ restart ghi
+    OPEN lan 2. Khong noi `entry_pct` (de nhan nham lenh khac); SL goc khong doi qua
+    restart/partial, con gia vao trong state bi `sync_entry` ghi de ngay lan adopt dau.
     """
     want_dir = str(direction or "").upper()
     want_pair = str(pair or "?").strip().upper()
@@ -136,13 +143,17 @@ def matches_pending(rows, *, pair: str = "", direction: str = "", qty=0.0,
     tol = max(0.0, float(entry_pct))
     for row in rows or ():
         try:
-            p, d, e = row
+            p, d, e = row[:3]
+            have_sl = _f(row[3]) if len(row) > 3 else 0.0
         except (TypeError, ValueError):
             continue
         if str(p or "").strip().upper() != want_pair:
             continue
         if str(d or "").upper() != want_dir:
             continue
+        want_sl = _f(sl)
+        if want_sl > 0 and have_sl > 0 and abs(have_sl - want_sl) <= 1e-6 * want_sl:
+            return True
         have = _f(e)
         if have <= 0 or want_entry <= 0:
             return True

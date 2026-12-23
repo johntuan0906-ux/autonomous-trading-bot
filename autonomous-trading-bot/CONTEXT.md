@@ -14,6 +14,8 @@
 - **B-088**: `state_sync` dùng `.env` của chính instance (STATE.md LIVE từng ghi nhầm "TESTNET").
 - **B-089 — quyết định người vận hành 23/12**: *để yên nguồn khác giao dịch trên tài khoản, trùng cặp thì bot vào cặp khác*. `exchange.foreign_activity()` kiểm vị thế + lệnh chờ ngay trước `market_entry`. Giới hạn: nguồn khác vào SAU khi bot đã giữ cặp đó thì không chặn được.
 - **Sổ cái Binance LIVE 09/10 → 23/12** (API income, chỉ đọc): PnL +23,21 · phí **−40,81** · funding +0,14 ⇒ ròng **−17,46 USDT**; nạp 37,99.
+- **B-090 nhật ký**: restart từng ghi OPEN lần 2 (`ADOPT`) khi giá khớp trượt > 0,5%; nay nhận diện thêm bằng SL gốc. 2 bản ghi trùng 23/12 (ADA, ALT) đã `void`.
+- **`KILL_AUTO_RESET_HOURS` TESTNET 24 → 0** (người vận hành duyệt 23/12; `.env` lệch quyết định VETO của hội đồng). **`atb-live/.env` VẪN = 24**, chưa sửa vì cần xác nhận riêng.
 - **CHỜ NGƯỜI VẬN HÀNH (agent không tự làm vì là nới kill-switch)**: (1) mỗi lệnh thua bị `register_close` đếm **2 lần** (`bot._record_exit` + `turbo_demo.manage_open_positions`) ⇒ ngưỡng 5 lệnh thua thực tế là 3; (2) trần lỗ ngày tính trên equity cả tài khoản ⇒ nguồn khác lỗ cũng làm bot dừng (LIVE 02/12: nguồn khác −3,18, bot +0,50).
 - Đo lại: `python live_ready.py --instance live` · `python tools/perf_report.py --instance live --bot-only --days 0`.
 

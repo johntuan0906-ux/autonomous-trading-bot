@@ -1073,6 +1073,18 @@ CLASSES = [
                   "test_foreign_activity.py::TestForeignActivity::test_khong_doc_duoc_thi_khong_vao",
                   "test_foreign_activity.py::TestVongQuet::test_trung_cap_thi_vao_cap_khac"],
     },
+    {
+        "code": "B-090", "kind": "du-lieu", "seen": "23/12/2026",
+        "title": "Restart ghi OPEN lần 2 (`ADOPT`) khi giá khớp trượt quá 0,5% so với giá kế hoạch",
+        "symptom": "TESTNET 23/12 18:12: ADA kế hoạch 0.1322 / sàn 0.1334 (0,91%), ALT 0.0039 / 0.00393 (0,77%) ⇒ `matches_pending` không nhận ra, journal có 2 OPEN cho 1 vị thế (OPEN chưa CLOSE 51 → 53). `sync_entry` còn ghi đè giá kế hoạch trong state nên restart lần sau cũng không so lại được",
+        "guard": "So thêm SL GỐC (`initial_sl`, không đổi qua restart/partial): trùng SL gốc ⇒ cùng lệnh. KHÔNG nới `ADOPT_ENTRY_TOL_PCT` (dễ nhận nhầm lệnh khác)",
+        "files": ["journal.py", "position_sync.py", "turbo_demo.py", "tests/test_adopt_slippage.py"],
+        "tests": ["test_adopt_slippage.py::TestAdoptGiaTruot::test_restart_lan_dau_khong_ghi_lap",
+                  "test_adopt_slippage.py::TestAdoptGiaTruot::test_restart_lan_hai_khi_state_da_dong_bo_gia_san",
+                  "test_adopt_slippage.py::TestAdoptGiaTruot::test_da_chot_mot_phan_van_khong_ghi_lap",
+                  "test_adopt_slippage.py::TestAdoptGiaTruot::test_vi_the_khac_thi_van_ghi",
+                  "test_adopt_slippage.py::TestAdoptGiaTruot::test_noi_day_that_co_dung_sl"],
+    },
 ]
 
 

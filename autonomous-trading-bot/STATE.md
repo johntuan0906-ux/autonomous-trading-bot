@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 23/12/2026 21:25:16 · commit `68fd07b8`
+- **Cập nhật**: 23/12/2026 21:55:16 · commit `cda09716`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `14320` · round `50` · nhịp tim cách đây 65.5s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4983.17 USDT
+- **Bot**: pid `14320` · round `58` · nhịp tim cách đây 81.1s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4983.21 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3192 lệnh đóng, WR 47.34%, E(R) 0.1963, PnL -2258.9$)
@@ -15,11 +15,11 @@
 |---|---|---|---|---|---|---|
 | 7 ngày | 11 | 36.36 | 0.445 | 0.452 | -0.3796 | -16.2 |
 | 14 ngày | 14 | 35.71 | 0.392 | 0.397 | -0.4001 | -21.91 |
-| 30 ngày | 73 | 54.79 | 1.395 | 1.191 | 0.1461 | 20.07 |
+| 30 ngày | 72 | 54.17 | 1.323 | 1.118 | 0.1213 | 12.35 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.445 < 1.2; PF($) cua so 7 ngay = 0.452 < 1.1; PF(R) cua so 14 ngay = 0.392 < 1.2; PF($) cua so 14 ngay = 0.397 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.197 < 1.2
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.445 < 1.2; PF($) cua so 7 ngay = 0.452 < 1.1; PF(R) cua so 14 ngay = 0.392 < 1.2; PF($) cua so 14 ngay = 0.397 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.121 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.056 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 

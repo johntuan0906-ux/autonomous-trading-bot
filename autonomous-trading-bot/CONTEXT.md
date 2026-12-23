@@ -7,7 +7,13 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
-**Sửa phép đo tiền + né nguồn khác (23/12/2026 — chỉ TESTNET, `atb-live/` 0 sửa đổi, CHƯA sync LIVE)**:
+**Triển khai 8 hạng mục `cline/cline` & `HKUDS/Vibe-Trading` (23/12/2026 — TESTNET only, `atb-live/` 0 sửa đổi)**:
+- **`ATB-P0-01`**: thêm `winproc.run_tree()` + nối vào `agents._subprocess_runner` (kill cả cây PID tự spawn bằng `taskkill /F /T /PID`, drain pipe giới hạn 2s khi timeout).
+- **`ATB-P0-02` & `ATB-P1-01`**: gắn `prompt_hash`, `ctx_schema_ver`, `ctx_elided_chars` (`hermes_guards.elide_middle_ex`), `pg_findings` vào journal `AGENT`; nhóm `by_prompt_hash` + `elided_pct` trong `council_evals.py` / `tools/council_eval.py`; thêm `--trade-cases` assertion tất định (0 LLM judge) vào `tools/council_probe.py`.
+- **`ATB-P1-03`**: `state_sync.notify_when_testnet_ready` gọi `ops_queue.auto_resolve` để đóng cảnh báo `live_ready` cũ khi TESTNET tụt dưới ngưỡng.
+- **`ATB-P1-02`, `ATB-P2-01..03`**: Run Card bất biến (`backtest.py` `allow_nan=False`), `breakeven_fee_bps` theo notional thực (`tools/perf_report.py`, `backtest.py`, cảnh báo thông tin `live_ready.py`), `bootstrap_sharpe_ci` / `dd_permutation_pvalue` / `window_consistency` (`tools/stress_harness.py` + `backtest.py --validate`), và kiểm tra thanh lý isolated (`LIQ -> SL -> TP`) trong `backtest.py:simulate()`. Xem `REPO_IDEAS.md` §31.
+
+**Sửa phép đo tiền + né nguồn khác (23/12/2026 — TESTNET, và đã sync code sang `atb-live/` cùng ngày sau khi người vận hành gõ "confirm atb-live edit"; bot LIVE CHƯA restart, kill-switch LIVE giữ nguyên)**:
 - **B-085 phí**: `pnl`/`r` trước 23/12 gần như KHÔNG trừ phí (tính 0,1% trên lãi/lỗ thay vì notional). Mọi PF/E(R)/backtest ghi trước ngày này trong file này **đẹp hơn thật**. Bản ghi mới có trường `fee`; bản ghi cũ được `monitor_report.net_close` trừ phí lúc đọc.
 - **B-086 kill-switch**: trip ngay trong `_monitor()` nay được lưu (23/12 05:23 TESTNET trip rồi 05:27 trade lại).
 - **B-087 báo cáo LIVE**: bỏ 442/827 CLOSE demo chép lúc tách 11/10; `won` trong BÁO CÁO tính theo tiền. LIVE lệnh bot: PF(R) **1,043 → 0,772**, PnL **+74,65 → −0,17 USDT**. TESTNET lệnh bot: PF(R) **1,060 → 0,788**.
@@ -15,7 +21,7 @@
 - **B-089 — quyết định người vận hành 23/12**: *để yên nguồn khác giao dịch trên tài khoản, trùng cặp thì bot vào cặp khác*. `exchange.foreign_activity()` kiểm vị thế + lệnh chờ ngay trước `market_entry`. Giới hạn: nguồn khác vào SAU khi bot đã giữ cặp đó thì không chặn được.
 - **Sổ cái Binance LIVE 09/10 → 23/12** (API income, chỉ đọc): PnL +23,21 · phí **−40,81** · funding +0,14 ⇒ ròng **−17,46 USDT**; nạp 37,99.
 - **B-090 nhật ký**: restart từng ghi OPEN lần 2 (`ADOPT`) khi giá khớp trượt > 0,5%; nay nhận diện thêm bằng SL gốc. 2 bản ghi trùng 23/12 (ADA, ALT) đã `void`.
-- **`KILL_AUTO_RESET_HOURS` TESTNET 24 → 0** (người vận hành duyệt 23/12; `.env` lệch quyết định VETO của hội đồng). **`atb-live/.env` VẪN = 24**, chưa sửa vì cần xác nhận riêng.
+- **`KILL_AUTO_RESET_HOURS` TESTNET 24 → 0** (người vận hành duyệt 23/12; `.env` lệch quyết định VETO của hội đồng). `atb-live/.env` cũng đã 24 → 0 cùng ngày.
 - **CHỜ NGƯỜI VẬN HÀNH (agent không tự làm vì là nới kill-switch)**: (1) mỗi lệnh thua bị `register_close` đếm **2 lần** (`bot._record_exit` + `turbo_demo.manage_open_positions`) ⇒ ngưỡng 5 lệnh thua thực tế là 3; (2) trần lỗ ngày tính trên equity cả tài khoản ⇒ nguồn khác lỗ cũng làm bot dừng (LIVE 02/12: nguồn khác −3,18, bot +0,50).
 - Đo lại: `python live_ready.py --instance live` · `python tools/perf_report.py --instance live --bot-only --days 0`.
 

@@ -13,10 +13,13 @@ Trung thuc ve gioi han:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -372,7 +375,8 @@ def stats(trades: list[dict], equity: list[float], balance0: float = 1000.0) -> 
         return {"n": 0, "wins": 0, "wr": 0.0, "avg_win": 0.0, "avg_loss": 0.0,
                 "gross_pf": 0.0, "net_pf": 0.0, "net": 0.0, "net_pnl": 0.0,
                 "exp_r": 0.0, "max_dd_pct": 0.0, "streak_loss": 0,
-                "top3_share": 0.0, "fees": 0.0, "exit_mix": {}, "by_symbol": {},
+                "top3_share": 0.0, "fees": 0.0, "breakeven_fee_bps": None,
+                "fee_drag_pct": None, "exit_mix": {}, "by_symbol": {},
                 "by_direction": {}, "by_strategy": {}, "by_regime": {}}
     pnls = [float(t.get("pnl", 0.0)) for t in trades]
     rs = [float(t.get("r", 0.0)) for t in trades]
@@ -391,6 +395,11 @@ def stats(trades: list[dict], equity: list[float], balance0: float = 1000.0) -> 
         streak = max(streak, cur)
     top3 = sum(sorted(wins, reverse=True)[:3])
     pf = round(gp / gl, 3) if gl > 0 else (99.0 if gp > 0 else 0.0)
+    total_fees = sum(float(t.get("fee", 0.0)) for t in trades)
+    sum_notional = sum(abs(float(t.get("entry") or 0.0) * float(t.get("qty") or 0.0)) for t in trades)
+    gross_pnl = sum(pnls) + total_fees
+    be_bps = round((gross_pnl / (2.0 * sum_notional)) * 10000.0, 3) if sum_notional > 0.0 else None
+    fee_drag = round((total_fees / gross_pnl) * 100.0, 2) if gross_pnl > 0.0 else None
     return {
         "n": n, "wins": len(wins), "losses": len(losses),
         "wr": round(len(wins) / n, 4),
@@ -404,7 +413,9 @@ def stats(trades: list[dict], equity: list[float], balance0: float = 1000.0) -> 
         "max_dd_pct": round(mdd, 2),
         "streak_loss": streak,
         "top3_share": round(top3 / gp, 3) if gp > 0 else 0.0,
-        "fees": round(sum(float(t.get("fee", 0.0)) for t in trades), 2),
+        "fees": round(total_fees, 2),
+        "breakeven_fee_bps": be_bps,
+        "fee_drag_pct": fee_drag,
         "exit_mix": {k: sum(1 for t in trades if str(t.get("exit_reason")) == k)
                      for k in sorted({str(t.get("exit_reason")) for t in trades})},
         "by_symbol": _group(trades, "symbol"),
@@ -429,10 +440,12 @@ def verdict(st: dict) -> str:
 def simulate(df: pd.DataFrame, sigs: list[dict], cfg: dict, *,
              balance0: float = 1000.0, risk_pct: float = 0.005,
              cooldown_bars: int = 5, max_bars: int = 400,
-             max_leverage: float = 5.0) -> dict:
+             max_leverage: float = 5.0, mmr: float = 0.005,
+             check_liq: bool = True) -> dict:
     """Replay 1 bien the quan ly lenh: toi da 1 vi the tai 1 thoi diem.
 
     cfg: sl_mult, tp_mult, partial_at_r, partial_pct, be_at_r, trail_atr_mult.
+    Kiem tra bi quan theo thu tu `LIQ -> SL -> TP` cho isolated margin (`ATB-P2-03`).
     """
     by_bar: dict[int, dict] = {}
     for s in sigs:
@@ -444,6 +457,8 @@ def simulate(df: pd.DataFrame, sigs: list[dict], cfg: dict, *,
     ref: dict = {}
     bars_open = 0
     last_exit = -10 ** 9
+    liq_px = None
+    init_margin = 0.0
     n = len(df)
     start = max(0, (min(by_bar) if by_bar else 1) - 1)
 
@@ -455,12 +470,16 @@ def simulate(df: pd.DataFrame, sigs: list[dict], cfg: dict, *,
             bars_open += 1
             reason, px = None, None
             if t.direction == "LONG":
-                if lo <= t.sl:
+                if check_liq and liq_px is not None and lo <= liq_px:
+                    reason, px = "LIQ", liq_px
+                elif lo <= t.sl:
                     reason, px = "SL", t.sl
                 elif hi >= t.tp:
                     reason, px = "TP", t.tp
             else:
-                if hi >= t.sl:
+                if check_liq and liq_px is not None and hi >= liq_px:
+                    reason, px = "LIQ", liq_px
+                elif hi >= t.sl:
                     reason, px = "SL", t.sl
                 elif lo <= t.tp:
                     reason, px = "TP", t.tp
@@ -476,11 +495,14 @@ def simulate(df: pd.DataFrame, sigs: list[dict], cfg: dict, *,
             if reason is not None:
                 # (26/10) Mo phong TRUOT GIA: chi phi 2 chieu x SLIPPAGE_PCT x notional.
                 res = trade_result(t, reason, float(px), slippage_pct=SLIPPAGE_PCT)
-                balance += float(res["pnl"])
+                pnl_val = float(res["pnl"])
+                if reason == "LIQ" and init_margin > 0.0:
+                    pnl_val = max(pnl_val, -init_margin)
+                balance += pnl_val
                 rec = dict(ref)
-                rec.update({"pnl": float(res["pnl"]), "r": float(res["r"]),
-                            "won": bool(res["won"]),
-                            "exit_reason": res["exit_reason"],
+                rec.update({"pnl": round(pnl_val, 6), "r": float(res["r"]),
+                            "won": bool(pnl_val > 0.0),
+                            "exit_reason": "LIQ" if reason == "LIQ" else res["exit_reason"],
                             "partial_done": res["partial_done"],
                             "mfe_r": res["mfe_r"], "qty": t.init_qty,
                             "entry": t.entry, "bars": bars_open,
@@ -489,7 +511,7 @@ def simulate(df: pd.DataFrame, sigs: list[dict], cfg: dict, *,
                 trades.append(rec)
                 equity.append(balance)
                 last_exit = i
-                t, bars_open, ref = None, 0, {}
+                t, bars_open, ref, liq_px, init_margin = None, 0, {}, None, 0.0
             continue
 
         sig = by_bar.get(i)
@@ -506,6 +528,11 @@ def simulate(df: pd.DataFrame, sigs: list[dict], cfg: dict, *,
         qty = min((balance * risk_pct) / dist, (balance * max_leverage) / entry)
         if qty <= 0:
             continue
+        lev = max(1.0, float(max_leverage))
+        init_margin = (entry * qty) / lev
+        liq_px = (entry * (1.0 - (1.0 / lev) + float(mmr))
+                  if sig["direction"] == "LONG"
+                  else entry * (1.0 + (1.0 / lev) - float(mmr)))
         t = new_trade(str(sig.get("symbol", "?")), sig["direction"], entry, qty, sl, tp)
         t.atr = atr
         ref = {"symbol": sig.get("symbol", "?"), "direction": sig["direction"],
@@ -533,6 +560,84 @@ def _simulate_multi(df: pd.DataFrame, sigs: list[dict], cfg: dict, *,
                     cooldown_bars=0, max_bars=max_bars)
 
 
+def _sanitize_finite(obj):
+    if isinstance(obj, float):
+        if not math.isfinite(obj):
+            raise ValueError(f"non-finite float in run card: {obj}")
+        return obj
+    if isinstance(obj, dict):
+        return {str(k): _sanitize_finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_finite(x) for x in obj]
+    return obj
+
+
+def build_run_card(args_dict: dict, frames: dict, results: dict,
+                   *, root_dir: Path | None = None) -> dict:
+    """Run Card bat bien cho backtest (`ATB-P1-02`): hash code, data, cost_model, limitations."""
+    root = Path(root_dir) if root_dir else Path(__file__).resolve().parent
+    code_h = hashlib.sha256()
+    for fname in ("backtest.py", "indicators.py", "trade_mgmt.py", "strategy.py", "learner.py"):
+        fp = root / fname
+        code_h.update(fname.encode("utf-8"))
+        if fp.is_file():
+            code_h.update(fp.read_bytes())
+    data_hashes: dict[str, str] = {}
+    for sym, df in sorted((frames or {}).items()):
+        dh = hashlib.sha256()
+        if df is not None and len(df):
+            dh.update(str(len(df)).encode("utf-8"))
+            if "ts" in df.columns:
+                dh.update(str(df["ts"].iloc[0]).encode("utf-8"))
+                dh.update(str(df["ts"].iloc[-1]).encode("utf-8"))
+            cols = [c for c in ("open", "high", "low", "close", "volume") if c in df.columns]
+            if cols:
+                dh.update(df[cols].to_numpy(dtype="float64", copy=False).tobytes())
+        data_hashes[str(sym)] = dh.hexdigest()[:16]
+    summary = {}
+    for name, val in (results or {}).items():
+        st = (val or {}).get("stats") or {}
+        summary[str(name)] = {
+            "n": int(st.get("n") or 0),
+            "wr": st.get("wr"),
+            "net_pf": st.get("net_pf"),
+            "exp_r": st.get("exp_r"),
+            "max_dd_pct": st.get("max_dd_pct"),
+            "breakeven_fee_bps": st.get("breakeven_fee_bps"),
+            "verdict": (val or {}).get("verdict"),
+        }
+    return _sanitize_finite({
+        "schema_ver": "bt_run_card_v1",
+        "ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "code_sha256": code_h.hexdigest()[:16],
+        "data_sha256": data_hashes,
+        "cost_model": {
+            "fee_roundtrip_pct": float(FEE_ROUNDTRIP_PCT),
+            "slippage_pct": float(SLIPPAGE_PCT),
+        },
+        "limitations": [
+            "no_historical_news",
+            "no_historical_oi_funding",
+            "pessimistic_intrabar_liq_sl_first",
+            "single_slot_per_symbol",
+        ],
+        "args": dict(args_dict or {}),
+        "summary": summary,
+    })
+
+
+def write_run_card(card: dict, out_path: str | Path) -> Path:
+    """Ghi Run Card atomic voi `allow_nan=False` canh `backtest_result.json`."""
+    p = Path(out_path)
+    card_path = p.with_name(p.stem + ".run_card.json")
+    payload = json.dumps(_sanitize_finite(card), ensure_ascii=False, indent=1, allow_nan=False)
+    card_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = card_path.with_suffix(card_path.suffix + ".tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    tmp.replace(card_path)
+    return card_path
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Backtest nhanh 4 cap Binance Futures")
     ap.add_argument("--days", type=int, default=30)
@@ -547,6 +652,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", default="baseline",
                     choices=("baseline", "fakey", "channel_bounce", "st_adx"),
                     help="che do sinh tin hieu backtest")
+    ap.add_argument("--validate", action="store_true",
+                    help="chay kiem dinh thong ke (bootstrap Sharpe CI, permutation MaxDD, 4 cua so, ATB-P2-02)")
     ap.add_argument("--out", default="logs/backtest_result.json")
     args = ap.parse_args(argv)
 
@@ -604,8 +711,20 @@ def main(argv: list[str] | None = None) -> int:
             eq += res["equity"][1:]
         st = stats(all_trades, eq, args.balance)
         v = verdict(st)
+        entry_res: dict = {"stats": st, "verdict": v, "by_pair": per_sym}
+        if args.validate:
+            tools_dir = str(Path(__file__).resolve().parent / "tools")
+            if tools_dir not in sys.path:
+                sys.path.insert(0, tools_dir)
+            import stress_harness as SH
+            pnls = [float(t.get("pnl") or 0.0) for t in all_trades]
+            entry_res["validation"] = {
+                "sharpe_ci": SH.bootstrap_sharpe_ci(pnls),
+                "dd_perm": SH.dd_permutation_pvalue(pnls, args.balance),
+                "windows": SH.window_consistency(all_trades, n_windows=4),
+            }
         rows.append((name, st, v, per_sym))
-        full[name] = {"stats": st, "verdict": v, "by_pair": per_sym}
+        full[name] = entry_res
 
     print("\n" + "=" * 96)
     print(f"BACKTEST {args.tf} | mode={args.mode} | {args.days} ngay | min_alpha={args.min_alpha} "
@@ -630,13 +749,21 @@ def main(argv: list[str] | None = None) -> int:
                 f"{k}: n={v['n']} WR={v['wr'] * 100:.0f}% avgR={v['avgR']}"
                 for k, v in sorted(bs[key].items())))
     print(f"  exit_mix: {bs.get('exit_mix')}")
+    if bs.get("breakeven_fee_bps") is not None:
+        print(f"  fee_edge: breakeven={bs['breakeven_fee_bps']:.2f} bps/chieu | drag={bs.get('fee_drag_pct')}%")
+    if args.validate and full.get(best[0], {}).get("validation"):
+        val = full[best[0]]["validation"]
+        ci, dp, wc = val["sharpe_ci"], val["dd_perm"], val["windows"]
+        print(f"  validate: Sharpe_CI=[{ci.get('p05')},{ci.get('p95')}] P(>0)={ci.get('prob_positive')} "
+              f"| DD_p={dp.get('p_value_dd')} | win={wc.get('positive_windows')}/{wc.get('n_windows')}")
 
     try:
         os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump({"args": vars(args), "results": full}, f,
                       ensure_ascii=False, indent=1)
-        print(f"[OK] da luu {args.out}")
+        rc_path = write_run_card(build_run_card(vars(args), frames, full), args.out)
+        print(f"[OK] da luu {args.out} (+ run_card: {rc_path.name})")
     except Exception as exc:  # pragma: no cover
         print(f"[WARN] khong luu duoc {args.out}: {exc}")
     return 0

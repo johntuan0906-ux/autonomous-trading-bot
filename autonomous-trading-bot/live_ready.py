@@ -186,6 +186,30 @@ def check(cfg, journal_path: str = "logs/journal.jsonl",
     if still:
         warnings.append(f"{len(still)} OPEN chua co CLOSE trong journal (lich su ghi chep)")
 
+    # ATB-P2-01: canh bao thong tin (khong chan cung) khi breakeven fee tren lenh BOT < 2x phi taker
+    be_bps = None
+    try:
+        bot_rows = []
+        for o, c in bot_pairs(pairs):
+            row = dict(c)
+            row.setdefault("entry", (o or {}).get("entry"))
+            row.setdefault("qty", (o or {}).get("qty"))
+            bot_rows.append(row)
+        if bot_rows:
+            from pathlib import Path as _P
+            import sys as _sys
+            _tools = str(_P(__file__).resolve().parent / "tools")
+            if _tools not in _sys.path:
+                _sys.path.insert(0, _tools)
+            import perf_report as _PR
+            fm = _PR.fee_edge_metrics(bot_rows)
+            be_bps = fm.get("breakeven_fee_bps")
+            if fm.get("thin_fee_edge"):
+                warnings.append(
+                    f"breakeven fee lenh BOT = {be_bps:.2f} bps/chieu < 10.0 bps (<2x phi taker) — bien loi nhuan mong (B-085)")
+    except Exception:  # noqa: BLE001
+        pass
+
     facts = {"n_all": int(st_all["n"]), "pf_r_all": float(st_all["pf_r"]),
              "pf_pnl_all": float(st_all["pf_pnl"]), "risk_pct": risk_pct, "leverage": lev,
              "kill_tripped": tripped,

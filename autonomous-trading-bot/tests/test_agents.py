@@ -2359,8 +2359,9 @@ class TestRunnerAnCuaSo(unittest.TestCase):
     def test_windows_thi_phai_co_creationflags(self):
         from unittest import mock
         import subprocess
-        with mock.patch.object(subprocess, "run") as m:
-            m.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
+        fake_proc = mock.Mock(returncode=0, pid=1234)
+        fake_proc.communicate.return_value = ("ok", "")
+        with mock.patch.object(subprocess, "Popen", return_value=fake_proc) as m:
             A._subprocess_runner(["cmd"], 10)
         kw = m.call_args.kwargs
         if sys.platform == "win32":

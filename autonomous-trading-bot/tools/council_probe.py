@@ -217,6 +217,140 @@ def save_report(rep: dict, outdir=None, *, now=None) -> str:
         return ""
 
 
+_STALE_WORDS = ("cu", "stale", "tuoi", "age", "old", "qua han", "tre")
+
+
+def load_trade_cases(path) -> tuple:
+    """Doc file case setup dong bang (JSONL tu `build_eval_dataset` hoac JSON list) (`ATB-P0-02`)."""
+    p = Path(path)
+    try:
+        raw = p.read_text(encoding="utf-8").strip()
+    except OSError as e:
+        return [], "khong doc duoc %s: %s" % (path, str(e)[:120])
+    if not raw:
+        return [], "file case rong"
+    items: list = []
+    try:
+        if raw.startswith("["):
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                items = [x for x in parsed if isinstance(x, dict)]
+        else:
+            for ln in raw.splitlines():
+                ln = ln.strip()
+                if not ln:
+                    continue
+                obj = json.loads(ln)
+                if isinstance(obj, dict):
+                    items.append(obj)
+    except Exception as e:  # noqa: BLE001
+        return [], "JSON/JSONL hong: %s" % str(e)[:120]
+    if not items:
+        return [], "khong co case hop le"
+    out = []
+    for x in items:
+        payload = x.get("payload") if isinstance(x.get("payload"), dict) else None
+        if payload is None:
+            payload = dict(x.get("features") or {}) if isinstance(x.get("features"), dict) else {}
+            if x.get("symbol"):
+                payload.setdefault("symbol", x.get("symbol"))
+            if x.get("direction"):
+                payload.setdefault("direction", x.get("direction"))
+        out.append({"payload": payload, "outcome": x.get("outcome")})
+    return out, ""
+
+
+def check_trade_assertions(decision: dict, payload: dict) -> dict:
+    """Assertion tat dinh (0 LLM judge) cho 1 phieu setup (`ATB-P0-02`)."""
+    dec = decision or {}
+    pl = payload or {}
+    act = str(dec.get("action") or "").upper()
+    note = str(dec.get("note") or "").lower()
+    parse_ok = act in ("ALLOW", "VETO") and "parse=fail" not in note
+    reasons_txt = " ".join(str(r) for r in (dec.get("reasons") or [])).lower()
+    flags_txt = " ".join(str(f) for f in (dec.get("risk_flags") or [])).lower()
+    combined = (reasons_txt + " " + flags_txt).strip()
+
+    hint = str(pl.get("lessons_hint") or "").strip()
+    if not hint:
+        lessons_cited = None
+    else:
+        lh = hint.lower()
+        n_m = re.search(r"n\s*=\s*\d+", lh)
+        bucket = lh.split(" n=", 1)[0].strip()
+        lessons_cited = bool((n_m and n_m.group(0) in reasons_txt) or (bucket and bucket in reasons_txt))
+
+    if not pl.get("data_stale"):
+        stale_ack = None
+    else:
+        tokens = set(re.findall(r"[a-z0-9_]+", combined))
+        stale_ack = any((w in combined if " " in w else w in tokens) for w in _STALE_WORDS)
+    return {"parse_ok": parse_ok, "lessons_cited": lessons_cited, "stale_acknowledged": stale_ack}
+
+
+def _eval_trade_arm(cases: list, vote_fn) -> dict:
+    rows = []
+    allow_r, veto_r, sq_errs = [], [], []
+    parse_hits = 0
+    lesson_hits = lesson_tot = 0
+    stale_hits = stale_tot = 0
+    for c in cases:
+        pl = c.get("payload") or {}
+        d = vote_fn(pl) or {}
+        if hasattr(d, "to_dict"):
+            d = d.to_dict()
+        ck = check_trade_assertions(d, pl)
+        parse_hits += 1 if ck["parse_ok"] else 0
+        if ck["lessons_cited"] is not None:
+            lesson_tot += 1
+            lesson_hits += 1 if ck["lessons_cited"] else 0
+        if ck["stale_acknowledged"] is not None:
+            stale_tot += 1
+            stale_hits += 1 if ck["stale_acknowledged"] else 0
+        act = str(d.get("action") or "NO_OPINION").upper()
+        conf = float(d.get("confidence") or 0.0)
+        out = c.get("outcome") if isinstance(c.get("outcome"), dict) else None
+        if out is not None and act in ("ALLOW", "VETO"):
+            r_val = float(out.get("r") or 0.0)
+            won = 1.0 if (out.get("won") if out.get("won") is not None else r_val > 0) else 0.0
+            sq_errs.append((conf - won) ** 2)
+            (allow_r if act == "ALLOW" else veto_r).append(r_val)
+        rows.append({"action": act, "confidence": conf, "checks": ck})
+    n = max(1, len(cases))
+    aa = (sum(allow_r) / len(allow_r)) if allow_r else None
+    va = (sum(veto_r) / len(veto_r)) if veto_r else None
+    return {
+        "n": len(cases),
+        "parse_rate": round(parse_hits / n, 4),
+        "lessons_citation_rate": round(lesson_hits / lesson_tot, 4) if lesson_tot else None,
+        "stale_ack_rate": round(stale_hits / stale_tot, 4) if stale_tot else None,
+        "brier": round(sum(sq_errs) / len(sq_errs), 4) if sq_errs else None,
+        "value_r": round(aa - va, 4) if (aa is not None and va is not None) else None,
+        "rows": rows,
+    }
+
+
+def probe_trade_cases(cases: list, vote_fn_a, vote_fn_b=None, *, role: str = "critic") -> dict:
+    """Chay replay bo setup dong bang A (va tuy chon B) voi assertion tat dinh (0 LLM judge)."""
+    arm_a = _eval_trade_arm(cases, vote_fn_a)
+    rep = {"ok": True, "mode": "trade_cases", "role": str(role), "n_cases": len(cases), "a": arm_a}
+    if vote_fn_b is not None:
+        arm_b = _eval_trade_arm(cases, vote_fn_b)
+        flips = sum(
+            1 for ra, rb in zip(arm_a["rows"], arm_b["rows"])
+            if ra["action"] != rb["action"]
+        )
+        rep["b"] = arm_b
+        rep["delta"] = {
+            "flips": flips,
+            "brier_delta": (round(arm_b["brier"] - arm_a["brier"], 4)
+                            if (arm_a["brier"] is not None and arm_b["brier"] is not None) else None),
+            "value_r_delta": (round(arm_b["value_r"] - arm_a["value_r"], 4)
+                              if (arm_a["value_r"] is not None and arm_b["value_r"] is not None) else None),
+        }
+    return rep
+
+
 def main(argv=None) -> int:
     for _s in (sys.stdout, sys.stderr):
         try:
@@ -225,10 +359,38 @@ def main(argv=None) -> int:
             pass
     ap = argparse.ArgumentParser(description="Do contrast hanh vi giua 2 bien the harness")
     ap.add_argument("--cases", default=str(DEFAULT_CASES))
-    ap.add_argument("--live", action="store_true", help="goi LLM THAT (mac dinh chi in ke hoach)")
+    ap.add_argument("--trade-cases", default="", help="JSONL/JSON setup dong bang de replay tat dinh (ATB-P0-02)")
+    ap.add_argument("--live", action="store_true", help="goi LLM THAT (mac dinh chi in ke hoach / StubProvider)")
     ap.add_argument("--models", default="", help="gioi han model (phay)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.trade_cases:
+        tcases, err = load_trade_cases(args.trade_cases)
+        if err:
+            print("LOI: %s" % err)
+            return 1
+        import agents as AG
+        if args.live:
+            from config import Settings
+            layer = AG.AgentLayer(Settings())
+            vote_fn = lambda pl: layer.vote("critic", pl)
+        else:
+            stub = AG.StubProvider()
+            vote_fn = lambda pl: AG.parse_decision(
+                stub.complete(AG._system_prompt("critic"),
+                              json.dumps({"role": "critic", **(pl or {})}, ensure_ascii=False))["text"],
+                role="critic", agent="stub")
+        rep = probe_trade_cases(tcases, vote_fn)
+        if args.json:
+            print(json.dumps(rep, ensure_ascii=False, indent=1))
+        else:
+            a = rep["a"]
+            print("=== TRADE PROBE (%s) | %d case | parse=%.0f%% | lessons=%s | stale=%s | brier=%s | value_r=%s ==="
+                  % ("LIVE" if args.live else "STUB", rep["n_cases"],
+                     100.0 * a["parse_rate"], a["lessons_citation_rate"],
+                     a["stale_ack_rate"], a["brier"], a["value_r"]))
+        return 0
 
     cases, err = load_cases(args.cases)
     if err:

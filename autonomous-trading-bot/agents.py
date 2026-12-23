@@ -348,6 +348,10 @@ class Decision:
     note: str = ""
     # Van ban goc tu provider (cat bot) — Phase 3 can doc lai JSON de xuat.
     raw_text: str = ""
+    prompt_hash: str = ""
+    ctx_schema_ver: str = ""
+    ctx_elided_chars: int = 0
+    pg_findings: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -705,16 +709,13 @@ def _subprocess_runner(cmd: list, timeout: float, cwd=None, env=None) -> tuple:
     (12/10) Dung chung `winproc.hide_kwargs()` (them ca SW_HIDE) de moi tien trinh
     con trong du an co cung mot cach an cua so.
     """
-    import subprocess
     try:
         import winproc
-        kwargs: dict = winproc.hide_kwargs()
-    except Exception:  # noqa: BLE001
-        kwargs = {}
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                       cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                       encoding="utf-8", errors="replace", **kwargs)
-    return p.returncode, p.stdout or "", p.stderr or ""
+        return winproc.run_tree(cmd, timeout=timeout, cwd=cwd, env=env)
+    except ImportError:
+        import subprocess
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+        return p.returncode, p.stdout or "", p.stderr or ""
 
 
 def _extract_text(raw) -> str:
@@ -1806,21 +1807,43 @@ def _system_prompt(role: str) -> str:
     return out
 
 
-def build_prompt_checked(role: str, payload: dict, max_tokens: int = 1200) -> tuple:
-    """`(system, user, findings)` — quet prompt_guard + cat giua `elide_middle` giu dau & duoi JSON (`H-01`, `H-03`)."""
+CTX_SCHEMA_VER = "v1"
+
+
+def prompt_version_id(role: str) -> str:
+    """SHA-256[:12] cua system prompt theo vai tro (pin A/B trong journal, `ATB-P0-02`)."""
+    return hashlib.sha256(_system_prompt(str(role)).encode("utf-8", errors="replace")).hexdigest()[:12]
+
+
+def build_prompt_with_meta(role: str, payload: dict, max_tokens: int = 1200) -> tuple:
+    """`(system, user, findings, meta)` — quet prompt_guard + elide_middle_ex + telemetry (`ATB-P0-02`, `ATB-P1-01`)."""
     system = _system_prompt(str(role))
+    clean_payload = {k: v for k, v in (payload or {}).items() if not str(k).startswith("_")}
     findings: list = []
     try:
         from prompt_guard import sanitize_payload
-        body_data, findings = sanitize_payload({"role": role, **(payload or {})})
+        body_data, findings = sanitize_payload({"role": role, **clean_payload})
     except Exception:  # noqa: BLE001
-        body_data = {"role": role, **(payload or {})}
+        body_data = {"role": role, **clean_payload}
     body = json.dumps(body_data, ensure_ascii=False, sort_keys=True, default=str)
     limit = max(200, int(max_tokens) * 4 - len(_CALIB_SUFFIX))
+    dropped = 0
     if len(body) > limit:
-        body = HG.elide_middle(body, limit, marker="...(cat bot)...")
+        body, dropped = HG.elide_middle_ex(body, limit, marker="...(cat bot)...")
     user = ("DU LIEU (JSON):\n" + body + "\n" + _CALIB_SUFFIX
             + "\nTRA VE JSON, KHONG giai thich them.")
+    meta = {
+        "prompt_hash": prompt_version_id(role),
+        "ctx_schema_ver": CTX_SCHEMA_VER,
+        "ctx_elided_chars": int(dropped),
+        "pg_findings": len(findings or ()),
+    }
+    return system, user, findings, meta
+
+
+def build_prompt_checked(role: str, payload: dict, max_tokens: int = 1200) -> tuple:
+    """`(system, user, findings)` — quet prompt_guard + cat giua `elide_middle` giu dau & duoi JSON (`H-01`, `H-03`)."""
+    system, user, findings, _meta = build_prompt_with_meta(role, payload, max_tokens=max_tokens)
     return system, user, findings
 
 
@@ -1985,7 +2008,12 @@ class AgentLayer:
         cb = call_budget if call_budget is not None else HG.DecisionCallBudget(
             max_calls=max(1, _i(getattr(self.cfg, "agent_max_loops", DEFAULT_MAX_LOOPS),
                                 DEFAULT_MAX_LOOPS)))
-        system, user = build_prompt(role, payload or {}, self.max_prompt_tokens)
+        system, user, _pf, _pmeta = build_prompt_with_meta(role, payload or {}, self.max_prompt_tokens)
+        base.prompt_hash = str(_pmeta.get("prompt_hash") or "")
+        base.ctx_schema_ver = str(_pmeta.get("ctx_schema_ver") or "")
+        base.ctx_elided_chars = int(_pmeta.get("ctx_elided_chars") or 0) + int(
+            (payload or {}).get("_peer_elided_chars") or 0)
+        base.pg_findings = int(_pmeta.get("pg_findings") or 0)
         est = cost_usd(model, approx_tokens(system + user),
                    _output_token_cap(self.cfg, model))
         ok, why = self.budget.can_spend(est_cost=est, provider=_prov)
@@ -3376,12 +3404,14 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
             rs = [str(r)[:70] for r in list(getattr(d, "reasons", []) or [])[:1] if r]
             if rs:
                 peer_lines.append(f"[{a}] {n}: {rs[0]}")
-        peer = HG.elide_middle(
+        peer, peer_dropped = HG.elide_middle_ex(
             f"Vong 1: {n_allow}A / {n_veto}V (hoa={len(abstained)}). " + ". ".join(peer_lines[:15]),
             2000,
             marker="...(cat bot)...",
         )
         r2 = dict(payload or {}); r2["peer_votes"] = peer; r2["role"] = role
+        if peer_dropped:
+            r2["_peer_elided_chars"] = int(peer_dropped)
         debated = True
         # (05/10) Nang cap tier khi can: hoi THEM nhung model o tier cao hon chua duoc hoi
         upgrade: list = []

@@ -99,6 +99,8 @@ def attach_context(all_rows: list, close_rows: list) -> list:
             rec.setdefault("setup_type", o.get("setup_type"))
             rec.setdefault("market_regime", o.get("market_regime"))
             rec.setdefault("strategy", o.get("strategy"))
+            rec.setdefault("entry", o.get("entry"))
+            rec.setdefault("qty", o.get("qty"))
         rec["_bot"] = bool(o)          # (15/11) co OPEN tuong ung => lenh cua BOT (khong phai lenh tay)
         rec["_pair"] = key
         out.append(rec)
@@ -296,6 +298,43 @@ def split_by(close_rows: list, key: str) -> dict:
     return {k: stats([_r(x) for x in v], [_pnl(x) for x in v]) for k, v in groups.items()}
 
 
+def fee_edge_metrics(close_rows: list, taker_bps_per_side: float = 5.0) -> dict:
+    """Tinh breakeven fee (bps/chieu) va fee drag tren notional thuc te (`ATB-P2-01`)."""
+    sum_notional = 0.0
+    net_pnl = 0.0
+    total_fee = 0.0
+    n_notional = 0
+    for r in close_rows or []:
+        if not isinstance(r, dict):
+            continue
+        net_pnl += _pnl(r)
+        raw_fee = r.get("fee") if r.get("fee") is not None else r.get("fee_est")
+        try:
+            total_fee += float(raw_fee or 0.0)
+        except (TypeError, ValueError):
+            pass
+        try:
+            entry = float(r.get("entry") or 0.0)
+            qty = float(r.get("qty") or 0.0)
+        except (TypeError, ValueError):
+            entry = qty = 0.0
+        if entry > 0.0 and qty > 0.0:
+            sum_notional += abs(entry * qty)
+            n_notional += 1
+    total_notional_rt = 2.0 * sum_notional
+    gross_pnl = net_pnl + total_fee
+    if total_notional_rt <= 0.0:
+        return {"n_notional": 0, "total_notional_rt": 0.0, "total_fee": round(total_fee, 4),
+                "gross_pnl": round(gross_pnl, 4), "breakeven_fee_bps": None,
+                "fee_drag_pct": None, "thin_fee_edge": False}
+    be_bps = round((gross_pnl / total_notional_rt) * 10000.0, 3)
+    drag = round((total_fee / gross_pnl) * 100.0, 2) if gross_pnl > 0.0 else None
+    thin = bool(0.0 < be_bps < 2.0 * float(taker_bps_per_side))
+    return {"n_notional": n_notional, "total_notional_rt": round(total_notional_rt, 2),
+            "total_fee": round(total_fee, 4), "gross_pnl": round(gross_pnl, 4),
+            "breakeven_fee_bps": be_bps, "fee_drag_pct": drag, "thin_fee_edge": thin}
+
+
 def build(close_rows: list, start_balance: float = DEFAULT_BALANCE,
           days: float = 30.0, now: float = None, bot_only: bool = False,
           n_trials: int = 8) -> dict:
@@ -320,6 +359,7 @@ def build(close_rows: list, start_balance: float = DEFAULT_BALANCE,
     pnls = [_pnl(r) for r in close_rows]
     rs = [_r(r) for r in close_rows]
     base = stats(rs, pnls)
+    fee_m = fee_edge_metrics(close_rows)
     insolvent = bool(eq) and min(eq) <= 0.0
     return {
         "days": span, "trades": base["n"], "start_balance": float(start_balance),
@@ -331,6 +371,9 @@ def build(close_rows: list, start_balance: float = DEFAULT_BALANCE,
         "calmar": calmar(cg, mdd), "max_dd_pct": mdd, "ulcer_pct": ulcer_index(eq),
         "pf": base["pf"], "winrate": base["winrate"], "exp_r": base["exp_r"],
         "exp_pnl": base["exp_pnl"], "pnl": base["pnl"],
+        "breakeven_fee_bps": fee_m["breakeven_fee_bps"],
+        "fee_drag_pct": fee_m["fee_drag_pct"],
+        "thin_fee_edge": fee_m["thin_fee_edge"],
         # Hai co "so lieu khong dang tin" — bao ra thay vi im lang (dung lop loi B-047/B-050)
         "insolvent": insolvent,
         "r_pnl_mismatch": (base["exp_r"] > 0) != (base["exp_pnl"] > 0) and base["n"] > 0,
@@ -360,6 +403,13 @@ def render(rep: dict) -> str:
          "  MaxDD %s%% · Ulcer %s%% · PF %s · WR %s%% · ky vong %sR/lenh (%s USDT)"
          % (_num(rep["max_dd_pct"]), _num(rep["ulcer_pct"]), _num(rep["pf"]),
             _num(rep["winrate"], 1), _num(rep["exp_r"], 3), _num(rep["exp_pnl"], 3))]
+    if rep.get("breakeven_fee_bps") is not None:
+        drag_s = ("%.1f%%" % float(rep["fee_drag_pct"])) if rep.get("fee_drag_pct") is not None else "-"
+        L.append("  Chi phi: breakeven=%.2f bps/chieu · fee_drag=%s"
+                 % (float(rep["breakeven_fee_bps"]), drag_s))
+        if rep.get("thin_fee_edge"):
+            L.append("  CANH BAO: breakeven %.2f bps/chieu < 10.0 bps (<2x phi taker) — bien loi nhuan mong (B-085)"
+                     % float(rep["breakeven_fee_bps"]))
     for label, key in (("SETUP", "by_setup"), ("REGIME", "by_regime"),
                        ("STRATEGY", "by_strategy")):
         rows_ = rep.get(key) or {}

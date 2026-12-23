@@ -65,6 +65,21 @@ def render(rep: dict, min_n: int) -> str:
                      % (m, b["votes"], b["matched"], _fmt(b["allow_avg_r"]),
                         _fmt(b["veto_avg_r"]), _fmt(b["value_r"]),
                         _fmt(b["veto_precision"]), _fmt(b["brier"])))
+    elided = [(m, b) for m, b in rows if float(b.get("elided_pct") or 0.0) > 0.0]
+    if elided:
+        lines.append("Elision (cat giua prompt): " + ", ".join(
+            "%s %.0f%% (tb %.0f ky tu)" % (m, 100.0 * float(b["elided_pct"]),
+                                           float(b.get("mean_elided_chars") or 0.0))
+            for m, b in elided))
+    ph_rows = sorted((rep.get("by_prompt_hash") or {}).items(),
+                     key=lambda kv: (-(kv[1].get("matched") or 0), kv[0]))
+    if ph_rows:
+        lines.append("")
+        lines.append("Theo prompt_hash (A/B):")
+        for ph, b in ph_rows:
+            lines.append("  %-14s phieu=%-4d ghep=%-4d value=%-8s brier=%-6s cat=%.0f%%"
+                         % (ph, b["votes"], b["matched"], _fmt(b["value_r"]),
+                            _fmt(b["brier"]), 100.0 * float(b.get("elided_pct") or 0.0)))
     cal = rep.get("calibration") or {}
     if cal.get("brier") is not None:
         lines.append("")

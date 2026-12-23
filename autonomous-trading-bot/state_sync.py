@@ -544,7 +544,8 @@ def strict_live_ready_status(rep_ready: dict, min_bot_trades: int = 20) -> dict:
 
 def notify_when_testnet_ready(cfg, base_dir: Path | None = None, *,
                               rep_ready: dict | None = None,
-                              enqueue_fn=None, tg_fn=None) -> dict:
+                              enqueue_fn=None, tg_fn=None,
+                              resolve_fn=None) -> dict:
     """Bao 1 lan qua ops_queue + Telegram khi TESTNET vuot tat ca cong live_ready + du mau BOT."""
     if not bool(getattr(cfg, "testnet", True)):
         return {"ready": False, "notified": False, "skipped": "not_testnet"}
@@ -556,13 +557,33 @@ def notify_when_testnet_ready(cfg, base_dir: Path | None = None, *,
     marker = base / "logs" / READY_NOTIFY_FILE
     prev = as_dict(read_json(marker, {}))
     if not st["ok"]:
+        auto_resolved = False
         if prev.get("ready"):
+            why_drop = "TESTNET rot xuong duoi nguong: " + "; ".join(
+                (st["blockers"] or st["missing_samples"])[:2])
+            if resolve_fn is None:
+                tools_dir = str(base / "tools")
+                if tools_dir not in sys.path:
+                    sys.path.insert(0, tools_dir)
+                import ops_queue as OQ
+                resolve_fn = lambda prefix, reason: OQ.auto_resolve(
+                    prefix, by="state_sync", reason=reason,
+                    open_path=base / "logs" / "ops_questions.json",
+                    done_path=base / "logs" / "ops_queue.json")
+            try:
+                resolve_fn("TESTNET DA DAT CHUAN SANG LIVE", why_drop)
+                auto_resolved = True
+            except Exception as e:  # noqa: BLE001
+                log("live_ready_gate auto_resolve loi: %s" % str(e)[:120])
             try:
                 atomic.write_json_atomic(
                     marker, {"ready": False, "ts": time.time(), "bot_counts": st["bot_counts"]})
             except OSError:
                 pass
-        return {"ready": False, "notified": False, **st}
+        out = {"ready": False, "notified": False, **st}
+        if auto_resolved:
+            out["auto_resolved"] = True
+        return out
     if prev.get("ready"):
         return {"ready": True, "notified": False, "already_notified": True, **st}
     msg = (

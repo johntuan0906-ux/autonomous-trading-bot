@@ -153,6 +153,124 @@ def stress(rs: list, *, n_paths: int = 2000, n_trades: int = 200,
     return base
 
 
+def _seq_dd_and_streak(pnls: list, equity0: float) -> tuple[float, int]:
+    eq = float(equity0)
+    peak = eq
+    mdd = 0.0
+    streak = cur = 0
+    for x in pnls:
+        eq += float(x)
+        peak = max(peak, eq)
+        if peak > 0.0:
+            mdd = max(mdd, (peak - eq) / peak * 100.0)
+        cur = (cur + 1) if float(x) < 0.0 else 0
+        streak = max(streak, cur)
+    return mdd, streak
+
+
+def bootstrap_sharpe_ci(pnls: list, *, n_boot: int = 1000, seed: int = 7) -> dict:
+    """Bootstrap co hoan lai cho Sharpe/lenh 95% CI va P(Sharpe > 0) (`ATB-P2-02`)."""
+    xs = [float(x) for x in (pnls or [])]
+    n = len(xs)
+    if n < 10:
+        return {"n": n, "n_boot": int(n_boot), "insufficient": True,
+                "p05": None, "median": None, "p95": None, "prob_positive": None}
+    mu = sum(xs) / n
+    var = sum((x - mu) ** 2 for x in xs) / n
+    if var <= 0.0:
+        return {"n": n, "n_boot": int(n_boot), "insufficient": False,
+                "p05": None, "median": None, "p95": None,
+                "prob_positive": 1.0 if mu > 0.0 else 0.0}
+    rng = random.Random(seed)
+    srs: list[float] = []
+    pos = 0
+    nb = max(1, int(n_boot))
+    for _ in range(nb):
+        samp = [xs[rng.randrange(n)] for _ in range(n)]
+        sm = sum(samp) / n
+        sv = sum((x - sm) ** 2 for x in samp) / n
+        if sv <= 0.0:
+            if sm > 0.0:
+                pos += 1
+            continue
+        sr = sm / (sv ** 0.5)
+        srs.append(sr)
+        if sr > 0.0:
+            pos += 1
+    if not srs:
+        return {"n": n, "n_boot": nb, "insufficient": False,
+                "p05": None, "median": None, "p95": None,
+                "prob_positive": round(pos / nb, 4)}
+    srs.sort()
+    return {
+        "n": n, "n_boot": nb, "insufficient": False,
+        "p05": round(pct(srs, 0.05), 4),
+        "median": round(pct(srs, 0.50), 4),
+        "p95": round(pct(srs, 0.95), 4),
+        "prob_positive": round(pos / nb, 4),
+    }
+
+
+def dd_permutation_pvalue(pnls: list, equity0: float = 1000.0, *,
+                          n_perm: int = 1000, seed: int = 7) -> dict:
+    """Hoan vi thu tu lenh (CHI cho chi so phu thuoc duong di: MaxDD, streak, `ATB-P2-02`)."""
+    xs = [float(x) for x in (pnls or [])]
+    if len(xs) < 2:
+        return {"n": len(xs), "n_perm": int(n_perm), "obs_dd_pct": 0.0,
+                "obs_streak": 0, "p_value_dd": 1.0, "p_value_streak": 1.0}
+    obs_dd, obs_st = _seq_dd_and_streak(xs, equity0)
+    rng = random.Random(seed)
+    work = list(xs)
+    ge_dd = ge_st = 0
+    np_ = max(1, int(n_perm))
+    for _ in range(np_):
+        rng.shuffle(work)
+        dd, st = _seq_dd_and_streak(work, equity0)
+        if dd >= obs_dd - 1e-12:
+            ge_dd += 1
+        if st >= obs_st:
+            ge_st += 1
+    return {
+        "n": len(xs), "n_perm": np_,
+        "obs_dd_pct": round(obs_dd, 2), "obs_streak": int(obs_st),
+        "p_value_dd": round((ge_dd + 1) / (np_ + 1), 4),
+        "p_value_streak": round((ge_st + 1) / (np_ + 1), 4),
+    }
+
+
+def window_consistency(trades: list, n_windows: int = 4) -> dict:
+    """Chia tuan tu thanh `n_windows` cua so khong chong lap de bat chien luoc 'an may 1 tuan' (`ATB-P2-02`)."""
+    ts = list(trades or [])
+    if not ts:
+        return {"n_windows": 0, "positive_windows": 0, "ratio": 0.0,
+                "worst_window_pf": 0.0, "windows": []}
+    k = max(1, min(int(n_windows), len(ts)))
+    size, rem = divmod(len(ts), k)
+    windows = []
+    pos = 0
+    pfs = []
+    idx = 0
+    for w in range(k):
+        end = idx + size + (1 if w < rem else 0)
+        chunk = ts[idx:end]
+        idx = end
+        pnls = [float(t.get("pnl") or 0.0) if isinstance(t, dict) else float(t) for t in chunk]
+        net = sum(pnls)
+        gp = sum(x for x in pnls if x > 0.0)
+        gl = abs(sum(x for x in pnls if x < 0.0))
+        pf = (gp / gl) if gl > 0.0 else (99.0 if gp > 0.0 else 0.0)
+        if net > 0.0:
+            pos += 1
+        pfs.append(pf)
+        windows.append({"n": len(chunk), "net_pnl": round(net, 2), "pf": round(pf, 3)})
+    return {
+        "n_windows": k, "positive_windows": pos,
+        "ratio": round(pos / k, 4),
+        "worst_window_pf": round(min(pfs), 3),
+        "windows": windows,
+    }
+
+
 def verdict(s: dict) -> str:
     if not s.get("paths"):
         return "chua du du lieu"

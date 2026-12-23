@@ -145,6 +145,10 @@ def pair_cases(journal_path: str, window_sec: float = 3600.0) -> list:
             # cham diem, nhung phep noi da dung — tach ra de khong doc "0 chinh xac" nham
             # la "co che hong".
             "open_id": bool(did and did in opens_by_did),
+            "prompt_hash": str(r.get("prompt_hash") or ""),
+            "ctx_schema_ver": str(r.get("ctx_schema_ver") or ""),
+            "ctx_elided_chars": int(r.get("ctx_elided_chars") or 0),
+            "pg_findings": int(r.get("pg_findings") or 0),
             "features": feats, "matched_close": outcome is not None,
             "outcome": outcome,
         })
@@ -335,6 +339,41 @@ def skip_lines(models: list) -> list:
     return out
 
 
+def _cohort_row(cs: list) -> dict:
+    """Thong ke chuan cho 1 nhom phieu (model hoac prompt_hash)."""
+    votes = len(cs)
+    matched = [c for c in cs if c.get("matched_close")]
+    allow = [c for c in matched if c.get("action") == "ALLOW"]
+    veto = [c for c in matched if c.get("action") != "ALLOW"]
+    aa, va = _avg_r(allow), _avg_r(veto)
+    veto_n = len(veto)
+    prec = (round(sum(1 for c in veto
+                      if not (c.get("outcome") or {}).get("won")) / veto_n, 3)
+            if veto_n else None)
+    value = round(aa - va, 4) if (aa is not None and va is not None) else None
+    cal = calibration(cs)
+    elided_vals = [int(c.get("ctx_elided_chars") or 0) for c in cs]
+    elided_n = sum(1 for v in elided_vals if v > 0)
+    return {
+        "votes": votes, "matched": len(matched),
+        "allow_n": len(allow), "veto_n": veto_n,
+        "allow_avg_r": None if aa is None else round(aa, 4),
+        "veto_avg_r": None if va is None else round(va, 4),
+        "value_r": value, "veto_precision": prec, "brier": cal["brier"],
+        "elided_pct": round(elided_n / max(1, votes), 4),
+        "mean_elided_chars": round(sum(elided_vals) / max(1, votes), 1),
+    }
+
+
+def by_prompt_hash(cases: list) -> dict:
+    """Nhom ket qua eval theo `prompt_hash` (ban ghi cu khong co tag -> `'legacy'`, `ATB-P0-02`)."""
+    groups: dict = {}
+    for c in cases or []:
+        ph = str(c.get("prompt_hash") or "").strip() or "legacy"
+        groups.setdefault(ph, []).append(c)
+    return {ph: _cohort_row(cs) for ph, cs in sorted(groups.items())}
+
+
 def model_leaderboard(journal_path: str, *, window_sec: float = 3600.0,
                       hours: float | None = None, min_n: int = 8,
                       now: float | None = None) -> dict:
@@ -348,7 +387,7 @@ def model_leaderboard(journal_path: str, *, window_sec: float = 3600.0,
       * `veto_precision` — ty le VETO dung (lenh do THUA);
       * `brier` — calibration cua `confidence`.
 
-    Tra {window_h, cases, per_model, keep, drop, thin, skip_lines, calibration}.
+    Tra {window_h, cases, per_model, by_prompt_hash, keep, drop, thin, skip_lines, calibration}.
     `thin` = chua du mau (n_ghep < min_n) -> KHONG ket luan.
     """
     import time as _t
@@ -357,39 +396,23 @@ def model_leaderboard(journal_path: str, *, window_sec: float = 3600.0,
     if hours:
         cut = t_now - max(1.0, float(hours)) * 3600.0
         cases = [c for c in cases if float(c.get("ts") or 0) >= cut]
-    per: dict = {}
+    groups: dict = {}
     for c in cases:
         m = _model_of(c)
-        b = per.setdefault(m, {"votes": 0, "matched": 0, "allow": [], "veto": [],
-                               "conf": []})
-        b["votes"] += 1
-        b["conf"].append(float(c.get("confidence") or 0.0))
-        if c.get("matched_close"):
-            b["matched"] += 1
-            (b["allow"] if c.get("action") == "ALLOW" else b["veto"]).append(c)
+        groups.setdefault(m, []).append(c)
     out: dict = {}
     keep, drop, thin = [], [], []
-    for m, b in per.items():
-        aa, va = _avg_r(b["allow"]), _avg_r(b["veto"])
-        veto_n = len(b["veto"])
-        prec = (round(sum(1 for c in b["veto"]
-                          if not (c.get("outcome") or {}).get("won")) / veto_n, 3)
-                if veto_n else None)
-        value = round(aa - va, 4) if (aa is not None and va is not None) else None
-        cal = calibration([c for c in cases if _model_of(c) == m])
-        row = {"votes": b["votes"], "matched": b["matched"],
-               "allow_n": len(b["allow"]), "veto_n": veto_n,
-               "allow_avg_r": None if aa is None else round(aa, 4),
-               "veto_avg_r": None if va is None else round(va, 4),
-               "value_r": value, "veto_precision": prec, "brier": cal["brier"]}
+    for m, cs in groups.items():
+        row = _cohort_row(cs)
         out[m] = row
-        if b["matched"] < int(min_n):
+        if row["matched"] < int(min_n):
             thin.append(m)
-        elif value is not None and value <= 0:
+        elif row["value_r"] is not None and row["value_r"] <= 0:
             drop.append(m)
-        elif value is not None:
+        elif row["value_r"] is not None:
             keep.append(m)
     return {"window_h": hours, "cases": len(cases), "per_model": out,
+            "by_prompt_hash": by_prompt_hash(cases),
             "keep": sorted(keep), "drop": sorted(drop), "thin": sorted(thin),
             "skip_lines": skip_lines(sorted(drop)),
             "match": match_stats(cases),

@@ -402,6 +402,28 @@ class TestStrictLiveReadyNotify(unittest.TestCase):
             self.assertEqual(len(q), 2)
             self.assertEqual(len(tg), 2)
 
+    def test_tut_nguong_tu_dong_dong_cau_hoi_live_ready_trong_ops_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            open_p = base / "logs" / "ops_questions.json"
+            done_p = base / "logs" / "ops_queue.json"
+            open_p.parent.mkdir(parents=True, exist_ok=True)
+            open_p.write_text(json.dumps([
+                {"id": 1, "status": "OPEN", "question": "TESTNET DA DAT CHUAN SANG LIVE: ..."},
+                {"id": 2, "status": "OPEN", "question": "Cau hoi khac"},
+            ]), encoding="utf-8")
+            (base / "logs" / SS.READY_NOTIFY_FILE).write_text(
+                json.dumps({"ready": True, "ts": 1000.0}), encoding="utf-8")
+            res = SS.notify_when_testnet_ready(
+                _cfg(testnet=True), base, rep_ready=self._rep(False, 10, 12, 50))
+            self.assertFalse(res["ready"])
+            self.assertTrue(res.get("auto_resolved"))
+            remaining = json.loads(open_p.read_text(encoding="utf-8"))
+            self.assertEqual([x["id"] for x in remaining], [2])
+            resolved = json.loads(done_p.read_text(encoding="utf-8"))
+            self.assertEqual(len(resolved), 1)
+            self.assertEqual(resolved[0]["status"], "AUTO_RESOLVED")
+
 
 if __name__ == "__main__":
     unittest.main()

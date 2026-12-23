@@ -562,18 +562,25 @@ class StoreHealthProbe:
 
 # ------------------------------------------------------------------ H-03 / H-05 / H-06 / H-08
 
-def elide_middle(text: str, max_chars: int, *, marker: str = "...(cat bot)...") -> str:
-    """Cat chuoi dai bang cach giu dau (60%) + `marker` + duoi (40%), tranh mat cuoi JSON."""
+def elide_middle_ex(text: str, max_chars: int, *, marker: str = "...(cat bot)...") -> tuple[str, int]:
+    """Cat chuoi dai (60% dau + `marker` + 40% duoi), tra `(chuoi, so_ky_tu_bi_cat)` (`ATB-P1-01`)."""
     s = str(text or "")
     lim = max(0, int(max_chars))
     if len(s) <= lim:
-        return s
+        return s, 0
     if lim <= len(marker) + 4:
-        return s[: max(0, lim - len(marker))] + marker
+        kept = max(0, lim - len(marker))
+        return s[:kept] + marker, max(0, len(s) - kept)
     avail = lim - len(marker)
     head = max(1, int(avail * 0.6))
     tail = max(0, avail - head)
-    return s[:head] + marker + (s[-tail:] if tail else "")
+    out = s[:head] + marker + (s[-tail:] if tail else "")
+    return out, max(0, len(s) - (head + tail))
+
+
+def elide_middle(text: str, max_chars: int, *, marker: str = "...(cat bot)...") -> str:
+    """Cat chuoi dai bang cach giu dau (60%) + `marker` + duoi (40%), tranh mat cuoi JSON."""
+    return elide_middle_ex(text, max_chars, marker=marker)[0]
 
 
 def tag_epistemic_stance(reasons: list, n_evidence: int, *, min_n: int = 20) -> list:

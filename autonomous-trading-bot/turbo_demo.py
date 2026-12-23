@@ -44,15 +44,15 @@ from managed_state import save as ms_save
 from trade_mgmt import record_protection
 from portfolio import Position, can_add_risk, planned_risk_usd, risk_cap_base
 from position_sync import (ENTRY_RESYNC_PCT, adopt as adopt_positions, fill_entry,
-                           is_bot_state, normalize as normalize_positions)
+                           is_bot_state, normalize as normalize_positions, settle_vanished)
 import entries_gate
 import fee_edge
 import freshness
 import reason_codes as RC
 from ranking import Candidate, composite_alpha, econ_event_veto, sentiment_veto
-from reconcile import reconcile as reconcile_journal
-from risk import atr_levels, load_state as load_risk_state, position_size
-from risk import save_state as save_risk_state
+from reconcile import journal_records, reconcile as reconcile_journal
+from risk import MIN_LOSS_USDT, atr_levels, load_state as load_risk_state, position_size
+from risk import save_state as save_risk_state, utc_day
 
 SYMBOLS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
 FEE_ROUNDTRIP_PCT = 0.001  # 0.05% x 2 chieu x leverage buffer
@@ -1640,10 +1640,17 @@ def manage_open_positions(bot, cfg, log) -> dict:
 
     Tach ra (02/10) de dung chung cho CA vong trade binh thuong VA che do MONITOR-ONLY:
     nho vay vi the dang mo luon duoc theo doi ke ca khi kill-switch dang ngung.
-    Tra {"mon": <ket qua _monitor>, "tripped": bool, "fatal": str|None}.
+    Tra {"mon": <ket qua _monitor>, "tripped": bool, "fatal": str|None, "closed": [symbol]}.
     """
     before = set(bot.portfolio.positions)
+    # (23/12, B-092) Lenh SAN DA TU DONG phai duoc ghi + dem TRUOC khi soi gia: gia bat lai thi
+    # `_monitor` khong bao gio thay SL da khop, va lenh thua do bien mat khoi chuoi thua.
+    gone = settle_vanished(bot, cfg, log)
+    if "_error" in gone:
+        return {"mon": gone, "tripped": True, "fatal": str(gone), "closed": []}
     mon = bot._monitor()
+    if gone and isinstance(mon, dict) and "_error" not in mon:
+        mon = {**gone, **mon}
     # 01/10 -> 02/10: DOI SOAT BAO VE MOI VONG (throttle PROTECT_CHECK_SEC/cap). Truoc
     # day chi kiem tra moi 5 vong -> neu SL tren san bi mat/huy thi toi ~5 vong moi phat
     # hien. Nay: cap nao chua xac nhan du SL+TP thi thu arm lai ngay (khong doi).
@@ -1652,7 +1659,7 @@ def manage_open_positions(bot, cfg, log) -> dict:
             tg(cfg, f"🔒 da dat lai SL/TP tren san cho {_s}")
     if isinstance(mon, dict) and "_error" in mon:
         # P0-3: ban cu log warning roi VAN vao lenh moi ngay sau khi da flatten
-        return {"mon": mon, "tripped": True, "fatal": str(mon)}
+        return {"mon": mon, "tripped": True, "fatal": str(mon), "closed": []}
     # (02/10) Xu ly theo THU TU THOI GIAN (cu -> moi): chuoi "thua lien tiep" phai dem dung
     # thu tu; truoc day lap qua set() nen thu tu tuy y theo hash -> ket qua khong lap lai duoc.
     closed_syms = sorted(before - set(bot.portfolio.positions),
@@ -1715,7 +1722,72 @@ def manage_open_positions(bot, cfg, log) -> dict:
                 tg(cfg, fmt_kill(bot.kill.reason))
                 bot._flatten("kill-switch")
         log.info("cooldown %s %ss (vua dong)", sym, cfg.cooldown_sec)
-    return {"mon": mon, "tripped": bool(bot.kill.tripped), "fatal": None}
+    return {"mon": mon, "tripped": bool(bot.kill.tripped), "fatal": None,
+            "closed": closed_syms}
+
+
+def recover_stale(cfg, ex, log, rep) -> list:
+    """Vi the ADOPT vua don khoi so sach (san da dong) -> ghi bu CLOSE tu fill NGAY. Tra cac dong vua ghi.
+
+    (23/12, B-092) Truong hop `settle_vanished` khong kip thay: san dong luc bot dang TAT, hoac
+    giua luc quet ngay truoc vong ADOPT. Truoc day phai doi lan khoi dong sau (va > 1 gio).
+    """
+    syms = sorted(set((rep or {}).get("stale") or ()))
+    if not syms or cfg.dry_run or not cfg.reconcile_journal:
+        return []
+    try:
+        return list(reconcile_journal(cfg, ex, log=log, symbols=syms).get("rows") or [])
+    except Exception as e:  # noqa: BLE001
+        log.warning("ghi bu CLOSE cho %s loi: %s", syms, str(e)[:160])
+        return []
+
+
+def uncounted_closes(cfg, since: float) -> list:
+    """CLOSE do `reconcile` ghi bu (`recon_at`) SAU `since` = lan cuoi bot luu kill-switch.
+
+    (23/12, B-092) Tuc la chua vao chuoi thua: ghi bu luc khoi dong, bot bi tat truoc khi kip
+    dem, hoac nguoi van hanh chay `reconcile.py --apply` trong luc bot tat.
+    """
+    return [c for c in journal_records(getattr(cfg, "journal_path", "logs/journal.jsonl"))[1]
+            if float(c.get("recon_at") or 0) > since]
+
+
+def count_recovered(bot, cfg, log, rows) -> list:
+    """Dua cac CLOSE vua GHI BU tu fill san vao chuoi "thua lien tiep". Tra phan con phai cho.
+
+    (23/12, B-092) `reconcile` chi ghi journal ⇒ lenh thua dong luc bot tat khong bao gio vao
+    kill-switch. Quy tac:
+      - chi tinh lenh dong trong NGAY UTC hien tai (bo dem ve 0 moi ngay, `note_equity`);
+        chua sang ngay moi thi cho vong sau, neu khong se bi xoa mat ngay sau do;
+      - dung THU TU THOI GIAN: lo TRUOC mot lenh thang (da ghi hay vua ghi bu) thi khong thuoc
+        chuoi hien tai; lenh thang ghi bu chi xoa nhung lan thua TRUOC no.
+    """
+    rows = sorted(rows or [], key=lambda r: float(r.get("ts") or 0))
+    if not rows or bot.kill.day != utc_day():
+        return rows
+    key = lambda r: (str(r.get("pair")), round(float(r.get("ts") or 0), 3))  # noqa: E731
+    mine = {key(r) for r in rows}
+    today = [c for c in journal_records(getattr(cfg, "journal_path", "logs/journal.jsonl"))[1]
+             if utc_day(float(c.get("ts") or 0)) == bot.kill.day
+             and str(c.get("reason")) != "FLATTEN"]         # FLATTEN khong vao chuoi thua
+    before, trip = bot.kill.consec_losses, False
+    for r in rows:
+        t, pnl = float(r.get("ts") or 0), float(r.get("pnl") or 0)
+        if utc_day(t) != bot.kill.day:
+            continue
+        after = [c for c in today if float(c.get("ts") or 0) > t]
+        if r.get("won") or pnl >= MIN_LOSS_USDT:            # lan thua ghi bu SAU no: vong lap se cong
+            n = sum(1 for c in after if key(c) not in mine and not c.get("won")
+                    and abs(float(c.get("pnl") or 0)) >= MIN_LOSS_USDT)
+            bot.kill.consec_losses = min(bot.kill.consec_losses, n)
+        elif not any(c.get("won") for c in after):
+            trip = bot.kill.register_close(False, bot.equity or bot.balance, pnl=pnl) or trip
+    log.warning("KILL-SWITCH: xet %d lenh san tu dong vua ghi bu -> chuoi thua %d -> %d",
+                len(rows), before, bot.kill.consec_losses)
+    if trip:
+        bot._flatten("kill-switch: thua lien tiep")
+    save_risk_state(cfg.risk_state_path, bot.kill)
+    return []
 
 
 def halt_on_fatal(bot, cfg, log, fatal) -> None:
@@ -1811,6 +1883,12 @@ def main() -> None:
     # P0-watchdog: chan socket -> 1 HTTP call khong treo ca bot vo han
     socket.setdefaulttimeout(float(cfg.socket_timeout_sec))
     heartbeat({"phase": "boot"})
+    # (B-092) Moc "bot da dem toi dau" = lan luu kill-switch cuoi. Khong co file = nguoi van hanh
+    # vua `--reset` -> khong dem lai lenh cu nao.
+    try:
+        _counted_at = os.path.getmtime(cfg.risk_state_path)
+    except OSError:
+        _counted_at = float("inf")
     # P0-2: nap kill-switch da luu -> restart/supervisor KHONG con reset duoc lenh ngung
     load_risk_state(cfg.risk_state_path, bot.kill,
                     warn=lambda m: log.warning("%s", m))
@@ -1842,6 +1920,7 @@ def main() -> None:
             return          # van bi chan (hoac monitor loi) -> thoat, supervisor quyet dinh
         # nguoi van hanh da `risk.py --reset` -> roi xuong vong lap trade BINH THUONG
         log.info("kill-switch da duoc go -> bat dau trade binh thuong")
+        _counted_at = time.time()       # B-092: lenh thua TRUOC khi nguoi van hanh go thi thoi
     # Phase 5: INTERLOCK LIVE — chan cung khi chua du dieu kien sang tien that
     # (LIVE_CONFIRM, n>=50, PF>=1.2, risk<=2%, lev<=10, kill-switch sach).
     # Dat TRUOC reconcile/adopt de khong ton tien API khi cau hinh chua hop le.
@@ -1859,7 +1938,9 @@ def main() -> None:
         tg(cfg, fmt_kill(f"{bot.kill.reason} - state da luu, bot KHONG trade"))
         return
     # P0-1: ADOPT vi the dang mo THAT tren san (ban cu chi log roi bo qua -> mo trung)
-    adopt_now(bot, cfg, ex, log, syms0)
+    recover_stale(cfg, ex, log, adopt_now(bot, cfg, ex, log, syms0))
+    # B-092: lenh thua dong luc bot tat -> dem NGAY (chua sang ngay moi thi doi `note_equity`)
+    _late = count_recovered(bot, cfg, log, uncounted_closes(cfg, _counted_at))
     rounds = int(sys.argv[sys.argv.index("--rounds") + 1]) if "--rounds" in sys.argv else 0
     i = 0
     log.info("TURBO DEMO start: %s (dry_run=%s)", syms0, cfg.dry_run)
@@ -1904,9 +1985,15 @@ def main() -> None:
                 log.info("NGAY MOI (UTC %s): moc DD = %.2f USDT", bot.kill.day,
                          bot.kill.start_equity)
             bot.balance = min(cfg.balance_usdt, bot.equity)
+        if _late:                      # (B-092) sau `note_equity` (da sang ngay), TRUOC khi mo lenh
+            _late = count_recovered(bot, cfg, log, _late)
         # 1) monitor + ghi so khi dong + kiem kill-switch (dung chung voi monitor-only)
         mng = manage_open_positions(bot, cfg, log)
         mon = mng["mon"]
+        if mng.get("closed"):
+            # (B-092) Luu NGAY: vong quet con vai phut nua, bi tat giua chung thi khong quen lenh thua.
+            save_risk_state(cfg.risk_state_path, bot.kill)
+            ms_save(cfg.managed_state_path, bot)
         if mng["fatal"]:
             # P0-3: ban cu log warning roi VAN vao lenh moi ngay sau khi da flatten
             halt_on_fatal(bot, cfg, log, mng["fatal"])      # B-086: luu state truoc khi thoat
@@ -1971,6 +2058,8 @@ def main() -> None:
         if _adopt_every > 0 and i % _adopt_every == 0:
             try:
                 rep = adopt_now(bot, cfg, ex, log, syms0)
+                _late += recover_stale(cfg, ex, log, rep)
+                _late = count_recovered(bot, cfg, log, _late)   # dem NGAY, khong de qua giac ngu
                 if rep.get("stale") or rep.get("cleaned") or rep.get("adopted"):
                     log.warning("ADOPT DINH KY vong %d: adopted=%s stale=%s da-don-lenh=%s",
                                 i, rep.get("adopted"), rep.get("stale"),

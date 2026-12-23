@@ -14,10 +14,12 @@ Module nay lam dung viec do:
 """
 from __future__ import annotations
 
+import time
+
 from managed_state import load_trade
 from portfolio import Position
-from risk import atr_levels
-from trade_mgmt import new_trade, record_protection
+from risk import MIN_LOSS_USDT, atr_levels
+from trade_mgmt import new_trade, record_protection, trade_result
 
 #: (27/11, B-075) Duong vao THAT tren san lech duong vao KE HOACH bao nhieu (tuong doi)
 #: thi moi ghi lai `mt.entry`. Duoi nguong nay coi nhu trung (lam tron tick size).
@@ -85,6 +87,150 @@ def normalize(rows) -> list:
             entry = 0.0
         out.append({"symbol": sym, "direction": direction, "qty": qty, "entry": entry})
     return out
+
+
+# ---- B-092: vi the SAN DA TU DONG (SL/TP treo khop) ma so sach cua bot chua biet ----
+
+EXIT_QTY_TOL = 0.02        # tong fill dong duoc thieu toi da 2% so voi qty bot dang giu
+EXIT_TOUCH_PCT = 0.002     # gia khop cach SL/TP <= 0,2% (hoac vuot qua) = cham SL/TP
+SEEN_MARGIN_SEC = 120.0    # bu lech dong ho may/san + thoi gian goi API
+FIRST_LOOK_SEC = 900.0     # lan soat dau tien sau khi khoi dong: nhin lai 15 phut
+FILL_WINDOW_SEC = 6.9 * 86400   # Binance chi tra userTrades trong cua so 7 ngay
+
+
+def exit_fill(ex, sym: str, direction: str, qty: float, seen: float) -> dict | None:
+    """Gia dong THAT (VWAP) cua vi the vua bien mat, doc tu fill san. None = chua du bang chung.
+
+    Vi the bay gio = 0 nen di NGUOC tu fill moi nhat: gom fill dong cho du `qty`, dung lai khi
+    gap fill MO vi the. Khong gioi han o "tu lan soat truoc" vi san co the khop SL nhieu dot
+    (do that RIVER: 32,4 luc 17:22 roi 44,5 luc 03:44 hom sau). Lan chot 1 phan truoc do nam xa
+    hon `qty` nen khong bi tinh lai. Fill moi nhat phai SAU `seen` (lan cuoi san con vi the),
+    neu khong do la vong lenh CU -> None (KHONG suy dien).
+    """
+    client = getattr(ex, "_client", None)
+    if client is None or qty <= 0:
+        return None
+    from reconcile import norm_fills
+    side = "SELL" if direction == "LONG" else "BUY"
+    # HEDGE: cung symbol co 2 phia -> chi lay fill cua DUNG phia (ONE-WAY tra 'BOTH').
+    fills = norm_fills([
+        r for r in (client.fetch_my_trades(sym, int((time.time() - FILL_WINDOW_SEC) * 1000),
+                                           1000) or [])
+        if str((r.get("info") or {}).get("positionSide") or "BOTH").upper()
+        in ("BOTH", direction)])
+    if not fills or fills[-1]["ts"] < seen * 1000:
+        return None
+    got = value = 0.0
+    for f in reversed(fills):
+        take = min(f["qty"], qty - got)
+        if f["side"] != side or take <= 1e-9 * qty:
+            break
+        got += take
+        value += take * f["price"]
+    if got < qty * (1.0 - EXIT_QTY_TOL):
+        return None
+    return {"price": value / got, "ts": fills[-1]["ts"] / 1000.0, "qty": got}
+
+
+def exit_reason(mt, price: float) -> str:
+    """'TP' / 'SL' theo gia khop that; khong cham moc nao -> 'CLOSE' (dong tay / nguon khac)."""
+    sl, tp = float(mt.sl or 0), float(mt.tp or 0)
+    s = 1.0 if str(mt.direction).upper() == "LONG" else -1.0
+    if tp > 0 and s * (price - tp) >= -EXIT_TOUCH_PCT * tp:
+        return "TP"
+    if sl > 0 and s * (price - sl) <= EXIT_TOUCH_PCT * sl:
+        return "SL"
+    return "CLOSE"
+
+
+def settle_vanished(bot, cfg, log) -> dict:
+    """Vi the con trong so sach nhung SAN DA DONG -> ghi CLOSE + dem kill-switch DUNG 1 LAN.
+
+    Vi sao (23/12, B-092): SL tren san khop roi gia BAT LAI -> `_monitor` (so gia hien tai voi
+    SL) khong thay gi; vong ADOPT dinh ky xoa vi the khoi so sach trong IM LANG (khong CLOSE,
+    khong dem thua) va `reconcile` chi ghi bu journal o lan khoi dong sau, cung khong dem.
+    Do that TESTNET: RIVER 23/12 03:44 -4,18 USDT; 30 ngay co 9/26 lenh thua khong duoc dem;
+    PENGU san dong 04:32 ma 04:55 bot moi biet.
+
+    Phai du BA bang chung moi ket luan "da dong": (1) `fetch_positions` khong con vi the,
+    (2) `position_qty` xac nhan 0 (None = khong doc duoc -> GIU), (3) co fill dong du khoi
+    luong. Thieu mot -> giu nguyen so sach, vong sau thu lai (khong bao gio suy dien).
+
+    Goi TRUOC `_monitor`: lenh san da dong la viec DA XAY RA nen phai vao chuoi thua truoc.
+    KHONG gui lenh dong nao len san (chi huy chan SL/TP con lai). Tra {symbol: 'TP'|'SL'|'CLOSE'}
+    hoac {"_error": ...} neu kill-switch trip ngay tai day.
+    """
+    ex = getattr(bot, "exchange", None)
+    held = dict(getattr(getattr(bot, "portfolio", None), "positions", None) or {})
+    if (not held or getattr(cfg, "dry_run", True) or getattr(ex, "dry_run", False)
+            or not hasattr(ex, "fetch_positions") or not hasattr(ex, "position_qty")):
+        return {}
+    now = time.time()
+    seen = dict(getattr(bot, "_seen_live", None) or {})     # sym -> lan cuoi san xac nhan CON MO
+    last = float(getattr(bot, "_seen_check", None) or (now - FIRST_LOOK_SEC))
+    gone: list = []
+    try:
+        rows = ex.fetch_positions(list(held))
+        if not rows and str(getattr(ex, "last_error", "") or ""):
+            return {}                     # API loi tra [] -> KHONG phai "da dong het"
+        live = {(p["symbol"], p["direction"]) for p in normalize(rows)}
+        for sym, pos in held.items():
+            d = str(pos.direction).upper()
+            if (sym, d) in live:
+                seen[sym] = now
+                continue
+            since = seen.setdefault(sym, last)
+            left = ex.position_qty(sym, direction=d)
+            mt = bot.managed.get(sym)
+            if left is None or abs(float(left)) > 0 or mt is None:
+                continue
+            # Bot chua chot phan nao -> san phai dong DU khoi luong goc (`mt.qty` co the da bi
+            # ADOPT ha xuong theo san sau mot lan SL khop do).
+            want = float(mt.qty if mt.partial_done else max(mt.qty, mt.init_qty or 0.0))
+            fill = exit_fill(ex, sym, d, want, since - SEEN_MARGIN_SEC)
+            if fill is None:
+                log.warning("SAN DA DONG %s %s nhung chua doc duoc fill dong -> giu trong so "
+                            "sach, thu lai vong sau", sym, d)
+                continue
+            gone.append((fill["ts"], sym, mt, fill))
+    except Exception as e:  # noqa: BLE001
+        log.warning("soat vi the san da dong loi (bo qua, vong sau thu lai): %s", str(e)[:160])
+    bot._seen_live = {s: t for s, t in seen.items() if s in held}
+    bot._seen_check = now
+    gone.sort(key=lambda g: g[0])                   # dem dung thu tu THOI GIAN san khop
+    popped: dict = {}
+    for _ts, sym, _mt, _fill in gone:               # bo HET khoi so sach truoc khi ghi: neu lenh dau
+        # lam trip + flatten thi khong gui lenh dong cho (va khong ghi FLATTEN sai gia) lenh sau
+        popped[sym] = (bot.portfolio.positions.pop(sym, None), bot._seen_live.pop(sym, None))
+    out: dict = {}
+    err = None
+    for ts, sym, mt, fill in gone:
+        try:
+            ex.cancel_symbol_orders(sym)            # chan SL/TP con lai = lenh mo coi
+        except Exception as e:  # noqa: BLE001
+            log.warning("huy lenh con lai %s loi: %s", sym, str(e)[:120])
+        prev_qty = mt.qty
+        try:
+            mt.qty = fill["qty"]
+            reason = exit_reason(mt, fill["price"])
+            res = trade_result(mt, reason, fill["price"])
+            won = bool(res["won"]) or float(res["pnl"]) >= MIN_LOSS_USDT  # lai that != thua
+            err = bot._record_exit(sym, mt, fill["price"], reason, won=won, ts=ts) or err
+        except Exception as e:  # noqa: BLE001  (vong ADOPT ke tiep se ghi bu + dem)
+            mt.qty = prev_qty
+            pos, seen_ts = popped.get(sym, (None, None))
+            if pos is not None:
+                bot.portfolio.positions[sym] = pos
+            if seen_ts is not None:
+                bot._seen_live[sym] = seen_ts
+            log.exception("ghi CLOSE cho %s (san da dong) loi: %s", sym, e)
+            continue
+        log.warning("SAN DA DONG %s %s @ %.6g luc %s (%s, pnl=%s) -> da ghi CLOSE, "
+                    "chuoi thua=%s", sym, mt.direction, fill["price"],
+                    time.strftime("%H:%M:%S", time.localtime(ts)), reason, res["pnl"],
+                    bot.kill.consec_losses)
+        out[sym] = "TP" if won else reason
+    return err or out
 
 
 def _atr_levels_for(bot, sym: str, direction: str, entry: float, atr_fn) -> tuple:

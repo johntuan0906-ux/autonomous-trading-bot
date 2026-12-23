@@ -7,6 +7,14 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
+**Lệnh thua do SÀN tự khớp SL nay được đếm vào kill-switch — B-092 (23/12/2026 khuya — TESTNET only, `atb-live/` 0 sửa đổi; chỉ có hiệu lực sau khi restart TESTNET)**:
+- **Lỗi**: SL treo trên sàn khớp rồi giá bật lại ⇒ `_monitor` không thấy, vòng ADOPT định kỳ xoá vị thế khỏi sổ trong im lặng, `reconcile` chỉ ghi bù ở lần khởi động sau và không đếm. Đo TESTNET 30 ngày: **9/26** lệnh thua ≥ 0,5 USDT không được đếm (vd RIVER 23/12 03:44, −4,18 USDT).
+- **Vá**: `position_sync.settle_vanished()` chạy đầu mỗi vòng, trước `_monitor`. Chỉ kết luận "sàn đã đóng" khi đủ 3 bằng chứng (hết trong `fetch_positions`, `position_qty` = 0, fill đóng đủ khối lượng); thiếu thì giữ, vòng sau thử lại. Đóng lúc bot tắt: `recover_stale()` ghi bù + `count_recovered()` đếm (chỉ lệnh trong ngày UTC, đúng thứ tự thời gian, không đếm lại lệnh trước khi `--reset`).
+- **Số liệu đổi theo**: `CLOSE` loại này có `exit_src: "exchange"`, giá và giờ là lúc sàn khớp THẬT (trước đây là lúc bot nhìn thấy); các lệnh này nay cũng vào `strategy_stats`, learner và hậu kiểm.
+- **CHỜ NGƯỜI VẬN HÀNH**: (1) LIVE chưa có B-091/B-092; (2) LIVE lệnh quá nhỏ so với `MIN_LOSS_USDT=0.5` nên chuỗi 5 lệnh thua gần như không bao giờ đếm; (3) `risk.py --reset` khi bot đang monitor-only KHÔNG xoá `consec_losses` ⇒ trip vì 5 thua rồi reset thì chỉ 1 lệnh thua là trip lại (đến khi có lệnh thắng hoặc sang ngày UTC mới).
+- Kiểm chứng: `python -m unittest tests.test_exchange_exits` (33 test, có số liệu khớp thật của RIVER).
+- **Vận hành CLI & độ phủ tool (23/12/2026)**: sửa `sys.path` đứng trước `import hermes_guards` trong `tools/selfops.py` (`tests/test_selfops_cli.py`) và bổ sung `tests/test_journal_fix.py` (`python tools/capabilities.py --check` đạt **48/48** tool có test).
+
 **Hoàn tất tồn đọng B-091, relay timeout tree-kill & dọn cảnh báo cũ (23/12/2026 tối — TESTNET + relay, `atb-live/` 0 sửa đổi)**:
 - **`B-091` (`bot.py`, `turbo_demo.py`, `tests/test_register_close_dedup.py`)**: sửa lỗi đếm trùng `kill.register_close` 2 lần mỗi lệnh thua (`bot._record_exit` ghi `CLOSE` trước rồi đếm + gắn `kill_counted=True`; `turbo_demo.manage_open_positions` chỉ đếm khi chưa có cờ `kill_counted`, vẫn đếm 1 lần cho `SENT`/`DUST`).
 - **`relay_worker.py` (ngoài repo)**: `invoke_cli()` chuyển sang `_run_cli_tree()` (`Popen` + `taskkill /F /T /PID`, drain pipe giới hạn 2s, kèm gợi ý `--timeout`).
@@ -27,7 +35,7 @@
 - **Sổ cái Binance LIVE 09/10 → 23/12** (API income, chỉ đọc): PnL +23,21 · phí **−40,81** · funding +0,14 ⇒ ròng **−17,46 USDT**; nạp 37,99.
 - **B-090 nhật ký**: restart từng ghi OPEN lần 2 (`ADOPT`) khi giá khớp trượt > 0,5%; nay nhận diện thêm bằng SL gốc. 2 bản ghi trùng 23/12 (ADA, ALT) đã `void`.
 - **`KILL_AUTO_RESET_HOURS` TESTNET 24 → 0** (người vận hành duyệt 23/12; `.env` lệch quyết định VETO của hội đồng). `atb-live/.env` cũng đã 24 → 0 cùng ngày.
-- **CHỜ NGƯỜI VẬN HÀNH (agent không tự làm vì là nới kill-switch)**: (1) mỗi lệnh thua bị `register_close` đếm **2 lần** (`bot._record_exit` + `turbo_demo.manage_open_positions`) ⇒ ngưỡng 5 lệnh thua thực tế là 3; (2) trần lỗ ngày tính trên equity cả tài khoản ⇒ nguồn khác lỗ cũng làm bot dừng (LIVE 02/12: nguồn khác −3,18, bot +0,50).
+- **CHỜ NGƯỜI VẬN HÀNH (agent không tự làm vì là nới kill-switch)**: (1) mỗi lệnh thua bị `register_close` đếm **2 lần** (`bot._record_exit` + `turbo_demo.manage_open_positions`) ⇒ ngưỡng 5 lệnh thua thực tế là 3 (TESTNET đã vá: B-091; LIVE chưa); (2) trần lỗ ngày tính trên equity cả tài khoản ⇒ nguồn khác lỗ cũng làm bot dừng (LIVE 02/12: nguồn khác −3,18, bot +0,50).
 - Đo lại: `python live_ready.py --instance live` · `python tools/perf_report.py --instance live --bot-only --days 0`.
 
 **Giữ TESTNET chạy 24/7 độc lập IDE + cảnh báo đạt chuẩn LIVE (22/12/2026 — TESTNET only, `atb-live/` 0 sửa đổi)**:

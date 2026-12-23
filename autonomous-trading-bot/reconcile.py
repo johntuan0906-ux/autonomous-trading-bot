@@ -417,20 +417,27 @@ def _save_state(state: dict, path: str = STATE_PATH) -> None:
 
 
 def reconcile(cfg, ex, log=None, apply: bool = True, now: float | None = None,
-              fills: list | None = None, state_path: str | None = None) -> dict:
+              fills: list | None = None, state_path: str | None = None,
+              symbols: list | None = None) -> dict:
     """Chay 1 lan doi chieu + ghi bu. Tra summary (KHONG bao gio nem loi ra ngoai).
 
     Throttle: bo qua neu lan chay truoc cach day < cfg.reconcile_min_interval_sec
     (supervisor spawn lai nhieu lan -> khong goi API lien tuc).
+
+    `symbols` (23/12, B-092): chi doi chieu vai cap vua bien mat khoi san -> chay NGAY (bo qua
+    throttle) va khong doi moc `last_run` cua lan quet day du. `rows` trong ket qua = cac ban
+    ghi CLOSE vua ghi, de nguoi goi dua vao chuoi thua (module nay van khong dung kill-switch).
     """
     now = now or time.time()
     path = getattr(cfg, "journal_path", "logs/journal.jsonl")
     st_path = state_path or STATE_PATH
     every = int(getattr(cfg, "reconcile_min_interval_sec", 3600) or 0)
     last = _f(_load_state(st_path).get("last_run"))
-    if every > 0 and last and (now - last) < every:
+    if symbols is None and every > 0 and last and (now - last) < every:
         return {"skipped": "vua chay %.0fs truoc" % (now - last), "written": 0}
     opens, closes = journal_records(path)
+    if symbols is not None:
+        opens = [o for o in opens if str(o.get("pair") or o.get("symbol")) in set(symbols)]
     if not opens:
         return {"orphans": 0, "episodes": 0, "written": 0}
     days = int(getattr(cfg, "reconcile_days", LOOKBACK_DAYS) or LOOKBACK_DAYS)
@@ -449,12 +456,14 @@ def reconcile(cfg, ex, log=None, apply: bool = True, now: float | None = None,
     rep = {"orphans": len(orphan_opens(path)), "episodes": plan["episodes"],
            "matched": plan["matched"], "already": plan["already"],
            "unmatched": len(plan["unmatched_episodes"]),
-           "fills": len(fills), "matched_open": len(todo), "written": 0}
+           "fills": len(fills), "matched_open": len(todo), "written": 0, "rows": []}
     if apply and todo:
-        rep.update(apply_closes(path, [build_close(o, ep["exit_legs"], now=now)
-                                       for o, ep in todo]))
-    _save_state({"last_run": now, "episodes": rep["episodes"],
-                 "written": rep["written"], "matched": rep["matched_open"]}, st_path)
+        rows = [build_close(o, ep["exit_legs"], now=now) for o, ep in todo]
+        rep.update(apply_closes(path, rows))
+        rep["rows"] = rows
+    if symbols is None:
+        _save_state({"last_run": now, "episodes": rep["episodes"],
+                     "written": rep["written"], "matched": rep["matched_open"]}, st_path)
     if log:
         log.warning("RECONCILE: %d fill -> %d vong lenh | khop OPEN=%d | da ghi=%d | "
                     "ghi bu=%d | bo qua=%d%s", rep["fills"], rep["episodes"],

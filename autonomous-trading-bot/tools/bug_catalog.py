@@ -1095,6 +1095,24 @@ CLASSES = [
                   "test_register_close_dedup.py::TestKhongDemTrungThua::test_lenh_sent_hoac_dust_van_duoc_dem_mot_lan",
                   "test_register_close_dedup.py::TestKhongDemTrungThua::test_lenh_thu_nam_ghi_dung_reason_sl_truoc_khi_flatten"],
     },
+    {
+        "code": "B-092", "kind": "rui-ro", "seen": "23/12/2026",
+        "title": "Lệnh thua do SÀN tự khớp SL không được đếm vào chuỗi thua, vị thế biến mất khỏi sổ trong im lặng",
+        "symptom": "SL treo trên sàn khớp rồi giá bật lại ⇒ `_monitor` (so giá hiện tại với SL) không thấy; vòng ADOPT định kỳ xoá vị thế khỏi sổ, không ghi `CLOSE`, không đếm; `reconcile` chỉ ghi bù ở lần khởi động sau và cũng không đếm. Đo TESTNET 30 ngày: 9/26 lệnh thua ≥ 0,5 USDT không được đếm (RIVER 23/12 03:44: −4,18 USDT); PENGU sàn đóng 04:32 mà 04:55 bot mới biết",
+        "guard": "`position_sync.settle_vanished()` chạy đầu mỗi vòng, TRƯỚC `_monitor`: đủ 3 bằng chứng (hết trong `fetch_positions`, `position_qty` = 0, fill đóng đủ khối lượng) mới ghi `CLOSE` theo giá + giờ khớp thật và đếm 1 lần; thiếu một thì giữ nguyên, vòng sau thử lại. Đóng lúc bot tắt hoặc lọt vào ADOPT: `recover_stale()` ghi bù ngay, `count_recovered()` đếm lệnh trong ngày UTC đúng thứ tự thời gian; sau `--reset` không đếm lại lệnh cũ",
+        "files": ["position_sync.py", "turbo_demo.py", "bot.py", "reconcile.py", "tests/test_exchange_exits.py"],
+        "tests": ["test_exchange_exits.py::TestSanTuDong::test_river_that_sl_khop_hai_dot_roi_gia_bat_lai",
+                  "test_exchange_exits.py::TestSanTuDong::test_nam_lenh_thua_lien_tiep_do_san_dong_thi_trip_va_dong_het",
+                  "test_exchange_exits.py::TestSanTuDong::test_hai_lenh_cung_vong_ma_lenh_dau_lam_trip",
+                  "test_exchange_exits.py::TestSanTuDong::test_san_loi_hoac_chua_chac_thi_giu_nguyen",
+                  "test_exchange_exits.py::TestSanTuDong::test_chua_du_fill_thi_cho_roi_dem_mot_lan",
+                  "test_exchange_exits.py::TestSanTuDong::test_khong_lay_nham_fill_cua_lenh_cu",
+                  "test_exchange_exits.py::TestGhiBuCoDem::test_dung_thu_tu_voi_lenh_da_ghi",
+                  "test_exchange_exits.py::TestCaVongLapChinh::test_san_dong_luc_bot_tat_van_duoc_dem_mot_lan",
+                  "test_exchange_exits.py::TestCaVongLapChinh::test_san_dong_giua_luc_quet_ngay_truoc_vong_adopt",
+                  "test_exchange_exits.py::TestCaVongLapChinh::test_vua_reset_thi_khong_dem_lai_lenh_cu",
+                  "test_exchange_exits.py::TestCaVongLapChinh::test_reset_khi_dang_chi_theo_doi_thi_khong_dem_lenh_cu"],
+    },
 ]
 
 

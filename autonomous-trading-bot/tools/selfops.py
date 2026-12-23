@@ -30,15 +30,15 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import hermes_guards as HG
-
-_STORE_HEALTH = HG.StoreHealthProbe(throttle_sec=60.0)
-_SELFOPS_LOOP_GUARD = HG.SlidingLoopGuard()
-
 ROOT = Path(__file__).resolve().parent.parent
 for _p in (ROOT, ROOT / "tools"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
+
+import hermes_guards as HG  # noqa: E402
+
+_STORE_HEALTH = HG.StoreHealthProbe(throttle_sec=60.0)
+_SELFOPS_LOOP_GUARD = HG.SlidingLoopGuard()
 
 JOURNAL = ROOT / "logs" / "journal.jsonl"
 AUTONOMY_LOG = ROOT / "logs" / "autonomy.jsonl"

@@ -1,7 +1,7 @@
 {
- "n_classes": 91,
- "n_tests": 390,
- "digest": "ddb78d801433e737047acbdf0ad90dd202413c073b6a7daf096f5617b316df75",
+ "n_classes": 92,
+ "n_tests": 401,
+ "digest": "d6dbd5c4cd28a5cb43483ab9ac691fc412f06acc49afbe415e328956a4b8f237",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -17,6 +17,7 @@
   "test_council_evals.py",
   "test_entry_resync.py",
   "test_exchange_errors.py",
+  "test_exchange_exits.py",
   "test_exchange_hedge.py",
   "test_fee_and_halt.py",
   "test_foreign_activity.py",

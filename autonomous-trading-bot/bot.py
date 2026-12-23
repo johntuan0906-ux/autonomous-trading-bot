@@ -158,8 +158,8 @@ class TradingBot:
                     return {"_error": "api errors"}
         return closed
 
-    def _record_exit(self, sym: str, mt: ManagedTrade, price: float,
-                     reason: str) -> dict | None:
+    def _record_exit(self, sym: str, mt: ManagedTrade, price: float, reason: str, *,
+                     won: bool | None = None, ts: float | None = None) -> dict | None:
         """Ghi nhan MOT lan dong vi the THAT: last_exits + kill-switch + dong tren san
         + journal CLOSE (muc 17: R/won/pnl -> monitor_report tinh WR/PF).
 
@@ -168,8 +168,15 @@ class TradingBot:
         (20/10) Tach ra de dung CHUNG cho MOI duong dong: EXIT_SL/EXIT_TP va truong hop
         `-2022` (san bao vi the da dong TRUOC khi bot kip chot 50%) — truoc day 2 duong
         nay ghi nhan khac nhau nen de lech journal.
+
+        (23/12, B-092) `ts` = luc SAN khop that (lenh do san tu dong, xem
+        `position_sync.settle_vanished`): ghi CLOSE dung gio khop de `reconcile` nhan ra va
+        khong ghi bu lan 2. `won` = ket qua theo TIEN khi nguoi goi da biet.
         """
         res = trade_result(mt, reason, price)
+        if won is not None:
+            res["won"] = bool(won)
+        at_exchange = {"ts": float(ts), "exit_src": "exchange"} if ts else {}
         # Ghi lai ket qua (R thuc) cho journal + thong ke strategy + kill-switch
         self.last_exits[sym] = {"reason": reason, "r": res["r"],
                                 "won": res["won"], "pnl": res["pnl"],
@@ -178,7 +185,7 @@ class TradingBot:
                                 "direction": mt.direction,
                                 "strategy": getattr(mt, "strategy", ""),
                                 "kill_counted": True,
-                                "ts": time.time()}
+                                "ts": float(ts or time.time())}
         self._close(sym, f"{reason} @ {price} pnl={res['pnl']} R={res['r']}")
         log_trade(event="CLOSE", pair=sym, direction=mt.direction,
                   timeframe=self.cfg.timeframe, entry=mt.entry,
@@ -186,7 +193,7 @@ class TradingBot:
                   won=bool(res["won"]), pnl=res["pnl"], reason=reason,
                   partial=res.get("partial_done"), mfe_r=res.get("mfe_r"),
                   strategy=getattr(mt, "strategy", ""),   # (19/11, B-060)
-                  r_valid=res.get("r_valid", True), fee=res.get("fee"))
+                  r_valid=res.get("r_valid", True), fee=res.get("fee"), **at_exchange)
         if self.kill.register_close(bool(res["won"]), self.balance,
                                     pnl=res.get("pnl")):
             self._flatten("kill-switch: thua lien tiep")

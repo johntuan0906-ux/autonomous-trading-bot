@@ -36,7 +36,7 @@
 
 **HỘI ĐỒNG (03/12/2026)**: Council vẫn ở chế độ advisory/shadow. Cấu hình có các route Copilot CLI,
 Antigravity, Qwen, Muse và local; xác minh phiếu mới nhất bằng `python agents.py --council-health --hours 48`.
-Các thay đổi code/cấu hình LIVE chưa được nạp vào tiến trình đang chạy; chỉ restart an toàn khi flat.
+Thay đổi code/cấu hình LIVE đã được nạp qua lần restart 22:01 ngày 23/12/2026; thay đổi sau mốc đó cần restart lại (không `--reset`, chỉ khi flat).
 
 **Thử local LLM tạm hoãn (07/12/2026)**: Chưa cài/chạy `openset-llm`: `wsl --status` báo thiếu WSL2 kernel,
 `wsl --list --verbose` chưa có distro, Docker CLI không có. Máy có 16.9 GB RAM vật lý nhưng chỉ còn 5.4 GB
@@ -505,8 +505,8 @@ OK**, bug catalog **45 lớp / 133 test**.
 > xếp nhóm data thay vì execution); câu lệnh hiệu chuẩn làm prompt vượt ngân sách token
 > (`1140 > 1000` ký tự); và hạ trần confidence làm đổi kết quả test council cũ ⇒ phải **viết lại
 > test cho đúng luật mới** + thêm test ngược (đủ mẫu thì KHÔNG hạ), không nới ngưỡng cho xanh.
-> **Chưa có hiệu lực trên bot đang chạy**: `decision_id`/`reason_code` chỉ xuất hiện sau khi
-> restart TESTNET (LIVE đang dừng bởi kill-switch — chờ người vận hành quyết định).
+> **Đã có hiệu lực trên cả hai bot**: `decision_id`/`reason_code` có trong `logs/journal.jsonl`
+> từ 09/11/2026 (TESTNET 19:13, LIVE 23:28).
 
 **Đợt 3 (09/11) — hội đồng tự biết mình thiếu gì, tự vận hành có giới hạn, và tài liệu bị máy kiểm.**
 Bốn việc còn thiếu của §29 đã xong; số đo lấy từ máy, không chép tay.

@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 23/12/2026 16:35:12 · commit `1364952e`
+- **Cập nhật**: 23/12/2026 17:05:12 · commit `92392a8d`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `22152` · round `186` · nhịp tim cách đây 158.4s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4985.75 USDT
+- **Bot**: pid `22152` · round `195` · nhịp tim cách đây 34.7s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4985.26 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3150 lệnh đóng, WR 41.14%, E(R) 0.2365, PnL -935.78$)
+## Hiệu suất (journal: 3191 lệnh đóng, WR 47.35%, E(R) 0.1967, PnL -2254.81$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 10 | 0.0 | 0.537 | 0.547 | -0.2948 | -11.3 |
-| 14 ngày | 13 | 7.69 | 0.464 | 0.471 | -0.3304 | -16.69 |
-| 30 ngày | 74 | 43.24 | 1.54 | 1.328 | 0.1919 | 33.61 |
+| 7 ngày | 10 | 40.0 | 0.514 | 0.524 | -0.3153 | -12.12 |
+| 14 ngày | 13 | 38.46 | 0.441 | 0.447 | -0.3522 | -17.82 |
+| 30 ngày | 74 | 55.41 | 1.466 | 1.265 | 0.1703 | 27.81 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.537 < 1.2; PF($) cua so 7 ngay = 0.547 < 1.1; PF(R) cua so 14 ngay = 0.464 < 1.2; PF($) cua so 14 ngay = 0.471 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.514 < 1.2; PF($) cua so 7 ngay = 0.524 < 1.1; PF(R) cua so 14 ngay = 0.441 < 1.2; PF($) cua so 14 ngay = 0.447 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 

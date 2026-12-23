@@ -189,7 +189,7 @@ class TradingBot:
                   won=bool(res["won"]), pnl=res["pnl"], reason=reason,
                   partial=res.get("partial_done"), mfe_r=res.get("mfe_r"),
                   strategy=getattr(mt, "strategy", ""),   # (19/11, B-060)
-                  r_valid=res.get("r_valid", True))
+                  r_valid=res.get("r_valid", True), fee=res.get("fee"))
         return None
 
     def _managed_for(self, sym: str, pos: Position) -> ManagedTrade:
@@ -241,7 +241,7 @@ class TradingBot:
                   reason="DUST", partial=res.get("partial_done"),
                   mfe_r=res.get("mfe_r"),
                   strategy=getattr(mt, "strategy", ""),     # (19/11, B-060)
-                  r_valid=res.get("r_valid", True))
+                  r_valid=res.get("r_valid", True), fee=res.get("fee"))
         self._close(sym, f"DUST qty={mt.qty:g} < minNotional @ {price}")
         # Xac nhan lai voi SAN: dong duoc chua? (None = khong doc duoc -> tin bot)
         try:
@@ -473,7 +473,7 @@ class TradingBot:
                       reason="FLATTEN", partial=res.get("partial_done"),
                       mfe_r=res.get("mfe_r"),
                       strategy=(getattr(mt, "strategy", "") if mt is not None else ""),
-                      r_valid=res.get("r_valid", True))
+                      r_valid=res.get("r_valid", True), fee=res.get("fee"))
             log.info("FLATTEN ghi CLOSE %s r=%s pnl=%s (%s)", sym, res["r"], res["pnl"], reason)
 
     def run_forever(self) -> None:

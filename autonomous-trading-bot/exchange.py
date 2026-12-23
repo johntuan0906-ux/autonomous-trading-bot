@@ -767,6 +767,34 @@ class BinanceFutures:
                 raise
         return out
 
+    def foreign_activity(self, symbol: str) -> str:
+        """Nguon KHAC (nguoi/bot khac) dang co mat o `symbol`? '' = trong, nguoc lai = ly do.
+
+        Goi NGAY TRUOC khi mo lenh, luc bot KHONG giu cap nay (B-089) ⇒ moi vi the dang mo
+        la cua nguon khac; lenh treo la cua nguon khac neu clientOrderId khong bat dau bang
+        `glow` (xem `_cid`). Can xet ca LENH CHO vi `cancel_symbol_orders` huy MOI lenh treo
+        cua cap ⇒ vao chung cap la co ngay huy nham SL/TP cua ho.
+        Khong doc duoc ⇒ tra ly do (bo qua cap nay, vong sau thu lai) — khong doan.
+        """
+        if self._client is None or self.dry_run:
+            return ""
+        try:
+            for p in (self._client.fetch_positions([symbol]) or []):
+                if str((p or {}).get("symbol")) != symbol:
+                    continue
+                q = _row_qty(p)
+                if q is None:
+                    return "khong doc duoc trang thai cap: so luong hong"
+                if q > 0:
+                    return "co vi the cua nguon khac"
+            orders = list(self._client.fetch_open_orders(symbol) or [])
+            orders += self.algo_orders(symbol, raise_on_error=True)
+        except Exception as e:  # noqa: BLE001
+            return "khong doc duoc trang thai cap: %s" % str(e)[:80]
+        if any(not str((o or {}).get("clientOrderId") or "").startswith("glow") for o in orders):
+            return "co lenh cho cua nguon khac"
+        return ""
+
     def fetch_positions(self, symbols=None) -> list:
         """Vi the dang mo THAT tren san (ccxt). Loi/dry_run -> [] (khong suy dien)."""
         if self._client is None or self.dry_run:

@@ -83,6 +83,20 @@ class TestSyncKhiConDaThoat(unittest.TestCase):
         self.assertGreater(nxt, 1000.0)
         self.assertIsNotNone(proc)
 
+    def test_state_sync_nhan_env_cua_chinh_instance(self):
+        """B-088: supervisor LIVE bat tu repo TESTNET ⇒ state_sync ke thua env testnet."""
+        tmp = Path(tempfile.mkdtemp())
+        _env_file(tmp, "BINANCE_TESTNET=false\n")
+        (tmp / "logs").mkdir()
+        got: dict = {}
+        with mock.patch.object(RF, "ROOT", tmp), \
+                mock.patch.object(RF, "SYNC_OUT", tmp / "logs" / "s.log"), \
+                mock.patch.object(RF.subprocess, "Popen",
+                                  lambda *a, **k: got.update(k) or SimpleNamespace()), \
+                mock.patch.dict(os.environ, {"BINANCE_TESTNET": "true"}, clear=False):
+            RF.spawn_sync_if_due(1.0, None)
+        self.assertEqual(got["env"]["BINANCE_TESTNET"], "false")
+
     def test_chua_den_ky_thi_khong_spawn(self):
         nxt, proc, calls = self._run(1001.0, None)
         self.assertEqual(calls, [])

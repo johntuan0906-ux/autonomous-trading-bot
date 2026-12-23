@@ -24,6 +24,16 @@ SLIPPAGE_PCT = float(os.getenv("SLIPPAGE_PCT", "0.0002") or 0.0)
 COST_ROUNDTRIP_PCT = FEE_ROUNDTRIP_PCT + 2.0 * SLIPPAGE_PCT
 
 
+def leg_fee(entry: float, qty: float) -> float:
+    """Phi khu hoi (USDT) cho `qty` — tinh tren NOTIONAL, khong phai tren lai/lo (B-085).
+
+    Truoc 23/12 code nhan `pnl * (1 - FEE)` ⇒ phi = 0,1% cua LAI/LO: gan nhu bang 0, va o
+    lenh thua con lam lo NHO DI. Do that tren LIVE (lenh rieng cua instance):
+    |gross - pnl| / notional trung vi = 0,001% trong khi phi that = 0,10%.
+    """
+    return FEE_ROUNDTRIP_PCT * abs(float(entry) * float(qty))
+
+
 @dataclass
 class ManagedTrade:
     """Trang thai quan ly cua 1 vi the (ngoai entry/sl/tp/qty co ban)."""
@@ -180,7 +190,7 @@ def manage(trade: ManagedTrade, price: float, atr: float = 0.0, *,
         # dong (HEDGE mode khong dung reduceOnly) -> vi the nam lai tren san khong
         # co SL/TP va bot da quen no. Bo qua partial de dong TRON khi cham TP/SL.
         if cq > 0 and not dust_notional(remain, price, min_notional):
-            trade.booked_pnl += (cq * abs(price - trade.entry)) * (1.0 - FEE_ROUNDTRIP_PCT)
+            trade.booked_pnl += cq * abs(price - trade.entry) - leg_fee(trade.entry, cq)
             trade.qty = remain
             trade.partial_done = True
             trade.sl = _be_sl(trade, be_buffer_pct)
@@ -255,7 +265,7 @@ def trade_result(trade: ManagedTrade, exit_reason: str, exit_price: float, *,
     rem = (trade.qty * (exit_price - trade.entry)
            if trade.direction.upper() == "LONG"
            else trade.qty * (trade.entry - exit_price))
-    rem *= (1.0 - FEE_ROUNDTRIP_PCT)
+    rem -= leg_fee(trade.entry, trade.qty)      # B-085: phi tinh tren notional
     slip = 2.0 * float(slippage_pct or 0.0) * (trade.init_qty or trade.qty) * trade.entry
     pnl = trade.booked_pnl + rem - slip
     # (28/10) B-031 — cong thuc `pnl / (dist * full_qty)` LA DUNG (no tinh ca phi 1 vong va
@@ -277,5 +287,8 @@ def trade_result(trade: ManagedTrade, exit_reason: str, exit_price: float, *,
             "won": bool(won or (trade.partial_done and pnl > 0)),
             "exit_reason": reason, "partial_done": trade.partial_done,
             "mfe_r": round(trade.mfe_r, 3) if valid else 0.0,
-            "slippage": round(slip, 6)}
+            "slippage": round(slip, 6),
+            # Tong phi da tru trong `pnl` (ca phan chot som). Co truong nay trong journal =
+            # ban ghi DA tru phi dung; thieu = ban ghi cu (xem monitor_report.net_close).
+            "fee": round(leg_fee(trade.entry, full_qty), 6)}
 

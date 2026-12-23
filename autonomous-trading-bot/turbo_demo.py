@@ -1406,6 +1406,16 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                             "need_stop_pct": _fe["need_stop_pct"],
                             "sl_pct": round(100.0 * _sl_pct, 2)})
             continue
+        # (23/12, B-089) Kiem LAI ngay truoc khi vao lenh: `_external_open` chi doc 1 lan dau
+        # vong (va chi thay VI THE), trong khi nguon khac co the vao lenh giua luc bot quet.
+        # Trung ⇒ bo qua, vong lap tu xet cap ke tiep.
+        _fa = getattr(bot.exchange, "foreign_activity", None)
+        _foreign = _fa(sym) if callable(_fa) and not cfg.dry_run else ""
+        if _foreign:
+            log.info("BO QUA %s: %s -> xet cap khac", sym, _foreign)
+            results.append({"symbol": sym, "status": "SKIP_OPEN", "reason": _foreign,
+                            "reason_code": "DUP_SYMBOL"})
+            continue
         try:
             # (16/10) MARGIN_TYPE=ISOLATED: tach margin tung vi the (xem
             # `exchange.set_margin_mode`). Phai dat khi cap CON PHANG (ngay truoc lenh).
@@ -1707,6 +1717,26 @@ def manage_open_positions(bot, cfg, log) -> dict:
     return {"mon": mon, "tripped": bool(bot.kill.tripped), "fatal": None}
 
 
+def halt_on_fatal(bot, cfg, log, fatal) -> None:
+    """Dung bot vi loi monitor / kill-switch trip NGAY TRONG `_monitor()` — LUU STATE roi moi thoat.
+
+    (23/12, B-086) Nhanh nay truoc day `break` ma KHONG luu `risk_state.json` ⇒ `tripped` chi
+    nam trong RAM ⇒ supervisor bat lai sau 15s va bot TRADE TIEP nhu chua co gi. Do that
+    TESTNET 23/12: 05:23:51 trip "5 consecutive losses" → 05:23:55 thoat → 05:27:25 mo 4 lenh
+    moi; file state van `tripped=false, trip_ts=0`. P0-2 (01/10) chi va nhanh `mng["tripped"]`.
+    Luu TRUOC khi flatten (flatten co the nem loi) va luu lai SAU flatten.
+    """
+    log.error("monitor loi -> flatten + dung: %s", fatal)
+    save_risk_state(cfg.risk_state_path, bot.kill)
+    ms_save(cfg.managed_state_path, bot)
+    tg(cfg, fmt_kill(str(fatal)))
+    try:
+        bot._flatten("monitor error")
+    finally:
+        save_risk_state(cfg.risk_state_path, bot.kill)
+        ms_save(cfg.managed_state_path, bot)
+
+
 def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=None) -> bool:
     """Che do CHI QUAN LY vi the khi kill-switch dang ngung (khong bao gio mo lenh moi).
 
@@ -1878,9 +1908,7 @@ def main() -> None:
         mon = mng["mon"]
         if mng["fatal"]:
             # P0-3: ban cu log warning roi VAN vao lenh moi ngay sau khi da flatten
-            log.error("monitor loi -> flatten + dung: %s", mng["fatal"])
-            tg(cfg, fmt_kill(str(mng["fatal"])))
-            bot._flatten("monitor error")
+            halt_on_fatal(bot, cfg, log, mng["fatal"])      # B-086: luu state truoc khi thoat
             break
         if mng["tripped"]:
             log.error("KILL-SWITCH truoc round -> dung trade: %s", bot.kill.reason)

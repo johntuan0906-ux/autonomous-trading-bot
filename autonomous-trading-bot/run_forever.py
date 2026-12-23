@@ -360,7 +360,10 @@ def spawn_sync_if_due(next_sync: float, sync_proc):
         with open(SYNC_OUT, "a", encoding="utf-8") as so:
             sync_proc = subprocess.Popen(
                 [PY, str(ROOT / "state_sync.py"), "--git", "--auto-live"],
-                cwd=str(ROOT), stdout=so, stderr=so)
+                # (23/12, B-088) `.env` cua CHINH instance nay phai thang env ke thua: supervisor
+                # LIVE duoc bat tu repo TESTNET ⇒ STATE.md cua LIVE ghi "TESTNET (demo)" va
+                # `live_guard` trong bao cao bo qua moi chot chan.
+                cwd=str(ROOT), stdout=so, stderr=so, env=child_env())
     except Exception as e:  # noqa: BLE001
         _mark(f"state_sync khong chay duoc: {e}")
     return nxt, sync_proc

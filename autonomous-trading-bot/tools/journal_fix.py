@@ -119,7 +119,7 @@ def main(argv: list | None = None) -> int:
     ap.add_argument("--json", default="", help="ghi bao cao JSON ra file")
     args = ap.parse_args(argv)
 
-    opens, closes = load_journal(args.journal)
+    opens, closes = load_journal(args.journal, raw=True)
     res = journal.find_duplicate_opens(opens, closes)
     dupes, review = res["dupes"], res["review"]
     _pairs, still = match_pairs(opens, closes)
@@ -165,7 +165,7 @@ def main(argv: list | None = None) -> int:
     if args.apply:
         print("\nDA DANH DAU %d ban ghi OPEN trung (backup: %s)"
               % (rep["matched"], rep["backup"]))
-        o2, c2 = load_journal(args.journal)
+        o2, c2 = load_journal(args.journal, raw=True)
         _p2, still2 = match_pairs(o2, c2)
         print("Sau khi sua: OPEN=%d CLOSE=%d -> OPEN chua CLOSE (FIFO)=%d"
               % (len(o2), len(c2), len(still2)))

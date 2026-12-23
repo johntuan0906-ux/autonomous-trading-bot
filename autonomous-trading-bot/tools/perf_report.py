@@ -44,10 +44,12 @@ def journal_for(instance: str = "testnet") -> Path:
 
 def rows(path) -> list:
     """Doc journal -> list dict (bo qua dong hong, khong lam hong ca bao cao)."""
+    from monitor_report import journal_split_ts, net_close   # B-085/B-087: cung 1 luat voi cong LIVE
     out = []
     p = Path(path)
     if not p.is_file():
         return out
+    split = journal_split_ts(str(p))
     for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
         ln = ln.strip()
         if not ln.startswith("{"):
@@ -56,8 +58,9 @@ def rows(path) -> list:
             rec = json.loads(ln)
         except ValueError:
             continue
-        if isinstance(rec, dict):
-            out.append(rec)
+        if not isinstance(rec, dict) or (split and float(rec.get("ts") or 0.0) < split):
+            continue
+        out.append(net_close(rec) if rec.get("event") == "CLOSE" else rec)
     return out
 
 

@@ -46,8 +46,63 @@ STRATEGY_BLOCK = tuple(s.strip() for s in
 MIN_RECENT_BLOCKED_LEARN = 10  # so BLOCKED_LEARN toi thieu moi bat dau de danh gia
 
 
-def load_journal(path: str) -> tuple:
+#: Phi khu hoi dung cho ban ghi CU (truoc B-085, `pnl` chua tru phi) — cung so voi trade_mgmt.
+FEE_ROUNDTRIP_PCT = 0.001
+
+
+def journal_split_ts(path: str) -> float:
+    """Moc tach instance (`.split_ts` canh journal); 0.0 = khong co moc (B-087).
+
+    `atb-live/logs/journal.jsonl` duoc CHEP tu TESTNET luc tach (11/10) ⇒ 442/827 CLOSE dau
+    file la lenh demo, mang **+122,11 / +126,34 USDT** "lai" ⇒ bao cao LIVE xanh gia.
+    """
+    try:
+        p = os.path.join(os.path.dirname(os.path.abspath(path)), ".split_ts")
+        with open(p, "r", encoding="utf-8") as fh:
+            return max(0.0, float(fh.read().strip()))
+    except (OSError, ValueError):
+        return 0.0
+
+
+def net_close(rec: dict) -> dict:
+    """Ban sao CLOSE voi `pnl`/`r` DA tru phi va `won` theo TIEN (B-085, B-087). Ham thuan.
+
+    - Co truong `fee` ⇒ `pnl`/`r` da dung, chi dat lai `won`.
+    - Thieu `fee` (ban ghi cu) ⇒ tru `FEE x entry x qty`; `r` co gian theo cung ti le
+      (`risk = pnl / r`). Khong du so lieu ⇒ giu nguyen, khong doan.
+    - `won` cu gan theo LY DO thoat ⇒ 86 (LIVE) + 266 (TESTNET) lenh LAI bi ghi la thua.
+      Chi sua o LOP BAO CAO: nhan `won` cap cho kill-switch KHONG doi.
+    """
+    c = dict(rec or {})
+    try:
+        pnl = float(c.get("pnl"))
+    except (TypeError, ValueError):
+        return c
+    if pnl == 0.0:                      # SENT/khong doc duoc gia: ket qua khong biet
+        return c
+    if c.get("fee") is None:
+        try:
+            fee = FEE_ROUNDTRIP_PCT * abs(float(c.get("entry")) * float(c.get("qty")))
+        except (TypeError, ValueError):
+            fee = 0.0
+        if fee > 0.0:
+            net = pnl - fee
+            try:
+                c["r"] = round(float(c.get("r")) * net / pnl, 4)
+            except (TypeError, ValueError):
+                pass
+            c["pnl"], pnl = round(net, 6), net
+            c["fee_est"] = round(fee, 6)
+    c["won"] = pnl > 0.0
+    return c
+
+
+def load_journal(path: str, raw: bool = False) -> tuple:
     """Tra (opens, closes). Close = event=CLOSE hoac co 'won' khong phai OPEN.
+
+    Mac dinh: bo ban ghi TRUOC moc tach instance (`journal_split_ts`) va chuan hoa CLOSE qua
+    `net_close`. `raw=True` = doc dung nhu trong file (cong cu SUA journal: reconcile,
+    journal_fix). File goc khong bao gio bi doi o day.
 
     Ban ghi `void: true` (OPEN trung do adopt chay lap — B-073, xem journal.py)
     bi BO QUA o day: moi bo dem trong repo deu di qua ham nay nen chi can sua
@@ -57,6 +112,7 @@ def load_journal(path: str) -> tuple:
     closes: list = []
     if not os.path.exists(path):
         return opens, closes
+    split = 0.0 if raw else journal_split_ts(path)
     with open(path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -68,8 +124,10 @@ def load_journal(path: str) -> tuple:
                 continue
             if rec.get("void") is True:
                 continue
+            if split and float(rec.get("ts") or 0.0) < split:
+                continue
             if rec.get("event") == "CLOSE" or ("won" in rec and rec.get("event") != "OPEN"):
-                closes.append(rec)
+                closes.append(rec if raw else net_close(rec))
             elif "entry" in rec:
                 opens.append(rec)
     return opens, closes

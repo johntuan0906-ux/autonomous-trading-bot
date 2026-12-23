@@ -1,7 +1,7 @@
 {
- "n_classes": 84,
- "n_tests": 364,
- "digest": "68015fc1e7b58ecb5d5ef0e8f648f756a8dd414b60676cb9461438201031744d",
+ "n_classes": 89,
+ "n_tests": 382,
+ "digest": "ecc9671ddd2e697a121e0c2f1273a3e1f584b48dd6a8bbc948f2930bca5d8767",
  "files": [
   "test_agent_authority.py",
   "test_agents.py",
@@ -17,6 +17,8 @@
   "test_entry_resync.py",
   "test_exchange_errors.py",
   "test_exchange_hedge.py",
+  "test_fee_and_halt.py",
+  "test_foreign_activity.py",
   "test_golden_set.py",
   "test_journal_void.py",
   "test_learner_label.py",
@@ -39,6 +41,7 @@
   "test_review_due.py",
   "test_risk_cap_base.py",
   "test_risk_mode.py",
+  "test_run_forever_env.py",
   "test_scan_plan.py",
   "test_selfops.py",
   "test_serve_glow_guard.py",

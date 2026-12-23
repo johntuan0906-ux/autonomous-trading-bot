@@ -7,6 +7,16 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
+**Sửa phép đo tiền + né nguồn khác (23/12/2026 — chỉ TESTNET, `atb-live/` 0 sửa đổi, CHƯA sync LIVE)**:
+- **B-085 phí**: `pnl`/`r` trước 23/12 gần như KHÔNG trừ phí (tính 0,1% trên lãi/lỗ thay vì notional). Mọi PF/E(R)/backtest ghi trước ngày này trong file này **đẹp hơn thật**. Bản ghi mới có trường `fee`; bản ghi cũ được `monitor_report.net_close` trừ phí lúc đọc.
+- **B-086 kill-switch**: trip ngay trong `_monitor()` nay được lưu (23/12 05:23 TESTNET trip rồi 05:27 trade lại).
+- **B-087 báo cáo LIVE**: bỏ 442/827 CLOSE demo chép lúc tách 11/10; `won` trong BÁO CÁO tính theo tiền. LIVE lệnh bot: PF(R) **1,043 → 0,772**, PnL **+74,65 → −0,17 USDT**. TESTNET lệnh bot: PF(R) **1,060 → 0,788**.
+- **B-088**: `state_sync` dùng `.env` của chính instance (STATE.md LIVE từng ghi nhầm "TESTNET").
+- **B-089 — quyết định người vận hành 23/12**: *để yên nguồn khác giao dịch trên tài khoản, trùng cặp thì bot vào cặp khác*. `exchange.foreign_activity()` kiểm vị thế + lệnh chờ ngay trước `market_entry`. Giới hạn: nguồn khác vào SAU khi bot đã giữ cặp đó thì không chặn được.
+- **Sổ cái Binance LIVE 09/10 → 23/12** (API income, chỉ đọc): PnL +23,21 · phí **−40,81** · funding +0,14 ⇒ ròng **−17,46 USDT**; nạp 37,99.
+- **CHỜ NGƯỜI VẬN HÀNH (agent không tự làm vì là nới kill-switch)**: (1) mỗi lệnh thua bị `register_close` đếm **2 lần** (`bot._record_exit` + `turbo_demo.manage_open_positions`) ⇒ ngưỡng 5 lệnh thua thực tế là 3; (2) trần lỗ ngày tính trên equity cả tài khoản ⇒ nguồn khác lỗ cũng làm bot dừng (LIVE 02/12: nguồn khác −3,18, bot +0,50).
+- Đo lại: `python live_ready.py --instance live` · `python tools/perf_report.py --instance live --bot-only --days 0`.
+
 **Giữ TESTNET chạy 24/7 độc lập IDE + cảnh báo đạt chuẩn LIVE (22/12/2026 — TESTNET only, `atb-live/` 0 sửa đổi)**:
 - Đã hủy 1 lệnh `STOP_MARKET` mồ côi `FARTCOIN/USDT:USDT` trên TESTNET (`orders_audit.py --target testnet --cancel-orphans` → 0 vị thế / 0 lệnh chờ).
 - Bổ sung `--ensure` và `--install-task` (`ATB-Supervisor-Testnet`, chu kỳ 10 phút) vào [tools/restart_bot.py](tools/restart_bot.py) để tự giữ supervisor TESTNET sống độc lập IDE/server Antigravity (không kill khi còn sống, không bao giờ tự gỡ kill-switch).

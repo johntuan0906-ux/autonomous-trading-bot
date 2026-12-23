@@ -147,21 +147,24 @@ class TestTradeMgmt(unittest.TestCase):
         r2 = trade_result(loss, "SL", 0.98)
         self.assertLess(r2["pnl"], 0)
         self.assertFalse(r2["won"])
-        self.assertAlmostEqual(r2["r"], -1.0, delta=0.05)
+        # B-085: SL 2% + phi 0,1% notional = 0,05R ⇒ -1,05R (khong phai -1,0R)
+        self.assertAlmostEqual(r2["r"], -1.05, places=4)
 
     def test_slippage_mac_dinh_LA_KHONG_doi_so_that(self):
         """(26/10) Slippage chi danh cho MO PHONG: mac dinh 0.0 ⇒ so that giu nguyen."""
         t = new_trade("XRPUSDT", "LONG", 1.0, 1000, 0.98, 1.04)
         r = trade_result(t, "TP", 1.04)
         self.assertEqual(r["slippage"], 0.0)
-        self.assertAlmostEqual(r["pnl"], 1000 * 0.04 * (1 - FEE_ROUNDTRIP_PCT), places=6)
+        # B-085: phi = 0,1% x notional 1000 = 1,0 USDT (truoc day tinh 0,1% cua LAI = 0,04)
+        self.assertAlmostEqual(r["pnl"], 40.0 - 1.0, places=6)
+        self.assertAlmostEqual(r["fee"], 1000 * FEE_ROUNDTRIP_PCT, places=6)
 
     def test_slippage_tru_dung_2_chieu_nhan_notional(self):
         t = new_trade("XRPUSDT", "LONG", 1.0, 1000, 0.98, 1.04)
         r = trade_result(t, "TP", 1.04, slippage_pct=0.0002)
         # notional = qty 1000 x entry 1.0 = 1000; chi phi = 2 x 0.0002 x 1000 = 0.4
         self.assertAlmostEqual(r["slippage"], 0.4, places=6)
-        base = 1000 * 0.04 * (1 - FEE_ROUNDTRIP_PCT)
+        base = 1000 * 0.04 - 1000 * FEE_ROUNDTRIP_PCT      # B-085: phi tren notional
         self.assertAlmostEqual(r["pnl"], base - 0.4, places=6)
         # 1R = |entry - sl| x qty = 0.02 x 1000 = 20 => slippage lam R giam 0.02
         self.assertAlmostEqual(r["r"], (base - 0.4) / 20.0, places=4)
@@ -298,7 +301,8 @@ class TestChanRRacB031(unittest.TestCase):
                              sl=96.0, tp=112.0, initial_sl=96.0, init_qty=10.0)
         res = TM.trade_result(mt, "SL", 96.0)
         self.assertTrue(res["r_valid"])
-        self.assertAlmostEqual(res["r"], -1.0, places=2)   # 1R, tru phi 1 vong
+        # B-085: 1R = 4% gia; phi 0,1% notional = 0,025R
+        self.assertAlmostEqual(res["r"], -1.025, places=4)
 
     def test_trade_result_sl_sat_entry_thi_R_bang_0_va_danh_dau(self):
         mt = TM.ManagedTrade(symbol="X/USDT:USDT", direction="LONG", entry=100.0, qty=10.0,

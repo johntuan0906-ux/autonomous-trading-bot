@@ -38,7 +38,7 @@ import time
 
 from journal import log_trade
 from monitor_report import load_journal
-from trade_mgmt import FEE_ROUNDTRIP_PCT, ManagedTrade, trade_result
+from trade_mgmt import ManagedTrade, leg_fee, trade_result
 
 LOOKBACK_DAYS = 7                 # Binance chi tra userTrades toi da 7 ngay/lan
 BINANCE_WINDOW_MS = 7 * 86400 * 1000
@@ -61,7 +61,7 @@ def _f(v, default: float = 0.0) -> float:
 
 def journal_records(path: str = "logs/journal.jsonl") -> tuple:
     """(opens, closes) — dung lai quy uoc cua monitor_report."""
-    return load_journal(path)
+    return load_journal(path, raw=True)
 
 
 def orphan_opens(path: str = "logs/journal.jsonl") -> list:
@@ -71,7 +71,7 @@ def orphan_opens(path: str = "logs/journal.jsonl") -> list:
     con so lech nhau nhieu thi journal da bi lech thoi diem ghi CLOSE.
     """
     from monitor_report import match_pairs
-    opens, closes = load_journal(path)
+    opens, closes = load_journal(path, raw=True)
     _pairs, still = match_pairs(opens, closes)
     return sorted(still, key=lambda o: float(o.get("ts") or 0))
 
@@ -276,7 +276,7 @@ def build_close(op: dict, legs: list, now: float | None = None) -> dict:
     sl = _f(op.get("sl"))
     tp = _f(op.get("tp"))
     sign = 1.0 if direction == "LONG" else -1.0
-    booked = sum(sign * (f["price"] - entry) * f["qty"] * (1.0 - FEE_ROUNDTRIP_PCT)
+    booked = sum(sign * (f["price"] - entry) * f["qty"] - leg_fee(entry, f["qty"])
                  for f in legs[:-1])
     last = legs[-1]
     mt = ManagedTrade(symbol=str(op.get("pair") or op.get("symbol") or "?"),
@@ -291,7 +291,7 @@ def build_close(op: dict, legs: list, now: float | None = None) -> dict:
         "timeframe": op.get("timeframe"), "entry": entry, "qty": init_qty,
         "exit_price": last["price"], "r": res["r"], "won": bool(res["won"]),
         "pnl": res["pnl"], "reason": reason, "partial": bool(res["partial_done"]),
-        "mfe_r": None,
+        "mfe_r": None, "fee": res["fee"],
         # ---- dau vet ghi bu (loc duoc khi can so lieu "sach") ----
         "reconciled": True, "recon_src": "exchange", "recon_legs": len(legs),
         "recon_filled_qty": round(sum(f["qty"] for f in legs), 10),

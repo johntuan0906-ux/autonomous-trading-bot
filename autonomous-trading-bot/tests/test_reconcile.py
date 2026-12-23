@@ -151,8 +151,9 @@ class TestBuildClose(unittest.TestCase):
                 {"symbol": SYM, "side": "BUY", "qty": 0.5, "price": 97.0,
                  "ts": T * 1000 + 200, "order_id": "b", "pnl_exchange": 1.5, "fee": 0.0}]
         rec = R.build_close(op, legs)
-        fee = R.FEE_ROUNDTRIP_PCT
-        pnl = (100.0 - 98.0) * 0.5 * (1 - fee) + (100.0 - 97.0) * 0.5 * (1 - fee)
+        # B-085: lai gop 1,0 + 1,5 = 2,5; phi 0,1% x notional 100 = 0,1
+        pnl = 2.5 - 0.1
+        self.assertAlmostEqual(rec["fee"], 0.1, places=6)
         self.assertAlmostEqual(rec["pnl"], pnl, places=5)
         self.assertAlmostEqual(rec["r"], round(pnl / (2.0 * 1.0), 4), places=5)
         self.assertTrue(rec["won"])
@@ -168,7 +169,7 @@ class TestBuildClose(unittest.TestCase):
                  "ts": T * 1000 + 100, "order_id": "a", "pnl_exchange": -2.0,
                  "fee": 0.0}]
         rec = R.build_close(op, legs)
-        self.assertAlmostEqual(rec["r"], -0.999, places=3)
+        self.assertAlmostEqual(rec["r"], -1.05, places=4)   # B-085: 2% SL + phi 0,05R
         self.assertFalse(rec["won"])
         self.assertEqual(rec["reason"], "SL")
 

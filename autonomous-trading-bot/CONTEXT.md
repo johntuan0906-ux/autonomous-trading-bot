@@ -13,7 +13,7 @@
 - **`ATB-P1-03`**: `state_sync.notify_when_testnet_ready` gọi `ops_queue.auto_resolve` để đóng cảnh báo `live_ready` cũ khi TESTNET tụt dưới ngưỡng.
 - **`ATB-P1-02`, `ATB-P2-01..03`**: Run Card bất biến (`backtest.py` `allow_nan=False`), `breakeven_fee_bps` theo notional thực (`tools/perf_report.py`, `backtest.py`, cảnh báo thông tin `live_ready.py`), `bootstrap_sharpe_ci` / `dd_permutation_pvalue` / `window_consistency` (`tools/stress_harness.py` + `backtest.py --validate`), và kiểm tra thanh lý isolated (`LIQ -> SL -> TP`) trong `backtest.py:simulate()`. Xem `REPO_IDEAS.md` §31.
 
-**Sửa phép đo tiền + né nguồn khác (23/12/2026 — TESTNET, và đã sync code sang `atb-live/` cùng ngày sau khi người vận hành gõ "confirm atb-live edit"; bot LIVE CHƯA restart, kill-switch LIVE giữ nguyên)**:
+**Sửa phép đo tiền + né nguồn khác (23/12/2026 — TESTNET, và đã sync code sang `atb-live/` cùng ngày sau khi người vận hành gõ "confirm atb-live edit"; bot LIVE đã restart 22:01 cùng ngày, KHÔNG `--reset`: đang chạy code mới, kill-switch LIVE vẫn trip)**:
 - **B-085 phí**: `pnl`/`r` trước 23/12 gần như KHÔNG trừ phí (tính 0,1% trên lãi/lỗ thay vì notional). Mọi PF/E(R)/backtest ghi trước ngày này trong file này **đẹp hơn thật**. Bản ghi mới có trường `fee`; bản ghi cũ được `monitor_report.net_close` trừ phí lúc đọc.
 - **B-086 kill-switch**: trip ngay trong `_monitor()` nay được lưu (23/12 05:23 TESTNET trip rồi 05:27 trade lại).
 - **B-087 báo cáo LIVE**: bỏ 442/827 CLOSE demo chép lúc tách 11/10; `won` trong BÁO CÁO tính theo tiền. LIVE lệnh bot: PF(R) **1,043 → 0,772**, PnL **+74,65 → −0,17 USDT**. TESTNET lệnh bot: PF(R) **1,060 → 0,788**.

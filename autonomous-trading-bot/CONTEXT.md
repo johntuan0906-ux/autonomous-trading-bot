@@ -7,6 +7,11 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
+**Hoàn tất tồn đọng B-091, relay timeout tree-kill & dọn cảnh báo cũ (23/12/2026 tối — TESTNET + relay, `atb-live/` 0 sửa đổi)**:
+- **`B-091` (`bot.py`, `turbo_demo.py`, `tests/test_register_close_dedup.py`)**: sửa lỗi đếm trùng `kill.register_close` 2 lần mỗi lệnh thua (`bot._record_exit` ghi `CLOSE` trước rồi đếm + gắn `kill_counted=True`; `turbo_demo.manage_open_positions` chỉ đếm khi chưa có cờ `kill_counted`, vẫn đếm 1 lần cho `SENT`/`DUST`).
+- **`relay_worker.py` (ngoài repo)**: `invoke_cli()` chuyển sang `_run_cli_tree()` (`Popen` + `taskkill /F /T /PID`, drain pipe giới hạn 2s, kèm gợi ý `--timeout`).
+- **`tools/watch_regress.py` & `logs/ops_questions.json` (TESTNET)**: `notify()` tự dọn cảnh báo lịch sử `1 vi the TRAN` (khi `orders_checked=True` và 0 trần) và `hoi dong NEN im lang`; đã dọn các dòng lịch sử trùng/lỗi thời (`cline`, trần cũ, hội đồng cũ, bản lặp `H-20261026-007`/PSI/quota cũ) sang `logs/ops_queue.json`.
+
 **Triển khai 8 hạng mục `cline/cline` & `HKUDS/Vibe-Trading` (23/12/2026 — TESTNET only, `atb-live/` 0 sửa đổi)**:
 - **`ATB-P0-01`**: thêm `winproc.run_tree()` + nối vào `agents._subprocess_runner` (kill cả cây PID tự spawn bằng `taskkill /F /T /PID`, drain pipe giới hạn 2s khi timeout).
 - **`ATB-P0-02` & `ATB-P1-01`**: gắn `prompt_hash`, `ctx_schema_ver`, `ctx_elided_chars` (`hermes_guards.elide_middle_ex`), `pg_findings` vào journal `AGENT`; nhóm `by_prompt_hash` + `elided_pct` trong `council_evals.py` / `tools/council_eval.py`; thêm `--trade-cases` assertion tất định (0 LLM judge) vào `tools/council_probe.py`.

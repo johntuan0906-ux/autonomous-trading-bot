@@ -177,11 +177,8 @@ class TradingBot:
                                 "mfe_r": res.get("mfe_r"),
                                 "direction": mt.direction,
                                 "strategy": getattr(mt, "strategy", ""),
+                                "kill_counted": True,
                                 "ts": time.time()}
-        if self.kill.register_close(bool(res["won"]), self.balance,
-                                    pnl=res.get("pnl")):
-            self._flatten("kill-switch: thua lien tiep")
-            return {"_error": self.kill.reason}
         self._close(sym, f"{reason} @ {price} pnl={res['pnl']} R={res['r']}")
         log_trade(event="CLOSE", pair=sym, direction=mt.direction,
                   timeframe=self.cfg.timeframe, entry=mt.entry,
@@ -190,6 +187,10 @@ class TradingBot:
                   partial=res.get("partial_done"), mfe_r=res.get("mfe_r"),
                   strategy=getattr(mt, "strategy", ""),   # (19/11, B-060)
                   r_valid=res.get("r_valid", True), fee=res.get("fee"))
+        if self.kill.register_close(bool(res["won"]), self.balance,
+                                    pnl=res.get("pnl")):
+            self._flatten("kill-switch: thua lien tiep")
+            return {"_error": self.kill.reason}
         return None
 
     def _managed_for(self, sym: str, pos: Position) -> ManagedTrade:

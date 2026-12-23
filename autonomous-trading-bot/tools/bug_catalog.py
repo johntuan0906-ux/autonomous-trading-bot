@@ -1085,6 +1085,16 @@ CLASSES = [
                   "test_adopt_slippage.py::TestAdoptGiaTruot::test_vi_the_khac_thi_van_ghi",
                   "test_adopt_slippage.py::TestAdoptGiaTruot::test_noi_day_that_co_dung_sl"],
     },
+    {
+        "code": "B-091", "kind": "rui-ro", "seen": "23/12/2026",
+        "title": "Mỗi lệnh thua bị `kill.register_close` đếm 2 lần ⇒ ngưỡng 5 thua liên tiếp trip sớm ở lệnh thứ 3",
+        "symptom": "`bot._record_exit()` gọi `self.kill.register_close(...)` khi đóng `EXIT_SL`/`EXIT_TP`/`PARTIAL -2022`, sau đó `turbo_demo.manage_open_positions()` lại gọi `bot.kill.register_close(...)` lần nữa cho cùng lệnh đóng (thêm nữa lệnh thứ 5 gọi `_flatten` trước khi ghi CLOSE).",
+        "guard": "`bot._record_exit()` đóng + ghi `CLOSE` trước rồi mới gọi `register_close` và đánh dấu `last_exits[sym]['kill_counted']=True`; `turbo_demo.manage_open_positions()` chỉ gọi `register_close` khi chưa có cờ `kill_counted` (giữ nguyên đếm 1 lần cho `SENT`/`DUST`).",
+        "files": ["bot.py", "turbo_demo.py", "tests/test_register_close_dedup.py"],
+        "tests": ["test_register_close_dedup.py::TestKhongDemTrungThua::test_mot_lenh_sl_chi_tang_consec_losses_mot_lan",
+                  "test_register_close_dedup.py::TestKhongDemTrungThua::test_lenh_sent_hoac_dust_van_duoc_dem_mot_lan",
+                  "test_register_close_dedup.py::TestKhongDemTrungThua::test_lenh_thu_nam_ghi_dung_reason_sl_truoc_khi_flatten"],
+    },
 ]
 
 

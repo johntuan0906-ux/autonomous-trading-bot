@@ -1706,14 +1706,14 @@ def manage_open_positions(bot, cfg, log) -> dict:
         else:
             log.info("close %s (%s) - khong co feats (vi the cu)", sym, reason)
         tg(cfg, fmt_close(sym, f"{reason} R={r_real:+.2f}"))
-        # P0-2: nuoi kill-switch bang ket qua THUC (dem thua lien tiep + peak).
-        # Ban cu khong he goi register_close trong turbo -> "5 thua lien tiep"
-        # khong bao gio kich hoat.
-        if bot.kill.register_close(bool(exr.get("won", won)), bot.equity or bot.balance,
-                                   pnl=exr.get("pnl")):
-            log.error("KILL-SWITCH (sau khi dong lenh): %s", bot.kill.reason)
-            tg(cfg, fmt_kill(bot.kill.reason))
-            bot._flatten("kill-switch")
+        # P0-2 / B-091: chi dem kill-switch khi `_record_exit` chua dem (`kill_counted`).
+        # Duong dong `SENT`/`_dust_close` khong qua `_record_exit` van duoc dem dung 1 lan.
+        if not exr.get("kill_counted"):
+            if bot.kill.register_close(bool(exr.get("won", won)), bot.equity or bot.balance,
+                                       pnl=exr.get("pnl")):
+                log.error("KILL-SWITCH (sau khi dong lenh): %s", bot.kill.reason)
+                tg(cfg, fmt_kill(bot.kill.reason))
+                bot._flatten("kill-switch")
         log.info("cooldown %s %ss (vua dong)", sym, cfg.cooldown_sec)
     return {"mon": mon, "tripped": bool(bot.kill.tripped), "fatal": None}
 

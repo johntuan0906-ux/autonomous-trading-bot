@@ -506,6 +506,23 @@ def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
                         open_path=q_dir, done_path=d_dir, now=now_t,
                     )
                     resolved.extend(res_list or [])
+        if auto_resolve_fn is not None and i.get("dir"):
+            q_dir = Path(str(i["dir"])) / "logs" / "ops_questions.json"
+            d_dir = Path(str(i["dir"])) / "logs" / "ops_queue.json"
+            if "naked" not in active_kinds and i.get("orders_checked"):
+                res_list = auto_resolve_fn(
+                    f"{iname}: 1 vi the TRAN",
+                    reason=f"orders_audit xac nhan {iname} 0 vi the tran",
+                    open_path=q_dir, done_path=d_dir, now=now_t,
+                )
+                resolved.extend(res_list or [])
+            if "council" not in active_kinds:
+                res_list = auto_resolve_fn(
+                    f"{iname}: hoi dong NEN im lang",
+                    reason=f"hoi dong nen {iname} da hoat dong lai",
+                    open_path=q_dir, done_path=d_dir, now=now_t,
+                )
+                resolved.extend(res_list or [])
     for i in rep.get("instances") or []:
         for code, s in (i.get("sightings") or {}).items():
             if int((s or {}).get("n") or 0) <= 0:

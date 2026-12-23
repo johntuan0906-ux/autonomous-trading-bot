@@ -203,6 +203,8 @@ class Settings:
     #: (22/10) Tu dong go kill-switch sau N gio (0 = tat, phai reset tay). Xem `risk.auto_reset`.
     kill_auto_reset_hours: float = field(
         default_factory=lambda: _get_float("KILL_AUTO_RESET_HOURS", 0.0))
+    #: (23/12, B-095) DD ngay chi tinh PnL CUA BOT (dong + dang mo), khong tinh nap/rut/lenh tay.
+    kill_bot_only_dd: bool = field(default_factory=lambda: _get_bool("KILL_BOT_ONLY_DD", True))
     max_atr_pct: float = field(default_factory=lambda: _get_float("MAX_ATR_PCT", 0.05))
     max_consecutive_errors: int = field(default_factory=lambda: _get_int("MAX_CONSECUTIVE_ERRORS", 5))
     min_tp_pct: float = field(default_factory=lambda: _get_float("MIN_TP_PCT", 0.0))

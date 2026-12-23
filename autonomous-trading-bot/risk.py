@@ -9,6 +9,21 @@ from dataclasses import dataclass, field
 # Vi sao: thuc te 01/10, mot lenh dong do DUST voi pnl = -0.0011 USDT bi tinh la lan
 # thua thu 5 -> TRIP kill-switch va bot dung trade, du thuc chat lenh do khong lo.
 MIN_LOSS_USDT = float(os.getenv("MIN_LOSS_USDT", "0.5") or 0.5)
+# (23/12, B-094) Nguong lo "khong dang ke" TY LE theo equity: 0.5 USDT co dinh = 1,2% von 43 USDT
+# => 5 lenh thua -0.21 khong bao gio vao chuoi thua. 0.2% equity (~0.086 USDT o 43 USDT;
+# >= 250 USDT giu nguyen 0.5 USDT), san 2 cent de DUST (-0.0011) van trung tinh.
+MIN_LOSS_EQUITY_RATIO = 0.002
+MIN_LOSS_FLOOR_USDT = 0.02
+
+
+def effective_min_loss(balance: float = 0.0, min_loss_usdt: float | None = None) -> float:
+    """Nguong lo 'dang ke' (USDT) theo equity; `min_loss_usdt` ro rang thang moi thu."""
+    if min_loss_usdt is not None:
+        return float(min_loss_usdt)
+    bal = float(balance or 0.0)
+    if bal <= 0:
+        return float(MIN_LOSS_USDT)
+    return min(float(MIN_LOSS_USDT), max(MIN_LOSS_FLOOR_USDT, bal * MIN_LOSS_EQUITY_RATIO))
 
 
 def utc_day(ts: float | None = None) -> str:
@@ -76,6 +91,11 @@ class KillSwitch:
     last_auto_reset: float = 0.0    # lan tu go gan nhat (0 = chua)
     auto_reset_count: int = 0       # so lan tu go (do luong)
 
+    #: (23/12, B-095) True => DD ngay chi tinh PnL CUA BOT (dong + dang mo), khong tinh
+    #: nap/rut/lenh tay/vi the ngoai bot. Mac dinh False = hanh vi cu (golden/baseline).
+    bot_only_dd: bool = False
+    bot_daily_pnl: float = 0.0      # PnL DA DONG cua bot trong ngay UTC `day` (USDT)
+
     def register_error(self) -> bool:
         self.errors += 1
         if self.errors >= self.max_errors:
@@ -84,6 +104,23 @@ class KillSwitch:
 
     def reset_errors(self) -> None:
         self.errors = 0
+
+    def note_bot_pnl(self, pnl: float | None) -> None:
+        """Cong PnL that cua 1 lenh bot da dong vao DD ngay (B-095). None = bo qua."""
+        if pnl is not None:
+            self.bot_daily_pnl = round(float(self.bot_daily_pnl or 0.0) + float(pnl), 8)
+
+    def clear_after_reset(self, equity: float = 0.0) -> None:
+        """(B-093) Sau `risk.py --reset` (xoa file) luc bot chay: xoa sach trip + bo dem."""
+        self.tripped = False
+        self.reason = ""
+        self.trip_ts = 0.0
+        self.consec_losses = 0
+        self.errors = 0
+        self.bot_daily_pnl = 0.0
+        if equity and float(equity) > 0:
+            self.start_equity = float(equity)
+            self.peak_balance = max(float(self.peak_balance or 0.0), float(equity))
 
     def register_close(self, won: bool, balance: float, pnl: float | None = None,
                        min_loss_usdt: float | None = None) -> bool:
@@ -96,10 +133,11 @@ class KillSwitch:
         giu nguyen hanh vi cu (moi lenh khong thang = 1 lan thua).
         """
         self.peak_balance = max(self.peak_balance or balance, balance)
+        self.note_bot_pnl(pnl)                # B-095: MOI lan dong that deu vao DD cua bot
         if won:
             self.consec_losses = 0
             return False
-        thr = MIN_LOSS_USDT if min_loss_usdt is None else float(min_loss_usdt)
+        thr = effective_min_loss(balance, min_loss_usdt)     # B-094: nguong theo equity
         if pnl is not None and abs(float(pnl)) < thr:
             return False                      # trung tinh: khong tinh la thua
         self.consec_losses += 1
@@ -107,7 +145,7 @@ class KillSwitch:
             return self.trip(f"{self.consec_losses} consecutive losses (muc 12)")
         return False
 
-    def check(self, balance: float, atr_pct: float = 0.0) -> bool:
+    def check(self, balance: float, atr_pct: float = 0.0, *, bot_open_pnl: float = 0.0) -> bool:
         """Return True if trading must halt. Checks drawdown + volatility."""
         if self.tripped:
             if self.auto_reset(balance):
@@ -116,7 +154,7 @@ class KillSwitch:
         self.peak_balance = max(self.peak_balance or balance, balance)
         # P0-6: DD tinh tren equity THAT dau ngay (start_equity), khong phai
         # BALANCE_USDT hardcode -> tran 2% dung nghia 2% tai khoan.
-        dd = self.daily_dd_pct(balance)
+        dd = self.daily_dd_pct(balance, bot_open_pnl=bot_open_pnl)
         if dd >= self.max_daily_loss_pct:
             return self.trip(f"daily loss {dd:.2f}% >= {self.max_daily_loss_pct}%")
         if atr_pct and atr_pct >= self.max_atr_pct:
@@ -127,8 +165,11 @@ class KillSwitch:
         """Moc tinh DD: uu tien equity THAT dau ngay, fallback BALANCE_USDT."""
         return self.start_equity if self.start_equity > 0 else self.start_balance
 
-    def daily_dd_pct(self, balance: float) -> float:
+    def daily_dd_pct(self, balance: float, *, bot_open_pnl: float = 0.0) -> float:
         base = self.base_equity()
+        if self.bot_only_dd:      # B-095: chi lo/lai cua bot (da dong + dang mo), bo qua nap/rut
+            return (-(float(self.bot_daily_pnl or 0.0) + float(bot_open_pnl or 0.0))
+                    ) / max(base, 1e-9) * 100.0
         return (base - balance) / max(base, 1e-9) * 100.0
 
     def note_equity(self, equity: float, now: float | None = None,
@@ -149,6 +190,7 @@ class KillSwitch:
             self.day = today
             self.consec_losses = 0
             self.errors = 0
+            self.bot_daily_pnl = 0.0
             if switched and eq > 0:
                 self.peak_balance = eq      # moc lai MaxDD theo che do moi
         if mode:
@@ -167,7 +209,8 @@ class KillSwitch:
                 "tripped": bool(self.tripped), "reason": self.reason,
                 "consec_losses": self.consec_losses, "day": self.day, "mode": self.mode,
                 "trip_ts": self.trip_ts, "last_auto_reset": self.last_auto_reset,
-                "auto_reset_count": self.auto_reset_count}
+                "auto_reset_count": self.auto_reset_count,
+                "bot_daily_pnl": round(float(self.bot_daily_pnl or 0.0), 8)}
 
     @classmethod
     def from_dict(cls, d: dict) -> "KillSwitch":
@@ -187,6 +230,7 @@ class KillSwitch:
         ks.reason = str(d.get("reason", "") or "")
         ks.day = str(d.get("day") or utc_day())
         ks.mode = str(d.get("mode") or "")
+        ks.bot_daily_pnl = float(d.get("bot_daily_pnl", 0.0) or 0.0)
         return ks
 
     def trip(self, reason: str) -> bool:
@@ -217,6 +261,7 @@ class KillSwitch:
         self.consec_losses = 0
         self.errors = 0
         self.trip_ts = 0.0
+        self.bot_daily_pnl = 0.0
         self.last_auto_reset = now_t
         self.auto_reset_count = int(self.auto_reset_count or 0) + 1
         if balance > 0:
@@ -270,6 +315,8 @@ def load_state(path: str, ks: KillSwitch, warn=None) -> KillSwitch:
     ks.auto_reset_count = int(old.auto_reset_count or 0)
     ks.peak_balance = max(ks.peak_balance, old.peak_balance)
     ks.start_equity = old.start_equity or ks.start_equity
+    # B-095: PnL bot chi mang sang khi CUNG ngay UTC (file cu cua hom qua -> 0).
+    ks.bot_daily_pnl = float(old.bot_daily_pnl or 0.0) if old.day == ks.day else 0.0
     ks.day = old.day or ks.day
     if warn:
         drift = []

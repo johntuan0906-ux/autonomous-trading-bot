@@ -51,7 +51,8 @@ import freshness
 import reason_codes as RC
 from ranking import Candidate, composite_alpha, econ_event_veto, sentiment_veto
 from reconcile import journal_records, reconcile as reconcile_journal
-from risk import MIN_LOSS_USDT, atr_levels, load_state as load_risk_state, position_size
+from risk import atr_levels, effective_min_loss
+from risk import load_state as load_risk_state, position_size
 from risk import save_state as save_risk_state, utc_day
 
 SYMBOLS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
@@ -1771,17 +1772,21 @@ def count_recovered(bot, cfg, log, rows) -> list:
              if utc_day(float(c.get("ts") or 0)) == bot.kill.day
              and str(c.get("reason")) != "FLATTEN"]         # FLATTEN khong vao chuoi thua
     before, trip = bot.kill.consec_losses, False
+    thr = effective_min_loss(bot.equity or bot.balance)     # B-094: nguong theo equity
     for r in rows:
         t, pnl = float(r.get("ts") or 0), float(r.get("pnl") or 0)
         if utc_day(t) != bot.kill.day:
             continue
         after = [c for c in today if float(c.get("ts") or 0) > t]
-        if r.get("won") or pnl >= MIN_LOSS_USDT:            # lan thua ghi bu SAU no: vong lap se cong
+        if r.get("won") or pnl >= thr:            # lan thua ghi bu SAU no: vong lap se cong
             n = sum(1 for c in after if key(c) not in mine and not c.get("won")
-                    and abs(float(c.get("pnl") or 0)) >= MIN_LOSS_USDT)
+                    and abs(float(c.get("pnl") or 0)) >= thr)
             bot.kill.consec_losses = min(bot.kill.consec_losses, n)
+            bot.kill.note_bot_pnl(pnl)                 # B-095: van tinh vao PnL bot hom nay
         elif not any(c.get("won") for c in after):
             trip = bot.kill.register_close(False, bot.equity or bot.balance, pnl=pnl) or trip
+        else:
+            bot.kill.note_bot_pnl(pnl)                 # lo TRUOC mot lenh thang: khong vao chuoi
     log.warning("KILL-SWITCH: xet %d lenh san tu dong vua ghi bu -> chuoi thua %d -> %d",
                 len(rows), before, bot.kill.consec_losses)
     if trip:
@@ -1836,11 +1841,26 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
         # lai tao file tripped=true moi vong -> `risk.py --reset` (xoa file) khong bao gio
         # duoc phat hien (da gap that khi chay lai bot: reset roi bot van bao "van ngung").
         if _kill_cleared(cfg.risk_state_path):
-            # ai do da chay `risk.py --reset` -> doc lai state (tripped/consec_losses)
-            load_risk_state(cfg.risk_state_path, bot.kill,
-                            warn=lambda m: log.warning("%s", m))
-            bot.kill.tripped = False        # truong hop file bi XOA -> load_state khong doi
-            bot.kill.reason = ""
+            if not os.path.exists(cfg.risk_state_path):
+                # (B-093) `risk.py --reset` xoa file -> load_state khong doi gi => bo dem cu
+                # (consec_losses/errors/bot_daily_pnl) va moc DD cu van o RAM, trip lai ngay.
+                if not cfg.dry_run:
+                    try:
+                        _eq = ex.fetch_balance_usdt()
+                        if _eq and float(_eq) > 0:
+                            bot.equity = float(_eq)
+                            bot.balance = min(cfg.balance_usdt, bot.equity)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("MONITOR-ONLY: khong doc duoc equity de re-baseline: %s",
+                                    str(e)[:120])
+                bot.kill.clear_after_reset(float(bot.equity or bot.balance or 0.0))
+            else:
+                # file con (sua tay `tripped=false`) -> doc lai state, GIU bo dem
+                load_risk_state(cfg.risk_state_path, bot.kill,
+                                warn=lambda m: log.warning("%s", m))
+                bot.kill.tripped = False
+                bot.kill.reason = ""
+                bot.kill.trip_ts = 0.0
             log.warning("KILL-SWITCH da duoc go -> quay lai trade binh thuong")
             tg(cfg, "✅ kill-switch da duoc go -> bot quay lai trade binh thuong")
             return True
@@ -1861,7 +1881,8 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
         # tripped sau khi nguoi van hanh xoa luc bot dang cho giua 2 vong.
         sig = (bool(bot.kill.tripped), int(bot.kill.consec_losses), int(bot.kill.errors),
                str(bot.kill.day), float(bot.kill.start_equity or 0),
-               float(bot.kill.peak_balance or 0))
+               float(bot.kill.peak_balance or 0),
+               round(float(getattr(bot.kill, "bot_daily_pnl", 0.0) or 0.0), 6))
         if sig != _last_sig:
             save_risk_state(cfg.risk_state_path, bot.kill)
             _last_sig = sig
@@ -1973,6 +1994,8 @@ def main() -> None:
             tg(cfg, fmt_kill(bot.kill.reason))
             if getattr(cfg, "kill_monitor_only", True):
                 if monitor_only_loop(bot, cfg, ex, log, syms0):
+                    _counted_at = time.time()      # B-093: nhu luc khoi dong, khong dem lai lenh cu
+                    _late = []
                     continue          # da duoc go lenh ngung -> trade tiep
             bot._flatten("kill-switch")
             break
@@ -2012,6 +2035,8 @@ def main() -> None:
                 log.warning("KILL-SWITCH dang ngung -> chuyen sang MONITOR-ONLY "
                             "(khong mo lenh moi; go bang `python risk.py --reset`)")
                 if monitor_only_loop(bot, cfg, ex, log, syms0):
+                    _counted_at = time.time()      # B-093
+                    _late = []
                     continue          # nguoi van hanh da go lenh ngung -> trade tiep
             break
         try:
@@ -2071,7 +2096,8 @@ def main() -> None:
         # P0-6 + P0-2: kiem tra DD ngay (theo equity THAT) va bien dong ATR that su,
         # roi persist state — restart khong duoc quen trang thai ngung.
         if bot.kill.check(bot.equity or bot.balance,
-                          float(getattr(bot, "_btc_atr_pct", 0.0) or 0.0)):
+                          float(getattr(bot, "_btc_atr_pct", 0.0) or 0.0),
+                          bot_open_pnl=bot.open_bot_pnl()):
             log.error("KILL-SWITCH: %s -> flatten + dung", bot.kill.reason)
             tg(cfg, fmt_kill(bot.kill.reason))
             bot._flatten("kill-switch")

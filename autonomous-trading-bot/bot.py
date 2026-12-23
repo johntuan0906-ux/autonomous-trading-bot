@@ -11,7 +11,7 @@ from journal import log_trade
 from portfolio import PortfolioManager, Position
 from position_sync import add_dust_skip, fill_entry
 from ranking import Candidate, rank_markets, sentiment_veto
-from risk import KillSwitch, atr_levels, position_size
+from risk import KillSwitch, atr_levels, effective_min_loss, position_size
 from sentiment import SentimentCache
 from trade_mgmt import (ManagedTrade, new_trade, manage_trade, trade_result,
                         record_protection)
@@ -33,6 +33,8 @@ class TradingBot:
         # (22/10) Cho phep TU GO kill-switch sau N gio (0 = tat) — chong "trip roi ket im".
         self.kill.auto_reset_hours = float(
             getattr(self.cfg, "kill_auto_reset_hours", 0.0) or 0.0)
+        # (23/12, B-095) DD ngay theo PnL cua bot, khong theo bien dong vi/nap-rut.
+        self.kill.bot_only_dd = bool(getattr(self.cfg, "kill_bot_only_dd", True))
         self.sentiment = SentimentCache(self.cfg.sentiment_cache_sec)
         self.balance = self.cfg.balance_usdt
         # P0-6: `balance` = tran size (BALANCE_USDT), `equity` = tai san THAT tren san.
@@ -42,11 +44,26 @@ class TradingBot:
         self.last_exits: dict[str, dict] = {}  # sym -> {reason, r, won, pnl} cho journal/learner
         # (20/10) B-024: sym -> so lan LIEN TIEP khong dong duoc vi the bui (het nguong ⇒ bo quan ly)
         self.dust_fail: dict[str, int] = {}
+        # (B-095) gia moi nhat moi vi the (do `_monitor`) de tinh PnL dang mo cua bot
+        self._last_prices: dict[str, float] = {}
+
+    def open_bot_pnl(self) -> float:
+        """PnL dang mo cua bot (USDT) = phan da chot (partial) + chua thuc hien, moi vi the."""
+        total = 0.0
+        for sym, pos in list(self.portfolio.positions.items()):
+            mt = self.managed.get(sym)
+            entry = float(getattr(mt, "entry", 0.0) or getattr(pos, "entry", 0.0) or 0.0)
+            qty = float(getattr(mt, "qty", 0.0) or getattr(pos, "qty", 0.0) or 0.0)
+            direction = str(getattr(mt, "direction", "") or getattr(pos, "direction", "")).upper()
+            px = float(self.__dict__.setdefault("_last_prices", {}).get(sym) or entry)
+            unreal = qty * (px - entry) if direction == "LONG" else qty * (entry - px)
+            total += float(getattr(mt, "booked_pnl", 0.0) or 0.0) + unreal
+        return total
 
     def step(self, candles_provider=None) -> dict:
         if self.kill.tripped:
             return {"status": "KILLED", "reason": self.kill.reason}
-        if self.kill.check(self.balance):
+        if self.kill.check(self.balance, bot_open_pnl=self.open_bot_pnl()):
             self._flatten("kill-switch")
             return {"status": "KILLED", "reason": self.kill.reason}
         exit_res = self._monitor(candles_provider)
@@ -64,6 +81,7 @@ class TradingBot:
         for sym, pos in list(self.portfolio.positions.items()):
             try:
                 price = self._price(sym, candles_provider)
+                self.__dict__.setdefault("_last_prices", {})[sym] = float(price)
                 mt = self._managed_for(sym, pos)
                 # Vi the 'bui' ton dong (notional < MIN_NOTIONAL_USDT): san tu choi
                 # dong lenh nua -> coi nhu DA DONG (ghi journal + bo state). Khong lam
@@ -142,14 +160,20 @@ class TradingBot:
                 s = self.sentiment.get(self.cfg.cryptopanic_token).score
                 if (pos.direction == "LONG" and s <= -SENT_REVERSAL) or \
                    (pos.direction == "SHORT" and s >= SENT_REVERSAL):
-                    self.last_exits[sym] = {"reason": "SENT", "r": 0.0, "won": False,
-                                            "pnl": 0.0, "direction": pos.direction,
-                                            "ts": time.time()}
+                    # (B-094/095) PnL THAT cua lenh dong vi dao chieu sentiment (truoc day ghi
+                    # cung 0.0 => lo that bien mat khoi kill-switch + journal).
+                    res_s = trade_result(mt, "SENT", price)
+                    thr_s = effective_min_loss(getattr(self, "equity", 0.0) or self.balance)
+                    won_s = bool(res_s["won"]) or float(res_s["pnl"]) >= thr_s
+                    self.last_exits[sym] = {"reason": "SENT", "r": res_s["r"],
+                                            "won": won_s, "pnl": res_s["pnl"],
+                                            "direction": pos.direction, "ts": time.time()}
                     self._close(sym, f"sentiment reversal {s}")
                     log_trade(event="CLOSE", pair=sym, direction=pos.direction,
                               timeframe=self.cfg.timeframe, entry=pos.entry,
-                              qty=pos.qty, exit_price=price, r=0.0, won=False,
-                              pnl=0.0, reason="SENT")
+                              qty=pos.qty, exit_price=price, r=res_s["r"],
+                              won=won_s, pnl=res_s["pnl"], reason="SENT",
+                              r_valid=res_s.get("r_valid", True), fee=res_s.get("fee"))
                     closed[sym] = "SENT"
             except Exception as e:  # noqa: BLE001
                 log.warning("monitor %s failed: %s", sym, e)
@@ -194,7 +218,7 @@ class TradingBot:
                   partial=res.get("partial_done"), mfe_r=res.get("mfe_r"),
                   strategy=getattr(mt, "strategy", ""),   # (19/11, B-060)
                   r_valid=res.get("r_valid", True), fee=res.get("fee"), **at_exchange)
-        if self.kill.register_close(bool(res["won"]), self.balance,
+        if self.kill.register_close(bool(res["won"]), getattr(self, "equity", 0.0) or self.balance,
                                     pnl=res.get("pnl")):
             self._flatten("kill-switch: thua lien tiep")
             return {"_error": self.kill.reason}
@@ -315,7 +339,8 @@ class TradingBot:
                 else:
                     df = self.exchange.fetch_ohlcv(sym, cfg.timeframe, cfg.ohlcv_limit)
                 t = technical_score(df, cfg.atr_period)
-                if self.kill.check(self.balance, t["atr_pct"]):
+                if self.kill.check(self.balance, t["atr_pct"],
+                                   bot_open_pnl=self.open_bot_pnl()):
                     self._flatten("volatility kill-switch")
                     return {"status": "KILLED", "reason": self.kill.reason}
                 cands.append(Candidate(sym, t["score"], senti.score, t["atr"], t["close"]))
@@ -413,6 +438,7 @@ class TradingBot:
 
     def _close(self, symbol: str, reason: str) -> None:
         pos = self.portfolio.close(symbol)
+        self.__dict__.setdefault("_last_prices", {}).pop(symbol, None)
         self.managed.pop(symbol, None)  # ket thuc chu ky quan ly partial/BE/trail
         if pos:
             try:

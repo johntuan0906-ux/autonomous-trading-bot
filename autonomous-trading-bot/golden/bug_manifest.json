@@ -1,7 +1,7 @@
 {
- "n_classes": 92,
- "n_tests": 401,
- "digest": "d6dbd5c4cd28a5cb43483ab9ac691fc412f06acc49afbe415e328956a4b8f237",
+ "n_classes": 95,
+ "n_tests": 424,
+ "digest": "717a9adb191124325f18f6806deeac05340ce36c386a87470617e0887f380da5",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -42,6 +42,7 @@
   "test_reconcile_loose.py",
   "test_register_close_dedup.py",
   "test_review_due.py",
+  "test_risk_boundaries_b093.py",
   "test_risk_cap_base.py",
   "test_risk_mode.py",
   "test_run_forever_env.py",

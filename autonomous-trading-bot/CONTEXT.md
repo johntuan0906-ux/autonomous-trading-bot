@@ -7,6 +7,12 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
+**Mở 3 ranh giới rủi ro kill-switch — B-093 / B-094 / B-095 (23/12/2026 — TESTNET, đang chờ bước tích hợp đồng bộ sang `atb-live/` giữ nguyên MONITOR-ONLY)**:
+- **`B-093` (`risk.py`, `turbo_demo.py`)**: khi người vận hành chạy `risk.py --reset` (xoá `risk_state.json`) lúc bot đang `monitor_only_loop`, `KillSwitch.clear_after_reset(equity)` xoá sạch `tripped`/`reason`/`trip_ts`/`consec_losses`/`errors`/`bot_daily_pnl` và re-baseline `start_equity`/`peak_balance` theo equity sàn; sửa tay `tripped=false` trên file vẫn giữ bộ đếm; `main()` đặt lại `_counted_at=time.time()` và `_late=[]` khi gỡ giữa chừng.
+- **`B-094` (`risk.py`, `position_sync.py`, `turbo_demo.py`, `bot.py`)**: `effective_min_loss(equity)` = min(`MIN_LOSS_USDT`, max(0,02, 0,2% equity)) (~0,086 USDT ở 43 USDT; giữ 0,5 USDT ở ≥250 USDT; sàn 2 cent để DUST −0,0011 vẫn trung tính) thay cho ngưỡng 0,5 USDT cố định trong `register_close`, `settle_vanished`, `count_recovered`; lệnh đóng `SENT` ghi PnL/R/phí thật thay vì 0,0.
+- **`B-095` (`risk.py`, `config.py`, `bot.py`, `turbo_demo.py`)**: `KILL_BOT_ONLY_DD` (mặc định `true` ở `TradingBot`; `KillSwitch()` trần giữ `bot_only_dd=False` để tương thích golden) tính DD ngày bằng −(`bot_daily_pnl` + `open_bot_pnl()`) / `base_equity`, tách khỏi nạp/rút/lệnh tay; `bot_daily_pnl` lưu trong `risk_state.json`, chỉ khôi phục khi cùng ngày UTC, xoá khi sang ngày/đổi chế độ/auto-reset/`clear_after_reset`.
+- Kiểm chứng: `python -m unittest tests.test_risk_boundaries_b093` (53 test).
+
 **Lệnh thua do SÀN tự khớp SL nay được đếm vào kill-switch — B-092 (23/12/2026 khuya — TESTNET only, `atb-live/` 0 sửa đổi; chỉ có hiệu lực sau khi restart TESTNET)**:
 - **Lỗi**: SL treo trên sàn khớp rồi giá bật lại ⇒ `_monitor` không thấy, vòng ADOPT định kỳ xoá vị thế khỏi sổ trong im lặng, `reconcile` chỉ ghi bù ở lần khởi động sau và không đếm. Đo TESTNET 30 ngày: **9/26** lệnh thua ≥ 0,5 USDT không được đếm (vd RIVER 23/12 03:44, −4,18 USDT).
 - **Vá**: `position_sync.settle_vanished()` chạy đầu mỗi vòng, trước `_monitor`. Chỉ kết luận "sàn đã đóng" khi đủ 3 bằng chứng (hết trong `fetch_positions`, `position_qty` = 0, fill đóng đủ khối lượng); thiếu thì giữ, vòng sau thử lại. Đóng lúc bot tắt: `recover_stale()` ghi bù + `count_recovered()` đếm (chỉ lệnh trong ngày UTC, đúng thứ tự thời gian, không đếm lại lệnh trước khi `--reset`).

@@ -48,6 +48,8 @@ TAIL_BYTES = 8 * 1024 * 1024      # du cho nhieu ngay log (log co dong dai hang 
 MAX_HB_SEC = 900.0
 #: Nhip tim HOI DONG NEN duoc coi la cu khi qua 3 lan chu ky task (task 15 phut => 45 phut).
 MAX_COUNCIL_HB_SEC = 2700.0
+#: (24/12, B-109) So lan hoi LIEN TIEP khong du phieu thi coi la hoi dong nen im lang, du nhip tim con tuoi.
+MAX_COUNCIL_DRY = 3
 TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
 
 # Lop loi DA VA can theo doi tai phat (them vao day khi va lop loi moi).
@@ -150,6 +152,20 @@ def list_pids(run=None) -> "set | None":
     return out
 
 
+def council_dry(path) -> int:
+    """So lan hoi gan nhat LIEN TIEP ma hoi dong nen khong du phieu (`rule=quorum`) hoac loi."""
+    try:
+        rows = json.loads(Path(path).read_text(encoding="utf-8")).get("last_results") or []
+    except Exception:  # noqa: BLE001
+        return 0
+    n = 0
+    for r in reversed([r for r in rows if isinstance(r, dict) and r.get("mode") == "live"]):
+        if r.get("rule") != "quorum" and r.get("verdict") != "ERROR":
+            break
+        n += 1
+    return n
+
+
 def health(name: str, rep: dict, pids=None, *, max_hb_sec: float = MAX_HB_SEC,
            max_council_hb_sec: float = MAX_COUNCIL_HB_SEC) -> list:
     """Van de cua 1 tien trinh (ham THUAN TUY): tra list[str] (rong = khoe)."""
@@ -194,6 +210,9 @@ def health(name: str, rep: dict, pids=None, *, max_hb_sec: float = MAX_HB_SEC,
         elif float(age_c) > float(max_council_hb_sec):
             bad.append("%s: hoi dong NEN im lang %.0fs > %.0fs (task ATB-Council con chay?)"
                        % (name, float(age_c), float(max_council_hb_sec)))
+        elif int((rep or {}).get("council_dry") or 0) >= MAX_COUNCIL_DRY:
+            bad.append("%s: hoi dong NEN im lang: %d lan hoi lien tiep khong du phieu "
+                       "(xem logs/council_outbox.json)" % (name, int(rep["council_dry"])))
     # (06/11, B-041) Agent bi TAT / het quota — truoc day chi thay "hoi dong im lang"
     # ma khong biet vi sao. Cau dao theo provider (`disabled_by`) + tong `disabled`.
     ags = (rep or {}).get("agent_state") or {}
@@ -391,6 +410,7 @@ def scan_instance(name: str, base: Path, *, baseline=None, minutes: float = 7.0,
         rep["council_blocked"] = bool(chb.get("blocked"))
         rep["council_spend_today"] = chb.get("spend_today")
         rep["council_topics"] = chb.get("topics")
+        rep["council_dry"] = council_dry(base / "logs" / "council_daemon.json")
     # (06/11, B-041) CAU DAO AGENT: provider AI bi TAT / HET QUOTA thang.
     # Do that 05-14/10: Copilot het quota thang -> 5 loi lien tiep -> cau dao TAT
     # provider `copilot` -> hoi dong mat 1 giong trong 9 ngay ma KHONG AI DUOC BAO

@@ -493,6 +493,33 @@ class TestChonModel(unittest.TestCase):
         self.assertEqual(CD.choose_models(health, k=1), ["b"])
 
 
+class TestBoMayHoiDong(unittest.TestCase):
+    """(B-109) Config daemon chi ke model Copilot, Copilot het quota thang ⇒ 17 ngay 0 phieu."""
+    GEMINI = ["antigravity/h", "antigravity/c", "antigravity/l"]
+
+    def _models(self, hint, k=2, blocked=("copilot",)):
+        import agents as AG
+        seen = {}
+        with mock.patch.object(AG, "_provider_blocked", lambda p, cfg=None: "het quota" if p in blocked else ""), \
+                mock.patch.object(AG, "_council_models", lambda cfg: list(self.GEMINI)), \
+                mock.patch.object(AG, "multi_model_council", lambda cfg, pay, **kw: seen.update(kw) or {}):
+            ask, ms = CD.default_council(k, hint)
+            ask({})
+        self.assertEqual(seen["models"], ms, "model hoi that phai dung model bao trong nhip tim")
+        return ms
+
+    def test_provider_bi_chan_thi_dung_hoi_dong_dang_song(self):
+        self.assertEqual(self._models("claude-sonnet-5.5,claude-haiku-5.5,gemini-4-hydrogen"), self.GEMINI[:2])
+
+    def test_giu_model_con_song_roi_moi_bu_cho_du(self):
+        self.assertEqual(self._models("claude-sonnet-5.5,antigravity/c", k=3), ["antigravity/c", "antigravity/h", "antigravity/l"])
+
+    def test_provider_khong_bi_chan_thi_giu_dung_danh_sach_khai(self):
+        self.assertEqual(self._models("claude-sonnet-5.5,claude-haiku-5.5,x", blocked=()),
+                         ["claude-sonnet-5.5", "claude-haiku-5.5"])
+        self.assertEqual(self._models("", k=3), self.GEMINI)
+
+
 class TestParseModels(unittest.TestCase):
     def test_bo_khoang_trang_va_rong(self):
         self.assertEqual(CD.parse_models(" a , b ,, c "), ["a", "b", "c"])

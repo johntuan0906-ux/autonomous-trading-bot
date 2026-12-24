@@ -1053,6 +1053,8 @@ class TestNhanProviderTheoTienTo(unittest.TestCase):
                  "local/llama3.2-3b-local": "local",
                  "muse/muse-spark-1.2": "muse",
                  "muse-cli/muse-spark-1.2": "muse_cli",
+                 "antigravity/gemini-4-hydrogen-low": "antigravity",
+                 "gemini/gemini-2.5-flash": "gemini", "qwencloud/qwen4-max": "qwencloud",
                  "claude-sonnet-5.5": "copilot"}
         for model, want in cases.items():
             self.assertEqual(T._provider_label(model), want, model)

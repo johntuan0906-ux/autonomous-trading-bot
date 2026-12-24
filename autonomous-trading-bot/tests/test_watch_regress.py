@@ -412,6 +412,28 @@ class TestHoiDongNen(unittest.TestCase):
                         council_blocked=True, council_mode="cycles_blocked")
         self.assertEqual(WR.health("TESTNET", rep), [])
 
+    def test_con_nhip_nhung_khong_du_phieu_thi_bao(self):
+        """(B-109) Nhip tim "ok" suot 17 ngay trong khi moi lan hoi deu 0 phieu."""
+        base = Path(tempfile.mkdtemp()) / "bot"
+        (base / "logs").mkdir(parents=True)
+        cu, du = {"mode": "live", "rule": "quorum", "verdict": "VETO"}, {"mode": "live", "rule": "majority", "verdict": "VETO"}
+        loi, thu = {"mode": "live", "verdict": "ERROR"}, {"mode": "dry-run", "verdict": "DRY_RUN"}
+
+        def bao(rows, hb_age=60.0):
+            now = time.time()
+            (base / "logs" / "council_daemon.json").write_text(json.dumps({"last_results": rows}), encoding="utf-8")
+            (base / "logs" / "council_heartbeat.json").write_text(json.dumps({"ts": now - hb_age}), encoding="utf-8")
+            return [b for b in WR.scan_instance("X", base, pids=set())["problems"] if "hoi dong" in b]
+
+        self.assertEqual(bao([cu, cu, du]), [], "da co lai phieu thi het bao")
+        self.assertEqual(bao([du, cu, cu, thu]), [], "2 lan le chua phai la im lang")
+        b3, b4 = bao([du, cu, loi, thu, cu]), bao([cu, cu, cu, cu])
+        self.assertIn("3 lan hoi lien tiep khong du phieu", b3[0])
+        self.assertEqual(WR.problem_id("X", b3[0]), "council")
+        self.assertEqual(WR.HG.incident_signature("X", b3[0]), WR.HG.incident_signature("X", b4[0]))
+        self.assertEqual(len(bao([cu] * 5, hb_age=9999.0)), 1, "nhip tim cu thi chi bao mot dong")
+        self.assertEqual(WR.council_dry(base / "khong-co.json"), 0)
+
     def test_co_file_nhung_thieu_moc_thoi_gian(self):
         rep = self._rep(council_installed=True, council_hb_age_s=None)
         self.assertTrue(any("KHONG doc duoc moc thoi gian" in b

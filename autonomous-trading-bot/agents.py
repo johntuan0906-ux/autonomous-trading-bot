@@ -2807,7 +2807,13 @@ _MODEL_PREFIX_PROVIDER = ((ANTIGRAVITY_PREFIX, "antigravity"),
                           (MUSE_PREFIX, "muse"), ("qwen/", "qwen"),
                           (QWENCLOUD_PREFIX, "qwencloud"),
                           (GEMINI_PREFIX, "gemini"),
-                          ("local/", "local"))
+                          ("local/", "local"),
+                          (MUSE_CLI_PREFIX, "muse_cli"))
+
+
+def provider_of(model: str) -> str:
+    """Ten provider theo tien to cua model; khong tien to = Copilot CLI."""
+    return next((p for pref, p in _MODEL_PREFIX_PROVIDER if str(model or "").startswith(pref)), "copilot")
 
 
 PROBE_CACHE_PATH = "logs/model_probe.json"

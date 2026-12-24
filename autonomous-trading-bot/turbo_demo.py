@@ -24,7 +24,7 @@ from pathlib import Path
 
 from bot import TradingBot
 from agents import (COUNCIL_ROLES, AgentLayer, council_decision,               # noqa: E402
-                    council_summary_text, Decision, multi_model_council,
+                    council_summary_text, Decision, multi_model_council, provider_of,
                      review_payload, setup_payload)
 from config import Settings
 from derivatives import derivatives_guard, fetch_liquidations, fetch_oi_funding
@@ -814,12 +814,7 @@ def _provider_label(model: str) -> str:
     `qwen/...`, `local/...`) -> journal/bao cao nhom sai provider, de gay hieu nham
     "copilot van dang lam viec" trong khi copilot da het quota tu lau.
     """
-    m = str(model or "")
-    for pref, name in (("muse-cli/", "muse_cli"),
-                       ("muse/", "muse"), ("qwen/", "qwen"), ("local/", "local")):
-        if m.startswith(pref):
-            return name
-    return "copilot"
+    return provider_of(model)      # (24/12, B-109) phieu Gemini qua Antigravity tung bi ghi la `copilot`
 
 
 def agent_vote_setup(cfg, sym: str, direction: str, alpha: float, strat: str,

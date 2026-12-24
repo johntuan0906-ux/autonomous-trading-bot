@@ -501,8 +501,11 @@ def default_council(max_models: int = DEFAULT_MODELS, models=None):
             ms = []
     elif picked:
         ms = picked
-    if not ms:
-        ms = [m.strip() for m in AG._council_models(cfg) if m.strip()]
+    # (24/12, B-109) Danh sach khai rieng cho daemon cung phai qua cong "provider bi chan". Do that: config chi
+    # ke model Copilot, Copilot het quota thang => 0 phieu moi ngay tu 08/12 ma nhip tim van "ok".
+    ms = [m for m in ms if not AG._provider_blocked(AG.provider_of(m), cfg)]
+    if len(ms) < int(max_models):
+        ms += [m for m in AG._council_models(cfg) if m not in ms]
     ms = ms[:max(1, int(max_models))]
     object.__setattr__(cfg, "council_rounds", 1)      # 1 vong: nhanh, du phieu
     object.__setattr__(cfg, "agents_council", True)

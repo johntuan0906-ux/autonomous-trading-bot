@@ -1310,6 +1310,18 @@ CLASSES = [
                   "test_watch_regress.py::TestCanhBaoAgentHetQuota::test_lan_quet_sach_va_so_rong_van_don_hang_doi",
                   "test_watch_regress.py::TestCanhBaoAgentHetQuota::test_hai_van_de_loai_khac_khong_che_nhau"],
     },
+    {
+        "code": "B-109", "kind": "im-lang", "seen": "24/12/2026",
+        "title": "Hội đồng AI chạy nền 0 phiếu suốt 17 ngày mà nhịp tim vẫn \"ok\"",
+        "symptom": "Đo thật 24/12: từ 08/12 mọi lần hỏi của `ATB-Council` (TESTNET) ra `n=0`, `rule=quorum`. `logs/council_config.json` kê riêng 3 model Copilot và `default_council` lấy 2 model đầu mà không hỏi `_provider_blocked`, trong khi Copilot hết quota tháng và `.env` đã chuyển sang Gemini. Bộ canh chỉ xem tuổi nhịp tim. Phiếu Gemini theo lệnh bị ghi `provider=copilot`",
+        "guard": "`council_daemon.default_council` bỏ model của provider đang bị chặn rồi bù bằng `agents._council_models(cfg)`; `watch_regress.council_dry` + `MAX_COUNCIL_DRY`: 3 lần hỏi liên tiếp không đủ phiếu thì báo `hoi dong NEN im lang`; `agents.provider_of` là nơi duy nhất đổi tên model ra provider cho nhật ký",
+        "files": ["agents.py", "turbo_demo.py", "tools/council_daemon.py", "tools/watch_regress.py", "tests/test_council_daemon.py", "tests/test_watch_regress.py", "tests/test_agents.py"],
+        "tests": ["test_council_daemon.py::TestBoMayHoiDong::test_provider_bi_chan_thi_dung_hoi_dong_dang_song",
+                  "test_council_daemon.py::TestBoMayHoiDong::test_giu_model_con_song_roi_moi_bu_cho_du",
+                  "test_council_daemon.py::TestBoMayHoiDong::test_provider_khong_bi_chan_thi_giu_dung_danh_sach_khai",
+                  "test_watch_regress.py::TestHoiDongNen::test_con_nhip_nhung_khong_du_phieu_thi_bao",
+                  "test_agents.py::TestNhanProviderTheoTienTo::test_nhan_dung_theo_tien_to"],
+    },
 ]
 
 

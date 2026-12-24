@@ -1157,6 +1157,30 @@ CLASSES = [
                   "test_risk_boundaries_b093.py::TestBotWiring::test_open_bot_pnl",
                   "test_risk_boundaries_b093.py::TestBotWiring::test_step_trip_khi_lo_dang_mo_vuot_tran"],
     },
+    {
+        "code": "B-096", "kind": "im-lang", "seen": "24/12/2026",
+        "title": "Một nguồn tin treo ăn hết ngân sách chung ⇒ mỗi lần đọc được một tập nguồn khác nhau, bộ lọc tin tức đổi hướng chặn liên tục",
+        "symptom": "`fetch_rss` đọc LẦN LƯỢT 15 nguồn trong một ngân sách chung 15s; news.un.org lúc nhanh lúc treo ~15s nên 9 nguồn phía sau (Al Jazeera, Google News…) lúc được đọc lúc không. Trong 1158 lệnh OPEN: đọc được 3 nguồn thì điểm giữa −0,02, 5–6 nguồn thì −0,10..−0,13 (ngưỡng chặn ±0,08). Đêm 23–24/12 bộ lọc đổi hướng chặn 21 lần trong 8 giờ (LONG 362 lượt, SHORT 147 lượt), có lúc cách nhau 3 phút. Thêm vào đó 7 nguồn trả 403/404 hoặc không trả lời, GDELT sai cú pháp truy vấn nên chưa từng trả tin nào mà mỗi lần vẫn chờ tới 12s ngay trong `_monitor`; đọc hỏng thì đọc lại cho TỪNG vị thế. Không dòng log nào nói bot đọc được mấy nguồn",
+        "guard": "`sentiment.fetch_rss()` đọc SONG SONG, cả lần đọc không quá `SENTIMENT_BUDGET_SEC` (8s), nguồn treo chỉ mất phần của nó; nguồn vừa lỗi dùng tạm tin cũ tối đa 6 giờ và nghỉ 10 phút × số lần lỗi (tối đa 1 giờ); mất mạng thì giữ điểm cũ và chỉ thử 1 lần mỗi chu kỳ; bỏ nguồn chết + GDELT; mỗi lần đọc ghi `TIN TUC: diem … X/Y nguon … | hong: …`, `WARNING` khi danh sách hỏng đổi; `SentimentResult.ts` cho `freshness`",
+        "files": ["sentiment.py", "tests/test_sentiment_feeds.py"],
+        "tests": ["test_sentiment_feeds.py::TestDocSongSong::test_mot_nguon_treo_khong_lam_mat_nguon_phia_sau",
+                  "test_sentiment_feeds.py::TestDocSongSong::test_cac_nguon_duoc_doc_cung_luc",
+                  "test_sentiment_feeds.py::TestDocSongSong::test_ngan_sach_0_van_doc_nhung_khong_vo_han",
+                  "test_sentiment_feeds.py::TestNguonTrucTrac::test_nguon_vua_loi_van_dung_tin_da_doc",
+                  "test_sentiment_feeds.py::TestNguonTrucTrac::test_nguon_loi_nghi_lau_dan_roi_tu_quay_lai",
+                  "test_sentiment_feeds.py::TestNguonTrucTrac::test_mat_mang_khong_doc_lai_cho_tung_vi_the",
+                  "test_sentiment_feeds.py::TestThayDuoc::test_log_ghi_diem_so_nguon_va_nguon_hong",
+                  "test_sentiment_feeds.py::TestDanhSachNguon::test_khong_con_cho_gdelt_trong_vong_lap"],
+    },
+    {
+        "code": "B-097", "kind": "du-lieu", "seen": "24/12/2026",
+        "title": "Từ khoá tin khẩn cấp khớp theo chuỗi con: \"war\" khớp cả \"Warsh\" ⇒ tin về FED bị chấm như tin chiến tranh",
+        "symptom": "`score_text` tìm \"war\" ở bất kỳ đâu trong chữ: Warsh (chủ tịch FED), rewards, toward, warned, warrants, award… đều bị ép xuống ≤ −0,3 và cộng vào số tin khẩn cấp (≥ 20 là chặn LONG). Đo 24/12: 29/94 tin \"khẩn cấp\" là gán nhầm",
+        "guard": "`sentiment._URGENT` khớp theo ranh giới TỪ (vẫn nhận warships, wartime, terrorist, rate hikes…); đo lại trên 494 tin thật: bỏ đúng 29 nhãn sai, không mất tin chiến tranh nào",
+        "files": ["sentiment.py", "tests/test_sentiment_feeds.py"],
+        "tests": ["test_sentiment_feeds.py::TestTinKhanCap::test_chu_chua_war_khong_phai_tin_chien_tranh",
+                  "test_sentiment_feeds.py::TestTinKhanCap::test_tin_chien_tranh_that_van_bi_ep_xuong"],
+    },
 ]
 
 

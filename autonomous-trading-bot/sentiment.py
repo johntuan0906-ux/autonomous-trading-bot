@@ -1,16 +1,18 @@
-"""Macro + crypto sentiment MULTI-SOURCE v2 (bao chi/kinh te/chinh tri/xung dot).
+"""Macro + crypto sentiment MULTI-SOURCE v3 (bao chi/kinh te/chinh tri/xung dot).
 
-Nguon: CryptoPanic + CoinDesk + CoinTelegraph + FED + ECB + IMF + UN +
-AlJazeera + GoogleNews(world/crypto) + GDELT. Tin moi weight cao (half-life 6h).
+Nguon: cac RSS trong `DEFAULT_RSS` (+ CryptoPanic neu co token), doc SONG SONG.
+Tin moi weight cao (half-life 6h).
 """
 from __future__ import annotations
 
+import calendar
+import io
+import logging
 import os
 import re
-import socket
+import threading
 import time
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
 
 import requests
 
@@ -25,31 +27,36 @@ try:
 except Exception:  # pragma: no cover
     _VADER = None
 
+log = logging.getLogger("sentiment")
+
+# Thu tu co y nghia: `SentimentResult.headlines` lay 10 tin DAU cho `learner.news_features`.
+# (24/12, B-096) Da bo cac nguon khong doc duoc: IMF, Coinglass (404), Glassnode (403),
+# ForexFactory (lich XML, khong phai RSS) va GDELT (truy van sai cu phap nen chua tung tra
+# tin nao; sua cu phap thi 429 sau 18-35s).
 DEFAULT_RSS = [
     "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "https://cointelegraph.com/rss",
     "https://www.federalreserve.gov/feeds/press_all.xml",
     "https://www.ecb.europa.eu/rss/press.html",
-    "https://www.imf.org/en/News/rss",
     "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
     "https://www.aljazeera.com/xml/rss/all.xml",
-    # them theo checklist user: Coinglass, Glassnode, TradingView crypto ideas
-    "https://www.coinglass.com/rss/news",
-    "https://insights.glassnode.com/rss/",
-    "https://www.tradingview.com/feed/crypto/",
-    # lich kinh te FOMC/CPI/NFP: Investing.com + ForexFactory (mien phi)
+    # them theo checklist user: TradingView crypto ideas (bai cua nguoi dung) + Investing.com
+    "https://www.tradingview.com/feed/?stream=crypto",
     "https://www.investing.com/rss/news_25.rss",
-    "https://www.forexfactory.com/ff_calendar_thisweek.xml",
     "https://news.google.com/rss/search?q=war%20OR%20conflict%20OR%20FED%20rate&hl=en-US&gl=US&ceid=US:en",
     "https://news.google.com/rss/search?q=crypto%20OR%20bitcoin%20OR%20SEC&hl=en-US&gl=US&ceid=US:en",
     "https://news.google.com/rss/search?q=FOMC%20OR%20CPI%20OR%20NFP%20OR%20OPEC&hl=en-US&gl=US&ceid=US:en",
 ]
 
-# (02/10) Ngan sach thoi gian toi da cho CA danh sach feed RSS (xem `fetch_rss`).
-# Vi sao can: 15 feed x socket-timeout 20s = toi ~300s cho MOT lan fetch — vuot ca
-# WATCHDOG_SEC (360s) va treo duong BAO VE SL/TP trong `bot._monitor`. Dat 15s: du cho
-# vai feed tra loi nhanh, con lai bo qua; khong bao gio treo vong lap.
-DEFAULT_BUDGET_SEC = float(os.getenv("SENTIMENT_BUDGET_SEC", "15") or 15)
+# (02/10) Thoi gian cho toi da cho MOT lan doc tin (xem `fetch_rss`): doc tin nam trong
+# `bot._monitor` = duong BAO VE SL/TP, khong duoc treo. Nguon song tra loi trong ~2,5s.
+DEFAULT_BUDGET_SEC = float(os.getenv("SENTIMENT_BUDGET_SEC", "8") or 8)
+
+# (24/12, B-096) Nguon vua loi: dung tam tin da doc gan nhat (toi da KEEP_SEC) de diem khong
+# nhay chi vi mot nguon truc trac; hoi lai sau 10 phut x so lan loi lien tiep, toi da 1 gio.
+KEEP_SEC = 6 * 3600
+RETRY_SEC = 600
+RETRY_MAX_SEC = 3600
 
 _BULLISH = ["etf approval", "rate cut", "dovish", "bullish", "adoption",
     "stimulus", "breakthrough", "surge", "rally", "approv", "easing",
@@ -58,8 +65,11 @@ _BEARISH = ["hack", "lawsuit", "sec crackdown", "ban", "rate hike", "hawkish",
     "fud", "crash", "plunge", "fraud", "bankrupt", "exploit", "war",
     "invasion", "airstrike", "missile", "sanctions", "coup", "terror",
     "embargo", "default", "recession", "oil shock", "nuclear"]
-_URGENT = ["war", "invasion", "airstrike", "missile", "nuclear", "coup",
-    "terror", "martial law", "default", "recession", "rate hike"]
+# (24/12, B-097) Khop theo TU, khong theo chuoi con: truoc day "war" khop ca "Warsh" (chu
+# tich FED), "rewards", "warrants", "Newark" => tin thuong bi ep xuong -0.5 nhu tin chien tranh.
+_URGENT = re.compile(
+    r"\b(?:war(?:s|fare|time|ships?|planes?|heads?|lords?|zones?)?|coups?)\b"
+    r"|\b(?:invasion|airstrike|missile|nuclear|terror|martial law|default|recession|rate hike)")
 
 
 @dataclass
@@ -69,6 +79,7 @@ class SentimentResult:
     headlines: list
     source: str = "mixed"
     urgent_bearish: int = 0
+    ts: float = 0.0             # luc doc duoc tin gan nhat (0 = chua lan nao)
 
 
 def score_text(text: str) -> tuple:
@@ -76,7 +87,7 @@ def score_text(text: str) -> tuple:
     if not text:
         return 0.0, False
     t = text.lower()
-    urgent = any(k in t for k in _URGENT) and any(k in t for k in _BEARISH)
+    urgent = bool(_URGENT.search(t)) and any(k in t for k in _BEARISH)
     if _VADER is not None:
         s = float(_VADER.polarity_scores(text)["compound"])
     else:
@@ -115,88 +126,130 @@ def fetch_cryptopanic(token: str = "", limit: int = 20) -> list:
         return [p.get("title", "") for p in r.json().get("results", [])[:limit] if p.get("title")]
     except Exception:
         return []
-def _age_h(entry) -> float | None:
+
+
+def _published(entry) -> float | None:
+    """Gio dang tin (epoch); None neu nguon khong ghi."""
     for key in ("published_parsed", "updated_parsed"):
         try:
             ts = getattr(entry, key, None)
             if ts:
-                dt = datetime(*ts[:6], tzinfo=timezone.utc)
-                return max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0)
+                return float(calendar.timegm(ts))
         except Exception:
             continue
     return None
 
 
-def fetch_rss(feeds: list | None = None, per_feed: int = 8,
-              budget_sec: float | None = None) -> list:
-    """Tra [(headline, weight)] — tin moi weight cao (half-life 6h).
+def _weight(published: float | None, now: float) -> float:
+    """Tin moi weight cao (half-life 6h), san 0.15; khong ro gio dang -> 0.7."""
+    if published is None:
+        return 0.7
+    return round(max(0.5 ** (max(0.0, now - published) / 3600.0 / 6.0), 0.15), 3)
 
-    NGAN SACH THOI GIAN (02/10): truoc day KHONG dat timeout cho tung feed —
-    `feedparser.parse` dung urllib nen chi dua vao socket default timeout. Thuc te
-    01-02/10: 1 lan fetch treo ~160s (DNS/TLS bi chan) va no nam TRONG `bot._monitor`
-    = duong BAO VE SL/TP -> vong lap treo, watchdog co nguy co kill bot dang giu vi the.
 
-    Nay: `budget_sec` = tong thoi gian toi da cho CA danh sach feed (mac dinh
-    `SENTIMENT_BUDGET_SEC`, 15s). Het ngan sach -> bo cac feed con lai. Timeout socket
-    duoc TRA VE nguyen trang sau khi xong (khong lam lech cau hinh cua bot).
-    """
-    if feedparser is None:
-        return []
-    budget = DEFAULT_BUDGET_SEC if budget_sec is None else float(budget_sec)
-    deadline = time.time() + max(0.0, budget)
+def _read_feed(url: str, per_feed: int, timeout: float) -> list:
+    r = requests.get(url, timeout=timeout, headers={"User-Agent": feedparser.USER_AGENT})
+    r.raise_for_status()
     out: list = []
-    old_tmo = socket.getdefaulttimeout()
-    try:
-        for url in feeds or DEFAULT_RSS:
-            if budget > 0:
-                left = deadline - time.time()
-                if left <= 0.5:
-                    break                  # het ngan sach -> thoi (khong the treo tiep)
-                # ep timeout cho feedparser theo thoi gian CON LAI (khong dai hon mac dinh)
-                socket.setdefaulttimeout(max(1.0, min(left, old_tmo) if old_tmo else left))
-            try:
-                parsed = feedparser.parse(url)
-                for e in (parsed.entries or [])[:per_feed]:
-                    title = getattr(e, "title", "") or ""
-                    summary = re.sub(r"<[^>]+>", " ", getattr(e, "summary", "") or "")[:300]
-                    if not title:
-                        continue
-                    age = _age_h(e)
-                    w = 0.5 ** (age / 6.0) if age is not None else 0.7
-                    out.append((f"{title}. {summary}".strip(), round(max(w, 0.15), 3)))
-            except Exception:
-                continue
-    finally:
-        socket.setdefaulttimeout(old_tmo)
+    for e in feedparser.parse(io.BytesIO(r.content)).entries[:per_feed]:
+        title = getattr(e, "title", "") or ""
+        if title:
+            summary = re.sub(r"<[^>]+>", " ", getattr(e, "summary", "") or "")[:300]
+            out.append((f"{title}. {summary}".strip(), _published(e)))
     return out
 
 
-def fetch_gdelt(limit: int = 15) -> list:
-    """GDELT DOC API: xung dot/kinh te 24h qua, khong can key."""
-    try:
-        r = requests.get("https://api.gdeltproject.org/api/v2/doc/doc",
-            params={"query": "war OR conflict OR sanctions OR FED OR crypto",
-                    "mode": "ArtList", "maxrecords": limit, "format": "json",
-                    "sort": "DateDesc"}, timeout=12)
-        r.raise_for_status()
-        return [(a.get("title", ""), 1.0) for a in r.json().get("articles", []) if a.get("title")]
-    except Exception:
-        return []
+def fetch_rss(feeds: list | None = None, per_feed: int = 8,
+              budget_sec: float | None = None) -> tuple:
+    """Doc SONG SONG cac nguon: tra (ok, loi) = ({url: [(tin, gio dang)]}, {url: ly do}).
+
+    Khong bao gio cho qua `budget_sec` (mac dinh `SENTIMENT_BUDGET_SEC`): ham nay chay trong
+    `bot._monitor` = duong BAO VE SL/TP (02/10: 1 lan doc tin treo ~160s).
+
+    (24/12, B-096) Truoc day doc LAN LUOT trong mot ngan sach chung 15s: chi can news.un.org
+    treo la moi nguon phia sau (Al Jazeera, Google News) khong bao gio duoc doc. Nay moi nguon
+    mot luong, nguon treo chi mat phan cua chinh no.
+    """
+    feeds = list(DEFAULT_RSS if feeds is None else feeds)
+    if feedparser is None:
+        return {}, {u: "thieu feedparser" for u in feeds}
+    budget = max(1.0, DEFAULT_BUDGET_SEC if budget_sec is None else float(budget_sec))
+    done: dict = {}
+
+    def read(url: str) -> None:
+        try:
+            done[url] = _read_feed(url, per_feed, budget) or "khong co tin"
+        except requests.HTTPError as e:
+            done[url] = f"HTTP {e.response.status_code}"
+        except Exception as e:  # noqa: BLE001
+            done[url] = type(e).__name__
+
+    # daemon: luong con ket o DNS/TLS khong giu tien trinh lai luc bot thoat
+    threads = [threading.Thread(target=read, args=(u,), daemon=True) for u in feeds]
+    deadline = time.monotonic() + budget
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(max(0.0, deadline - time.monotonic()))
+    ok, loi = {}, {}
+    for u in feeds:
+        got = done.get(u, f"qua {budget:g}s")
+        (loi if isinstance(got, str) else ok)[u] = got
+    return ok, loi
+
+
+@dataclass
+class _Feed:
+    items: list = field(default_factory=list)   # tin cua lan doc duoc gan nhat
+    ok_ts: float = 0.0
+    err: str = ""
+    fails: int = 0
+    retry_at: float = 0.0
 
 
 class SentimentCache:
-    def __init__(self, ttl_sec: int = 120):
+    def __init__(self, ttl_sec: int = 120, feeds: list | None = None):
         self.ttl = ttl_sec
         self._ts = 0.0
         self._value = SentimentResult(score=0.0, n_articles=0, headlines=[])
+        self._feeds = {u: _Feed() for u in (DEFAULT_RSS if feeds is None else feeds)}
+        self._bad: list = []
+
+    def _read(self, now: float) -> list:
+        """Doc cac nguon den luot; tra [(tin, weight)] cua moi nguon con tin dung duoc."""
+        ok, loi = fetch_rss([u for u, f in self._feeds.items() if now >= f.retry_at])
+        for u, items in ok.items():
+            self._feeds[u] = _Feed(items=items, ok_ts=now)
+        for u, why in loi.items():
+            f = self._feeds[u]
+            f.err = why
+            if ok:              # mat mang (khong nguon nao doc duoc) thi khong phat rieng nguon nao
+                f.fails += 1
+                f.retry_at = now + min(RETRY_MAX_SEC, RETRY_SEC * f.fails)
+        return [(h, _weight(pub, now)) for f in self._feeds.values()
+                if now - f.ok_ts <= KEEP_SEC for h, pub in f.items]
+
+    def _log(self, now: float) -> None:
+        """Mot dong moi lan doc tin; WARNING khi danh sach nguon hong thay doi."""
+        v, n = self._value, len(self._feeds)
+        bad = [u for u, f in self._feeds.items() if f.err]
+        used = sum(1 for f in self._feeds.values() if f.items and now - f.ok_ts <= KEEP_SEC)
+        log.log(logging.WARNING if bad and bad != self._bad else logging.INFO,
+                "TIN TUC: diem %+.4f tu %d tin cua %d/%d nguon, %d tin khan cap%s",
+                v.score, v.n_articles, used, n, v.urgent_bearish,
+                "".join(f" | hong: {u.split('//')[-1][:40]} ({self._feeds[u].err})" for u in bad))
+        self._bad = bad
 
     def get(self, token: str = "") -> SentimentResult:
         now = time.time()
-        if now - self._ts < self.ttl and self._value.n_articles:
+        if now - self._ts < self.ttl:
             return self._value
-        weighted = fetch_rss() + fetch_gdelt()
+        # Tinh ca lan doc HONG: `_monitor` goi ham nay cho TUNG vi the, khong duoc cho lai moi lan.
+        self._ts = now
+        weighted = self._read(now)
         headlines = [h for h, _ in weighted] + fetch_cryptopanic(token)
         if not headlines:
+            log.warning("TIN TUC: khong doc duoc nguon nao, giu diem cu %+.4f", self._value.score)
             return self._value
         llm = _llm_score(headlines)
         if llm is not None:
@@ -211,8 +264,9 @@ class SentimentCache:
                 urgent_n += 1 if urg else 0
             score = num / max(den, 1e-9)
         self._value = SentimentResult(score=round(max(-1.0, min(1.0, score)), 4),
-            n_articles=len(headlines), headlines=headlines[:10], urgent_bearish=urgent_n)
-        self._ts = now
+            n_articles=len(headlines), headlines=headlines[:10], urgent_bearish=urgent_n,
+            ts=max((f.ok_ts for f in self._feeds.values()), default=0.0))
+        self._log(now)
         return self._value
 
     def inject(self, score: float, n: int = 5) -> SentimentResult:

@@ -563,13 +563,17 @@ Nay `KILL_MONITOR_ONLY=true` (mặc định):
 Log có dòng `MONITOR-ONLY: dang giu N vi the (...)`. Đặt `KILL_MONITOR_ONLY=false` để quay lại hành vi
 cũ (thoát hẳn + để supervisor restart).
 
-### 8.2 Nguồn tin RSS không được treo vòng lặp bảo vệ (02/10)
+### 8.2 Nguồn tin RSS không được treo vòng lặp bảo vệ (02/10, sửa lại 24/12 — B-096)
 
-`bot._monitor()` gọi sentiment (đường **bảo vệ SL/TP**) và `sentiment.fetch_rss()` cũ **không** đặt
-timeout cho từng feed (`feedparser` dùng `urllib`, chỉ dựa vào socket default timeout). Với **15 feed
-× 20s** thì một lần fetch có thể khoá vòng lặp ~300s — vượt cả `WATCHDOG_SEC` (360s) và mất khả năng
-bảo vệ vị thế. Nay có **ngân sách thời gian** `SENTIMENT_BUDGET_SEC` (mặc định 15s): hết ngân sách thì
-bỏ các feed còn lại, và timeout socket được trả về nguyên trạng sau khi xong.
+`bot._monitor()` gọi sentiment (đường **bảo vệ SL/TP**), nên một lần đọc tin không bao giờ chờ quá
+`SENTIMENT_BUDGET_SEC` (mặc định 8s). `sentiment.fetch_rss()` đọc **song song**, mỗi nguồn một luồng:
+nguồn treo chỉ mất phần của chính nó. (Bản 02/10 đọc lần lượt trong một ngân sách chung 15s, nên một
+nguồn treo làm mọi nguồn đứng sau nó không bao giờ được đọc.)
+
+- Nguồn vừa lỗi: dùng tạm tin đã đọc gần nhất (tối đa 6 giờ), hỏi lại sau 10 phút × số lần lỗi liên
+  tiếp (tối đa 1 giờ). Mất mạng toàn bộ: giữ điểm cũ, thử lại ở chu kỳ sau.
+- Mỗi lần đọc tin ghi 1 dòng log `TIN TUC: diem … tu N tin cua X/Y nguon … | hong: …`; dòng này là
+  `WARNING` khi danh sách nguồn hỏng thay đổi.
 
 ### 8.3 Ba lỗ dữ liệu/an toàn khác (02/10)
 
@@ -1027,7 +1031,7 @@ python market_brief.py --json     # them JSON cho may doc
 
 | Phần | Nội dung |
 |---|---|
-| 1. Tin tức & sentiment | score −1..1, số bài, tin URGENT bearish, top tiêu đề (RSS CoinDesk/Cointelegraph/Fed/Glassnode/Google News + GDELT — **không cần key**) |
+| 1. Tin tức & sentiment | score −1..1, số bài, tin URGENT bearish, top tiêu đề (RSS CoinDesk/Cointelegraph/Fed/Al Jazeera/TradingView/Google News — **không cần key**) |
 | 2. Bối cảnh theo cặp | giá, ATR%, **regime** (COMPRESSION/BREAKOUT/…), funding, OI change |
 | 3. Vị thế & rủi ro | equity THẬT, số vị thế, tổng notional, cap risk |
 | 4. Vì sao chưa vào lệnh | vòng quét cuối từ `logs/turbo_err.log`: `SKIP_OPEN` / `SKIP_RISK` / `BLOCKED_STRAT` / `BLOCKED_LEARN` / `COOLDOWN` + lý do |

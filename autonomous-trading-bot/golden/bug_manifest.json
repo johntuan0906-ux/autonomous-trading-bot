@@ -1,7 +1,7 @@
 {
- "n_classes": 95,
- "n_tests": 424,
- "digest": "717a9adb191124325f18f6806deeac05340ce36c386a87470617e0887f380da5",
+ "n_classes": 97,
+ "n_tests": 434,
+ "digest": "5e3e02b32fd062b0135aafe15b2ad30bf8e37830b00b7d61e83e0dab3277c34f",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -48,6 +48,7 @@
   "test_run_forever_env.py",
   "test_scan_plan.py",
   "test_selfops.py",
+  "test_sentiment_feeds.py",
   "test_serve_glow_guard.py",
   "test_telegram_bridge.py",
   "test_terminal_hygiene.py",

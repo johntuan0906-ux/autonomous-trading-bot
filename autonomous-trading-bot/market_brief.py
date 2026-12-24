@@ -5,7 +5,7 @@
     python market_brief.py --json     # them 1 dong JSON cho may doc
 
 Gồm 5 phần:
-1. TIN TỨC & SENTIMENT  — score -1..1, so bai, tin URGENT, top tieu de (RSS + GDELT, khong can key)
+1. TIN TỨC & SENTIMENT  — score -1..1, so bai, tin URGENT, top tieu de (RSS, khong can key)
 2. BỐI CẢNH THEO CẶP    — gia, ATR%, regime, funding/OI (du lieu that tu san)
 3. VỊ THẾ & RỦI RO      — equity that, so vi the, notional, tran risk
 4. VÌ SAO CHƯA VÀO LỆNH — doc vong quet cuoi trong logs/turbo_err.log (SKIP_OPEN/SKIP_RISK/BLOCKED_*)
@@ -24,7 +24,7 @@ ERRLOG = ROOT / "logs" / "turbo_err.log"
 
 
 def news_section(cfg) -> dict:
-    """Tin tức + sentiment (RSS/GDELT; CryptoPanic nếu có token)."""
+    """Tin tức + sentiment (RSS; CryptoPanic nếu có token)."""
     out: dict = {"score": None, "n": 0, "urgent": 0, "headlines": [], "err": ""}
     try:
         from sentiment import SentimentCache

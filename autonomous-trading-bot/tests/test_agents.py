@@ -573,7 +573,8 @@ class TestMultiModelCouncil(unittest.TestCase):
     """Hoi dong NHIEU MODEL THAT song song: khong chon 1 model, chi loai phieu trang."""
 
     def _cfg_mm(self, tmp):
-        return _cfg(agent_state_path=os.path.join(tmp, "state.json"))
+        return _cfg(agent_state_path=os.path.join(tmp, "state.json"),
+                    agent_journal_path=os.path.join(tmp, "journal.jsonl"))
 
     def _factory(self, responses: dict, hung: tuple = ()):
         def make(model: str):
@@ -599,6 +600,7 @@ class TestMultiModelCouncil(unittest.TestCase):
         import unittest.mock as _mock
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"),
                    agent_council_qwen="good,bad")
         factory = self._factory({"qwen/good": {"action": "ALLOW", "confidence": 0.7}})
         with _mock.patch.dict(os.environ, {"QWEN_SKIP_MODELS": "qwen/bad"}):
@@ -1872,6 +1874,7 @@ class TestRoundBudget(unittest.TestCase):
     def test_cap_nho_chi_hoi_subset(self):
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"),
                    agent_round_budget_usd=0.0001)
         models = ["gpt-4o-mini", "claude-3-5-sonnet"]  # mini re hon sonnet
         res = A.multi_model_council(cfg, {"symbol": "BTC/USDT:USDT"}, role="critic",
@@ -1884,7 +1887,8 @@ class TestRoundBudget(unittest.TestCase):
 
     def test_cap_0_thi_giu_nguyen_hanh_vi(self):
         tmp = tempfile.mkdtemp()
-        cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"))
+        cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"))
         models = ["model-a", "model-b"]
         res = A.multi_model_council(cfg, {"symbol": "BTC/USDT:USDT"}, role="critic",
                                     models=models,
@@ -1900,6 +1904,7 @@ class TestFallbackChain(unittest.TestCase):
     def test_muse_spark_abstain_thi_glimmer_tra_loi(self):
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"),
                    agent_retry_attempts=1)
         def make(model):
             if model.endswith("muse-spark-1.3"):
@@ -2114,6 +2119,7 @@ class TestRoutingSingleUrgent(unittest.TestCase):
     def test_viec_de_chi_hoi_1_model(self):
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "s.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"),
                    agent_council_single_below=1.0)
         seen = []
         res = A.multi_model_council(cfg, {"symbol": "BTC/USDT:USDT", "rsi": 55,
@@ -2127,6 +2133,7 @@ class TestRoutingSingleUrgent(unittest.TestCase):
     def test_tin_khan_cap_dung_model_urgent(self):
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "s.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"),
                    agent_council_urgent="model-urgent-1,model-urgent-2",
                    agent_urgent_min=10)
         seen = []
@@ -2139,6 +2146,7 @@ class TestRoutingSingleUrgent(unittest.TestCase):
     def test_duoi_nguong_urgent_thi_khong_dung(self):
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "s.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"),
                    agent_council_urgent="model-urgent-1", agent_urgent_min=10)
         seen = []
         res = A.multi_model_council(cfg, {"symbol": "BTC/USDT:USDT", "rsi": 55,
@@ -2148,7 +2156,8 @@ class TestRoutingSingleUrgent(unittest.TestCase):
 
     def test_mac_dinh_tat_thi_giu_hanh_vi_cu(self):
         tmp = tempfile.mkdtemp()
-        cfg = _cfg(agent_state_path=os.path.join(tmp, "s.json"))
+        cfg = _cfg(agent_state_path=os.path.join(tmp, "s.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"))
         seen = []
         res = A.multi_model_council(cfg, {"symbol": "BTC/USDT:USDT", "rsi": 55,
                                           "atr_pct": 0.01, "news_score": 0.1,
@@ -2187,6 +2196,7 @@ class TestLocalProvider(unittest.TestCase):
         import unittest.mock as _mock
         tmp = tempfile.mkdtemp()
         cfg = _cfg(agent_state_path=os.path.join(tmp, "s.json"),
+                   agent_journal_path=os.path.join(tmp, "journal.jsonl"),
                    agent_local_base_url="http://127.0.0.1:11434/v1")
         made: dict = {}
 
@@ -2263,6 +2273,7 @@ class TestQwenCloudProviderRouting(unittest.TestCase):
         cfg = _FakeCfg(
             agents_enabled=True, agents_shadow=True,
             agent_state_path=os.path.join(tmp, "state.json"),
+            agent_journal_path=os.path.join(tmp, "journal.jsonl"),
             agent_council_fallbacks="", agent_timeout_sec=5,
             agent_qwencloud_timeout_sec=45, agent_qwencloud_max_tokens=512,
             agent_qwencloud_reasoning_effort="medium",
@@ -2428,4 +2439,206 @@ class TestBypassWrapperNpm(unittest.TestCase):
         self.assertEqual(built[0], self.A._resolve_exe("node"))
         self.assertEqual(built[1], loader)
         self.assertEqual(built[-1], "noi dung prompt")
+
+
+class TestConfigurableGatesAndJournalIsolation(unittest.TestCase):
+    """MIN_SCORE_100, LEARN_MIN_EDGE/refit_min_edge, and stub-rules journal isolation."""
+
+    def test_config_min_score_100_and_learn_min_edge(self):
+        from unittest import mock as _mock
+        from config import Settings
+
+        clean = {k: v for k, v in os.environ.items() if k not in ("MIN_SCORE_100", "LEARN_MIN_EDGE")}
+        with _mock.patch.dict(os.environ, clean, clear=True):
+            s_def = Settings()
+            self.assertAlmostEqual(s_def.min_score_100, 60.0)
+            self.assertAlmostEqual(s_def.learn_min_edge, -0.30)
+
+        with _mock.patch.dict(os.environ, {"MIN_SCORE_100": "72.5", "LEARN_MIN_EDGE": "-0.12"}):
+            s_env = Settings()
+            self.assertAlmostEqual(s_env.min_score_100, 72.5)
+            self.assertAlmostEqual(s_env.learn_min_edge, -0.12)
+
+    def test_online_learner_refit_min_edge_requires_edge_calibrated(self):
+        from learner import OnlineLearner
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lp = os.path.join(tmp, "learner.json")
+            self.assertIsNone(OnlineLearner(path=lp).refit_min_edge)
+
+            with open(lp, "w", encoding="utf-8") as f:
+                json.dump({"w": {}, "b": 0.0, "n": 10,
+                           "refit": {"edge_calibrated": False, "min_edge": -0.15}}, f)
+            self.assertIsNone(OnlineLearner(path=lp).refit_min_edge)
+
+            with open(lp, "w", encoding="utf-8") as f:
+                json.dump({"w": {}, "b": 0.0, "n": 10,
+                           "refit": {"edge_calibrated": True, "min_edge": -0.18}}, f)
+            lrn = OnlineLearner(path=lp)
+            self.assertAlmostEqual(lrn.refit_min_edge, -0.18)
+            lrn.update({"tech": 0.5}, "LONG", True)
+            self.assertAlmostEqual(OnlineLearner(path=lp).refit_min_edge, -0.18)
+
+            with open(lp, "w", encoding="utf-8") as f:
+                json.dump({"w": {}, "b": 0.0, "n": 10,
+                           "refit": {"edge_calibrated": True, "min_edge": None}}, f)
+            self.assertIsNone(OnlineLearner(path=lp).refit_min_edge)
+
+    def test_effective_learn_min_edge_precedence(self):
+        from unittest import mock as _mock
+        import turbo_demo as TD
+
+        cfg = SimpleNamespace(learn_min_edge=-0.30)
+        lrn_cal = SimpleNamespace(refit_min_edge=-0.18)
+        lrn_none = SimpleNamespace(refit_min_edge=None)
+
+        clean = {k: v for k, v in os.environ.items() if k != "LEARN_MIN_EDGE"}
+        with _mock.patch.dict(os.environ, clean, clear=True):
+            self.assertAlmostEqual(TD._effective_learn_min_edge(cfg, lrn_cal), -0.18)
+            self.assertAlmostEqual(TD._effective_learn_min_edge(cfg, lrn_none), -0.30)
+            self.assertAlmostEqual(
+                TD._effective_learn_min_edge(SimpleNamespace(learn_min_edge=-0.22), lrn_none), -0.22
+            )
+
+        with _mock.patch.dict(os.environ, {"LEARN_MIN_EDGE": "-0.05"}):
+            self.assertAlmostEqual(TD._effective_learn_min_edge(cfg, lrn_cal), -0.05)
+
+    def test_turbo_round_min_score_100_and_learn_min_edge_gates(self):
+        import contextlib
+        from unittest import mock as _mock
+        import numpy as np
+        import turbo_demo as TD
+        from config import Settings
+
+        sym = "AAA/USDT:USDT"
+        btc = "BTC/USDT:USDT"
+        n = 60
+        ts = np.arange(n, dtype=float) * 900_000.0
+        kl = {
+            "ts": ts,
+            "open": np.full(n, 100.0),
+            "high": np.full(n, 101.0),
+            "low": np.full(n, 99.0),
+            "close": np.full(n, 100.5),
+            "volume": np.full(n, 1000.0),
+        }
+
+        def _run_one(*, min_score_100: float, learn_edge_val: float,
+                     refit_min_edge, env_learn_min_edge: str | None = None,
+                     score100_total: float = 55.0):
+            cfg = Settings()
+            for k, v in dict(
+                dry_run=False, symbols=(sym,), extra_symbols=(), balance_usdt=1000.0,
+                max_positions=4, timeframe="15m", max_total_risk_pct=5.0,
+                risk_per_trade_pct=0.4, sl_atr_mult=6.0, tp_atr_mult=12.0, ohlcv_limit=60,
+                max_atr_pct=0.05, scan_batch=0, scan_warmup_sec=0,
+                trend_quality_gate=False, chase_gate=False, strategy_gate=False,
+                econ_event_gate=False, lessons_enforce=False, max_fee_ratio=0.0,
+                adopt_external_positions=False, min_alpha_score=0.05, min_notional_usdt=1.0,
+                signal_candles="real", signal_max_dev_pct=1.0, entry_scorecard="off",
+                min_score_100=min_score_100, learn_min_edge=-0.30,
+                entries_pause_path=os.path.join(tempfile.mkdtemp(), "none.json"),
+            ).items():
+                object.__setattr__(cfg, k, v)
+            ex = SimpleNamespace(
+                testnet=True, last_error="", fetch_positions=lambda *a: [],
+                signal_klines=lambda s: kl, klines_cached=lambda: {sym: kl, btc: kl},
+                _client=SimpleNamespace(fetch_balance=lambda: {
+                    "info": {"totalWalletBalance": 1000, "totalInitialMargin": 0}}),
+                fetch_balance_usdt=lambda: 1000.0, quantize_qty=lambda s, q: round(q, 6),
+                set_leverage=lambda *a: None, set_margin_mode=lambda *a: True,
+                position_qty=lambda *a, **k: 0.0, foreign_activity=lambda s: "",
+                stop_tp_orders=lambda *a, **k: {}, last_price=lambda s: 100.5,
+                market_entry=lambda s, d, q: {"id": "1"},
+            )
+            from trade_mgmt import new_trade
+            bot = SimpleNamespace(
+                cfg=cfg, exchange=ex, balance=1000.0, equity=1000.0, managed={},
+                portfolio=SimpleNamespace(positions={}),
+                sentiment=SimpleNamespace(get=lambda *_a: SimpleNamespace(
+                    score=0.0, urgent_bearish=0, headlines=[], n_articles=0, ts=None)),
+            )
+            bot._managed_for = lambda s, p: bot.managed.setdefault(
+                s, new_trade(s, p.direction, p.entry, p.qty, p.sl, p.tp)
+            )
+            patches = {
+                "heartbeat": lambda *a: None,
+                "tg": lambda *a, **k: None,
+                "log_trade": lambda **k: None,
+                "technical_score": lambda *a: {
+                    "score": 0.1, "rsi": 50.0, "ema50": 101.0, "ema200": 100.0,
+                    "macd_hist": 0.1, "atr": 0.5, "atr_pct": 0.005, "close": 100.5,
+                    "vol_ratio": 1.0, "vol_confirm": False, "pattern_bias": 0.0,
+                    "near_sr": None, "bb_pctb": 0.5, "above_vwap": True, "sweep_bias": 0.0,
+                },
+                "composite_alpha": lambda *a: 0.10,
+                "active_symbols": lambda c: (sym,),
+                "fetch_oi_funding": lambda s: {"oi": 0.0, "oi_chg_24h": 0.0, "funding": 0.0, "ls_ratio": 0.0},
+                "fetch_liquidations": lambda s: {"dominance": 0.0},
+                "_DERIV_CACHE": {}, "_LIQ_CACHE": {},
+                "signal_score_100": lambda *a, **k: {
+                    "total": score100_total,
+                    "grade": "B" if score100_total >= 60 else "NO",
+                    "parts": {},
+                },
+                "agent_veto": lambda *a, **k: {"block": False},
+                "agent_vote_setup": lambda *a, **k: None,
+                "_last_close": {}, "_pending_feats": {},
+                "_btc_cache": {"ts": 0.0, "df": None},
+                "_learner": SimpleNamespace(
+                    edge=lambda *a: learn_edge_val,
+                    refit_min_edge=refit_min_edge,
+                ),
+            }
+            env_dict = {k: v for k, v in os.environ.items() if k != "LEARN_MIN_EDGE"}
+            if env_learn_min_edge is not None:
+                env_dict["LEARN_MIN_EDGE"] = env_learn_min_edge
+            with contextlib.ExitStack() as st:
+                st.enter_context(_mock.patch.dict(os.environ, env_dict, clear=True))
+                for k, v in patches.items():
+                    st.enter_context(_mock.patch.object(TD, k, v))
+                st.enter_context(_mock.patch.object(TD.entries_gate, "in_cooldown", lambda *a: (False, "")))
+                res = TD.turbo_round(bot)
+            return {r["symbol"]: r for r in res}[sym]
+
+        # MIN_SCORE_100 gate: 55 < 60 -> NO_TRADE; 55 >= 50 -> passes
+        self.assertEqual(
+            _run_one(min_score_100=60.0, learn_edge_val=0.2, refit_min_edge=None)["status"],
+            "NO_TRADE",
+        )
+        self.assertEqual(
+            _run_one(min_score_100=50.0, learn_edge_val=0.2, refit_min_edge=None)["status"],
+            "OPENED",
+        )
+        # LEARN_MIN_EDGE: refit_min_edge=-0.15 blocks -0.20; env override -0.25 allows -0.20
+        self.assertEqual(
+            _run_one(min_score_100=50.0, learn_edge_val=-0.20, refit_min_edge=-0.15)["status"],
+            "BLOCKED_LEARN",
+        )
+        self.assertEqual(
+            _run_one(min_score_100=50.0, learn_edge_val=-0.20, refit_min_edge=-0.15,
+                     env_learn_min_edge="-0.25")["status"],
+            "OPENED",
+        )
+
+    def test_multi_model_council_and_agent_layer_do_not_leak_to_default_journal(self):
+        prod_journal = Path(A.JOURNAL_PATH)
+        before_stat = (prod_journal.stat().st_size, prod_journal.stat().st_mtime_ns) if prod_journal.exists() else None
+        with tempfile.TemporaryDirectory() as tmp:
+            jp = os.path.join(tmp, "journal.jsonl")
+            cfg = _cfg(agent_state_path=os.path.join(tmp, "state.json"), agent_journal_path=jp)
+            A.multi_model_council(
+                cfg,
+                {"symbol": "BTC/USDT:USDT"},
+                role="critic",
+                models=["m1", "m2"],
+                provider_factory=lambda m: _FixedModelProvider(m, response={"action": "ALLOW", "confidence": 0.6}),
+            )
+            lyr = A.AgentLayer(cfg, provider=A.StubProvider(), journal=jp,
+                               state_path=os.path.join(tmp, "layer_state.json"))
+            dec = lyr.vote("critic", {"symbol": "BTC/USDT:USDT", "direction": "LONG"})
+            lyr.log_decision(dec, extra={"status": "COUNCIL"})
+            self.assertTrue(os.path.isfile(jp))
+        after_stat = (prod_journal.stat().st_size, prod_journal.stat().st_mtime_ns) if prod_journal.exists() else None
+        self.assertEqual(after_stat, before_stat)
 

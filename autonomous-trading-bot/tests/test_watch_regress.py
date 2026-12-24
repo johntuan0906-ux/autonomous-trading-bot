@@ -591,17 +591,18 @@ class TestCanhBaoAgentHetQuota(unittest.TestCase):
         self.assertEqual(WR.health("TESTNET", rep, pids={1, 2}), [])
 
     def test_notify_tu_don_canh_bao_cu_khi_orders_checked_va_sach(self):
+        path = Path(tempfile.mkdtemp()) / "regress_watch.json"      # (B-107) khong dung so THAT
         calls = []
         rep = {"instances": [{"name": "TESTNET", "dir": "C:/tmp/atb", "orders_checked": True,
                               "problems": [], "sightings": {}}]}
-        WR.notify(rep, state={}, auto_resolve_fn=lambda msg, **kw: calls.append(msg) or [])
+        WR.notify(rep, state={}, path=path, auto_resolve_fn=lambda msg, **kw: calls.append(msg) or [])
         self.assertIn("TESTNET: 1 vi the TRAN", calls)
         self.assertIn("TESTNET: hoi dong NEN im lang", calls)
 
         calls2 = []
         rep2 = {"instances": [{"name": "TESTNET", "dir": "C:/tmp/atb", "orders_checked": False,
                                "problems": [], "sightings": {}}]}
-        WR.notify(rep2, state={}, auto_resolve_fn=lambda msg, **kw: calls2.append(msg) or [])
+        WR.notify(rep2, state={}, path=path, auto_resolve_fn=lambda msg, **kw: calls2.append(msg) or [])
         self.assertNotIn("TESTNET: 1 vi the TRAN", calls2)
         self.assertIn("TESTNET: hoi dong NEN im lang", calls2)
 

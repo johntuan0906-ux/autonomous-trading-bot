@@ -124,7 +124,7 @@ class TestVongQuet(unittest.TestCase):
     """Chay `turbo_round` THAT (ke ca `_fetch_one`, bang diem, gia dat lenh) tren san gia lap."""
 
     def run_round(self, *, alpha=-.6, slope=-.0004, cfg_over=None, pairs=(A, B), cached=True, demo_price=None,
-                  feature="r24", klines=None, ohlcv=None, funding=0.0):
+                  feature="r24", klines=None, ohlcv=None, funding=0.0, fill=None, held=None):
         self.entered, self.rows, self.stops, self.demo_calls = [], [], [], []
         ks = {s: series(slope, seed=i + 1) for i, s in enumerate(pairs)}
         ks[BTC] = series(slope, seed=9)
@@ -144,13 +144,15 @@ class TestVongQuet(unittest.TestCase):
         ex = SimpleNamespace(
             testnet=True, last_error="", fetch_ohlcv=demo, fetch_positions=lambda *a: [],
             _client=SimpleNamespace(fetch_balance=lambda: {"info": {"totalWalletBalance": 1000, "totalInitialMargin": 0}}),
-            fetch_balance_usdt=lambda: 1000.0, quantize_qty=lambda s, q: round(q, 6), set_leverage=lambda *a: None,
+            fetch_balance_usdt=lambda: 1000.0, quantize_qty=lambda s, q: int(q * 1e6) / 1e6, set_leverage=lambda *a: None,
             set_margin_mode=lambda *a: True, position_qty=lambda *a, **k: 0.0, foreign_activity=lambda s: "",
             stop_tp_orders=lambda *a, **k: self.stops.append(a) or {},
             last_price=lambda s: (demo_price or {}).get(s, float(ks[s]["close"][-1])),
             market_entry=lambda s, d, q: self.entered.append((s, d)) or {"id": "1"})
         if ohlcv is None:
             ex.signal_klines, ex.klines_cached = signal, lambda: dict(done)
+        if fill is not None:
+            ex._client.fetch_order = lambda oid, s: {"id": oid, "average": fill(s), "status": "closed"}
         cfg = Settings()
         over = dict(dry_run=False, symbols=pairs, extra_symbols=(), balance_usdt=1000.0, max_positions=4, timeframe="15m",
                     max_total_risk_pct=5.0, risk_per_trade_pct=0.4, sl_atr_mult=6.0, tp_atr_mult=12.0, ohlcv_limit=260,
@@ -164,7 +166,7 @@ class TestVongQuet(unittest.TestCase):
             object.__setattr__(cfg, k, v)
         from trade_mgmt import new_trade
         bot = SimpleNamespace(cfg=cfg, exchange=ex, balance=1000.0, equity=1000.0, managed={},
-                              portfolio=SimpleNamespace(positions={}),
+                              portfolio=SimpleNamespace(positions=dict(held or {})),
                               sentiment=SimpleNamespace(get=lambda *_a: SimpleNamespace(
                                   score=0.0, urgent_bearish=0, headlines=[], n_articles=0, ts=None)))
         bot._managed_for = lambda s, p: bot.managed.setdefault(s, new_trade(s, p.direction, p.entry, p.qty, p.sl, p.tp))
@@ -248,6 +250,38 @@ class TestVongQuet(unittest.TestCase):
         self.assertEqual(self.entered, [(B, "SHORT")])
         for bad in (0.0, float("nan")):
             self.assertEqual(self.run_round(alpha=-.6, demo_price={A: bad})[A]["status"], "SKIP_DATA", bad)
+
+    # --- gia khop that (B-106)
+    def test_nhat_ky_va_vi_the_ghi_gia_khop_that(self):
+        px = float(series(-.0004, seed=1)["close"][-1])
+        self.run_round(alpha=-.6, pairs=(A,), fill=lambda s: px * .995, cfg_over={"entry_scorecard": "off"})
+        self.assertAlmostEqual(self.rows[0]["entry"], px * .995, places=9)
+        self.assertAlmostEqual(self.bot.portfolio.positions[A].entry, px * .995, places=9)
+        self.assertAlmostEqual(self.bot.managed[A].entry, px * .995, places=9)
+
+    def test_khong_doc_duoc_gia_khop_thi_giu_gia_ke_hoach_va_canh_bao(self):
+        px = float(series(-.0004, seed=1)["close"][-1])
+        with self.assertLogs(TD.log, "WARNING") as lg:
+            self.run_round(alpha=-.6, pairs=(A,), fill=lambda s: None, cfg_over={"entry_scorecard": "off"})
+        self.assertAlmostEqual(self.rows[0]["entry"], px, places=9)
+        self.assertTrue(any("GIA KHOP " + A in x for x in lg.output), lg.output)
+        self.assertEqual(len(self.stops), 1, "van phai dat SL/TP")
+
+    def test_lenh_thu_tu_co_lai_cho_vua_tran_tong_rui_ro(self):
+        from portfolio import Position, total_risk_pct
+        def held(risk):
+            return {s: Position(s, "SHORT", 100.0, risk / 2, 102.0, 96.0) for s in ("X1/USDT:USDT", "X2/USDT:USDT", "X3/USDT:USDT")}
+        over = {"entry_scorecard": "off", "max_total_risk_pct": 1.6}
+        res = self.run_round(alpha=-.6, pairs=(A,), held=held(4.08), cfg_over=over)       # khop xau hon 2%
+        self.assertEqual(res[A]["status"], "OPENED")
+        self.assertAlmostEqual(self.rows[0]["risk_usdt"], 16 - 3 * 4.08, places=2)
+        self.assertLessEqual(total_risk_pct(self.bot.portfolio.positions, 1000.0), 1.6 + 1e-6)
+        qty = self.bot.portfolio.positions[A].qty
+        self.assertEqual((qty, qty), (self.stops[0][2], self.bot.exchange.quantize_qty(A, qty)))
+        res = self.run_round(alpha=-.6, pairs=(A,), held=held(4.3), cfg_over=over)        # thieu 22%: chan nhu cu
+        self.assertEqual(res[A]["status"], "SKIP_RISK")
+        res = self.run_round(alpha=-.6, pairs=(A,), held=held(4.0), cfg_over=over)
+        self.assertAlmostEqual(self.rows[0]["risk_usdt"], 4.0, places=2)
 
     # --- BTC, score100, nen thieu
     def test_regime_btc_va_chot_bien_dong_song_lai(self):

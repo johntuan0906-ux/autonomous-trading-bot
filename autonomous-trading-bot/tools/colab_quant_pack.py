@@ -46,11 +46,19 @@ DEFAULT_MIN_OOS_TRADES = 20
 DEFAULT_MIN_PF_R = 1.20
 DEFAULT_MIN_PF_PNL = 1.10
 DEFAULT_MIN_BREAKEVEN_BPS = 10.0
+DEFAULT_MIN_POSITIVE_WINDOWS = 3
+DEFAULT_N_WINDOWS = 4
 DEFAULT_TRAIN_FRAC = 0.70
 
 DEFAULT_L2_GRID = (0.01, 0.05, 0.2, 0.5, 1.0, 2.0)
 DEFAULT_HALF_LIFE_GRID = (0.0, 3.0, 7.0, 14.0)
 DEFAULT_R_WEIGHT_GRID = (False, True)
+DEFAULT_EDGE_THRESHOLD_GRID = (
+    -0.40, -0.35, -0.30, -0.25, -0.20, -0.15, -0.10, -0.05, 0.0, 0.05, 0.10, 0.15
+)
+DEFAULT_SWEEP_MODES = ("baseline", "st_adx", "fakey", "channel_bounce")
+DEFAULT_SWEEP_ALPHAS = (0.05, 0.10, 0.15)
+DEFAULT_SWEEP_SCORES = (0.0, 55.0, 65.0)
 DEFAULT_SWEEP_SYMBOLS = (
     "BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT",
     "ADA/USDT:USDT", "DOGE/USDT:USDT", "AVAX/USDT:USDT", "LINK/USDT:USDT",
@@ -541,10 +549,32 @@ def fit_learner_grid_gpu_or_cpu(
         w_out = best_model["w"]
         b_out = best_model["b"]
         neutral = False
+        cal = calibrate_min_edge_causal(
+            train_rich,
+            test_rich,
+            l2=float(best["l2"]),
+            half_life_days=float(best["half_life_days"]),
+            r_weight=bool(best["r_weight"]),
+            iters=iters,
+            lr=lr,
+            eval_w=w_out,
+            eval_b=b_out,
+        )
     else:
         w_out = {k: 0.0 for k in feats_keys}
         b_out = round(float(base_b), 6)
         neutral = True
+        cal = {
+            "min_edge": round(float(LR.LEARN_MIN_EDGE), 4),
+            "edge_calibrated": False,
+            "candidate_min_edge": None,
+            "n_sub_train": 0,
+            "n_val": 0,
+            "n_test": len(test_rich),
+            "val_metrics": None,
+            "holdout_metrics": None,
+            "reason": "neutral model fallback",
+        }
 
     return _sanitize_json_obj({
         "backend": backend_tag,
@@ -555,8 +585,179 @@ def fit_learner_grid_gpu_or_cpu(
         "w": w_out,
         "b": b_out,
         "n_updates": len(train),
+        "min_edge": cal["min_edge"],
+        "edge_calibrated": cal["edge_calibrated"],
+        "edge_calibration": cal,
         "metrics": best,
         "top_candidates": candidates[:5],
+    })
+
+
+def calibrate_min_edge_causal(
+    trades: list[dict],
+    test_trades: list[dict] | None = None,
+    *,
+    holdout_frac: float = 0.20,
+    val_frac: float = 0.25,
+    l2: float = 0.5,
+    half_life_days: float = 0.0,
+    r_weight: bool = False,
+    iters: int = 300,
+    lr: float = 0.5,
+    candidates: tuple[float, ...] = DEFAULT_EDGE_THRESHOLD_GRID,
+    eval_w: dict[str, float] | None = None,
+    eval_b: float | None = None,
+    min_sub_train: int = 40,
+    min_val: int = 12,
+    min_blocked_val: int = 5,
+    min_blocked_test: int = 10,
+) -> dict:
+    """Hieu chinh nguong `min_edge` nhan qua: 75% sub-train / 25% val, kiem dinh 20% holdout.
+
+    Khong bao gio cham holdout luc fit sub-train hay quet nguong tren val. Neu holdout khong
+    dat du (`n_blocked_test >= 10`, `blocked_avg_r < 0.0`, `allowed_avg_r > 0.0`,
+    `allowed_avg_r > blocked_avg_r`), quay ve `min_edge = -0.30` (`edge_calibrated = False`).
+    """
+    import learner_refit as LR
+
+    fallback_edge = round(float(LR.LEARN_MIN_EDGE), 4)
+    if test_trades is None:
+        ordered = sorted(list(trades or []), key=lambda t: _finite(t.get("exit_ts")))
+        cut = int(len(ordered) * (1.0 - max(0.05, min(0.45, float(holdout_frac)))))
+        train_rich, holdout_rich = ordered[:cut], ordered[cut:]
+    else:
+        train_rich = sorted(list(trades or []), key=lambda t: _finite(t.get("exit_ts")))
+        holdout_rich = sorted(list(test_trades or []), key=lambda t: _finite(t.get("exit_ts")))
+
+    v_frac = max(0.10, min(0.40, float(val_frac)))
+    sub_cut = int(len(train_rich) * (1.0 - v_frac))
+    sub_train_rich = train_rich[:sub_cut]
+    val_rich = train_rich[sub_cut:]
+
+    def _fallback(reason: str, *, cand_thr: float | None = None,
+                  val_metrics: dict | None = None, holdout_metrics: dict | None = None) -> dict:
+        return _sanitize_json_obj({
+            "min_edge": fallback_edge,
+            "edge_calibrated": False,
+            "candidate_min_edge": cand_thr,
+            "n_sub_train": len(sub_train_rich),
+            "n_val": len(val_rich),
+            "n_test": len(holdout_rich),
+            "val_metrics": val_metrics,
+            "holdout_metrics": holdout_metrics,
+            "reason": reason,
+        })
+
+    if len(sub_train_rich) < int(min_sub_train) or len(val_rich) < int(min_val) or len(holdout_rich) < int(min_blocked_test):
+        return _fallback(
+            f"insufficient samples (sub_train={len(sub_train_rich)}, val={len(val_rich)}, test={len(holdout_rich)})"
+        )
+
+    sub_rows = [
+        (LR.vector(it.get("feats") or {}, str(it.get("direction") or "LONG")),
+         1.0 if _finite(it.get("pnl")) > 0.0 else 0.0)
+        for it in sub_train_rich
+    ]
+    ws_sub = None
+    if float(half_life_days) > 0.0 or bool(r_weight):
+        ref_sub = max((_finite(it.get("exit_ts")) for it in sub_train_rich), default=0.0)
+        ws_sub = LR.sample_weights(
+            sub_train_rich,
+            half_life_days=float(half_life_days),
+            r_weight=bool(r_weight),
+            ref_ts=ref_sub,
+        )
+    m_sub = LR.fit(sub_rows, l2=float(l2), iters=int(iters), lr=float(lr), weights=ws_sub)
+    w_sub, b_sub = m_sub["w"], float(m_sub["b"])
+
+    val_edges = [
+        LR.edge_of(LR.vector(it.get("feats") or {}, str(it.get("direction") or "LONG")), w_sub, b_sub)
+        for it in val_rich
+    ]
+    val_rs = [_finite(it.get("r_mult")) for it in val_rich]
+    min_blk_v = max(1, min(int(min_blocked_val), max(1, len(val_rich) // 4)))
+    min_alw_v = max(5, len(val_rich) // 5)
+
+    best_val = None
+    for raw_thr in candidates:
+        thr = float(raw_thr)
+        blk_v = [r for e, r in zip(val_edges, val_rs) if e < thr]
+        alw_v = [r for e, r in zip(val_edges, val_rs) if e >= thr]
+        if len(blk_v) < min_blk_v or len(alw_v) < min_alw_v:
+            continue
+        blk_avg_v = sum(blk_v) / len(blk_v)
+        alw_avg_v = sum(alw_v) / len(alw_v)
+        if alw_avg_v <= blk_avg_v:
+            continue
+        both_signs = bool(blk_avg_v < 0.0 and alw_avg_v > 0.0)
+        alw_sum_v = sum(alw_v)
+        score_key = (
+            1 if both_signs else 0,
+            round(alw_sum_v, 6),
+            round(alw_avg_v - blk_avg_v, 6),
+            -abs(thr - fallback_edge),
+        )
+        if best_val is None or score_key > best_val["score_key"]:
+            best_val = {
+                "score_key": score_key,
+                "thr": round(thr, 4),
+                "metrics": {
+                    "n_blocked_val": len(blk_v),
+                    "n_allowed_val": len(alw_v),
+                    "blocked_avg_r": round(blk_avg_v, 4),
+                    "allowed_avg_r": round(alw_avg_v, 4),
+                    "allowed_sum_r": round(alw_sum_v, 4),
+                },
+            }
+
+    if best_val is None:
+        return _fallback("no separating cutoff found on validation slice")
+
+    cand_thr = float(best_val["thr"])
+    w_eval = eval_w if eval_w is not None else w_sub
+    b_eval = float(eval_b) if eval_b is not None else b_sub
+
+    test_edges = [
+        LR.edge_of(LR.vector(it.get("feats") or {}, str(it.get("direction") or "LONG")), w_eval, b_eval)
+        for it in holdout_rich
+    ]
+    test_rs = [_finite(it.get("r_mult")) for it in holdout_rich]
+    blk_t = [r for e, r in zip(test_edges, test_rs) if e < cand_thr]
+    alw_t = [r for e, r in zip(test_edges, test_rs) if e >= cand_thr]
+    blk_avg_t = round(sum(blk_t) / len(blk_t), 4) if blk_t else None
+    alw_avg_t = round(sum(alw_t) / len(alw_t), 4) if alw_t else None
+    holdout_metrics = {
+        "n_blocked_test": len(blk_t),
+        "n_allowed_test": len(alw_t),
+        "blocked_avg_r": blk_avg_t,
+        "allowed_avg_r": alw_avg_t,
+    }
+
+    passed_holdout = bool(
+        len(blk_t) >= int(min_blocked_test)
+        and len(alw_t) >= 1
+        and blk_avg_t is not None and blk_avg_t < 0.0
+        and alw_avg_t is not None and alw_avg_t > 0.0
+        and alw_avg_t > blk_avg_t
+    )
+    if not passed_holdout:
+        return _fallback(
+            "holdout verification failed",
+            cand_thr=cand_thr,
+            val_metrics=best_val["metrics"],
+            holdout_metrics=holdout_metrics,
+        )
+
+    return _sanitize_json_obj({
+        "min_edge": cand_thr,
+        "edge_calibrated": True,
+        "candidate_min_edge": cand_thr,
+        "n_sub_train": len(sub_train_rich),
+        "n_val": len(val_rich),
+        "n_test": len(holdout_rich),
+        "val_metrics": best_val["metrics"],
+        "holdout_metrics": holdout_metrics,
+        "reason": "ok",
     })
 
 
@@ -585,14 +786,30 @@ def _compute_symbol_signals(task: tuple) -> tuple[str, str, list[dict]]:
     return str(sym), str(mode), sigs
 
 
+def _resolve_variants(variants: dict | tuple[str, ...] | list[str] | None) -> dict[str, dict]:
+    import backtest as BT
+
+    if variants is None:
+        return dict(BT.VARIANTS)
+    if isinstance(variants, dict):
+        return dict(variants)
+    names = [str(v).strip() for v in variants if str(v).strip()]
+    if not names:
+        return dict(BT.VARIANTS)
+    unknown = [n for n in names if n not in BT.VARIANTS]
+    if unknown:
+        raise ValueError(f"unknown variant(s): {', '.join(unknown)}")
+    return {n: dict(BT.VARIANTS[n]) for n in names}
+
+
 def walk_forward_sweep(
     frames: dict,
     *,
     train_frac: float = DEFAULT_TRAIN_FRAC,
-    modes: tuple[str, ...] = ("baseline", "st_adx", "fakey", "channel_bounce"),
-    alpha_grid: tuple[float, ...] = (0.05, 0.10, 0.15),
-    score_grid: tuple[float, ...] = (0.0, 55.0, 65.0),
-    variants: dict | None = None,
+    modes: tuple[str, ...] = DEFAULT_SWEEP_MODES,
+    alpha_grid: tuple[float, ...] = DEFAULT_SWEEP_ALPHAS,
+    score_grid: tuple[float, ...] = DEFAULT_SWEEP_SCORES,
+    variants: dict | tuple[str, ...] | list[str] | None = None,
     balance: float = 1000.0,
     risk_pct: float = 0.005,
     top_k: int = 5,
@@ -601,6 +818,8 @@ def walk_forward_sweep(
     min_pf_r: float = DEFAULT_MIN_PF_R,
     min_pf_pnl: float = DEFAULT_MIN_PF_PNL,
     min_breakeven_bps: float = DEFAULT_MIN_BREAKEVEN_BPS,
+    min_positive_windows: int = DEFAULT_MIN_POSITIVE_WINDOWS,
+    n_windows: int = DEFAULT_N_WINDOWS,
     warmup: int = 210,
     workers: int | None = None,
 ) -> dict:
@@ -612,8 +831,9 @@ def walk_forward_sweep(
     """
     from concurrent.futures import ProcessPoolExecutor
     import backtest as BT
+    import stress_harness as SH
 
-    vars_map = dict(variants or BT.VARIANTS)
+    vars_map = _resolve_variants(variants)
     frac = max(0.4, min(0.85, float(train_frac)))
 
     valid_frames: dict = {}
@@ -644,7 +864,7 @@ def walk_forward_sweep(
         for sym, df in valid_frames.items()
         for mode in modes
     ]
-    n_workers = max(1, min(int(workers or (os.cpu_count() or 2) // 2 or 1), 4, len(tasks)))
+    n_workers = max(1, min(int(workers if workers is not None else min(4, os.cpu_count() or 1)), 4, len(tasks)))
     # Use ProcessPoolExecutor only when workload warrants fork/spawn overhead
     total_bars = sum(len(df) for df in valid_frames.values())
     use_pool = n_workers > 1 and total_bars >= 4000 and len(tasks) >= 4
@@ -736,14 +956,20 @@ def walk_forward_sweep(
             for sym in oos_frames
         }
         trades_oos: list[dict] = []
+        trades_oos_tagged: list[tuple[int, dict]] = []
         eq_oos = [float(balance)]
         bal_oos = float(balance)
         for sym, df in oos_frames.items():
             res = BT.simulate(df, smap[sym], cand["variant_cfg"],
                               balance0=bal_oos, risk_pct=risk_pct)
+            for tr in res["trades"]:
+                exit_bar = min(len(df) - 1, max(0, int(tr.get("i", 0)) + int(tr.get("bars", 0))))
+                exit_ts = int(df["ts"].iloc[exit_bar]) if "ts" in df.columns else exit_bar
+                trades_oos_tagged.append((exit_ts, tr))
             trades_oos.extend(res["trades"])
             bal_oos = max(0.0, bal_oos + sum(t["pnl"] for t in res["trades"]))
             eq_oos.extend(res["equity"][1:])
+        trades_oos_chrono = [tr for _ts, tr in sorted(trades_oos_tagged, key=lambda x: x[0])]
         st_oos = BT.stats(trades_oos, eq_oos, balance)
         rs_oos = [_finite(t.get("r")) for t in trades_oos]
         gp_r = sum(r for r in rs_oos if r > 0)
@@ -752,11 +978,17 @@ def walk_forward_sweep(
         be_bps = (None if st_oos.get("breakeven_fee_bps") is None
                   else round(_finite(st_oos.get("breakeven_fee_bps")), 3))
         mc = gpu_or_cpu_bootstrap_stress(rs_oos, n_paths=bootstrap_paths, n_trades=max(20, len(rs_oos)))
+        wc = SH.window_consistency(trades_oos_chrono, n_windows=int(n_windows))
+        win_ok = (
+            int(wc.get("n_windows") or 0) >= int(n_windows)
+            and int(wc.get("positive_windows") or 0) >= int(min_positive_windows)
+        )
         ok_gate = bool(
             int(st_oos.get("n") or 0) >= int(min_oos_trades)
             and pf_r_oos >= float(min_pf_r)
             and _finite(st_oos.get("net_pf")) >= float(min_pf_pnl)
             and (be_bps is not None and be_bps >= float(min_breakeven_bps))
+            and win_ok
         )
         rec = {
             "mode": ms,
@@ -773,6 +1005,7 @@ def walk_forward_sweep(
                 "max_dd_pct": _finite(st_oos.get("max_dd_pct")),
                 "breakeven_fee_bps": be_bps,
             },
+            "window_consistency": wc,
             "stress": mc,
             "passes_live_ready_gate": ok_gate,
         }
@@ -863,6 +1096,11 @@ def apply_validated_learner(
     backup = LR.backup_learner(lp) if lp.exists() else None
     w_clean = {k: round(_finite((lrec.get("w") or {}).get(k, 0.0)), 6) for k in L.FEATURES}
     b_clean = round(_finite(lrec.get("b", 0.0)), 6)
+    edge_cal = bool(lrec.get("edge_calibrated", False))
+    min_edge_val = (
+        round(_finite(lrec.get("min_edge"), LR.LEARN_MIN_EDGE), 4)
+        if edge_cal else round(float(LR.LEARN_MIN_EDGE), 4)
+    )
     payload = {
         "w": w_clean,
         "b": b_clean,
@@ -871,9 +1109,12 @@ def apply_validated_learner(
         "refit": {
             "source": "colab_quant_pack",
             "neutral": False,
+            "min_edge": min_edge_val,
+            "edge_calibrated": edge_cal,
             "w_norm": LR.w_norm(w_clean),
             "n_at_refit": int(lrec.get("n_updates") or 0),
             "metrics": lrec.get("metrics") or {},
+            "edge_calibration": lrec.get("edge_calibration"),
             "ts": time.time(),
         },
     }
@@ -970,6 +1211,11 @@ def run_end_to_end_sweep(
     out_result: str | Path = ROOT / "logs" / "colab_result.json",
     top_k: int = 8,
     bootstrap_paths: int = 20000,
+    modes: tuple[str, ...] = DEFAULT_SWEEP_MODES,
+    variants: dict | tuple[str, ...] | list[str] | None = None,
+    alpha_grid: tuple[float, ...] = DEFAULT_SWEEP_ALPHAS,
+    score_grid: tuple[float, ...] = DEFAULT_SWEEP_SCORES,
+    workers: int | None = 4,
     frames_override: dict | None = None,
     root_dir: Path | None = None,
     learner_targets: tuple[str, ...] = ("testnet", "live"),
@@ -989,11 +1235,13 @@ def run_end_to_end_sweep(
     sweep_res = walk_forward_sweep(
         frames,
         train_frac=DEFAULT_TRAIN_FRAC,
-        modes=("baseline", "st_adx", "fakey", "channel_bounce"),
-        alpha_grid=(0.05, 0.10, 0.15),
-        score_grid=(0.0, 55.0, 65.0),
+        modes=modes,
+        alpha_grid=alpha_grid,
+        score_grid=score_grid,
+        variants=variants,
         top_k=top_k,
         bootstrap_paths=bootstrap_paths,
+        workers=workers,
     )
     learners_out: dict = {}
     for tgt in learner_targets:
@@ -1052,6 +1300,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tf", default="1h", help="timeframe for --run-sweep (default: 1h)")
     ap.add_argument("--days", type=int, default=120, help="history days for --run-sweep (default: 120)")
     ap.add_argument("--symbols", default=",".join(DEFAULT_SWEEP_SYMBOLS), help="comma-separated symbols")
+    ap.add_argument("--modes", default=",".join(DEFAULT_SWEEP_MODES), help="comma-separated signal modes")
+    ap.add_argument("--variants", default="", help="comma-separated variant names (default: all)")
+    ap.add_argument("--alphas", default=",".join(str(x) for x in DEFAULT_SWEEP_ALPHAS), help="comma-separated min_alpha grid")
+    ap.add_argument("--scores", default=",".join(str(x) for x in DEFAULT_SWEEP_SCORES), help="comma-separated min_score100 grid")
+    ap.add_argument("--workers", type=int, default=4, help="ProcessPoolExecutor worker count (default: 4)")
     ap.add_argument("--result-out", default=str(ROOT / "logs" / "colab_result.json"))
     ap.add_argument("--top-k", type=int, default=8)
     ap.add_argument("--import-result", default="", help="validate colab_result.json")
@@ -1073,7 +1326,7 @@ def main(argv: list[str] | None = None) -> int:
             "notebook_exists": nb.is_file(),
             "notebook_path": str(nb),
         }
-        print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else
+        print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
               f"colab_quant_pack check: ok={rep['ok']} backend={be['backend']} "
               f"missing={missing} notebook={rep['notebook_exists']}")
         return 0 if rep["ok"] else 1
@@ -1081,7 +1334,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.export:
         rep = export_bundle(args.out, target=args.target,
                             csv_dir=(args.csv_dir or None))
-        print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else
+        print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
               f"[OK] exported {rep['zip_path']} ({rep['bytes']} bytes, {rep['n_files']} files, "
               f"code={rep['code_sha256']}, trades={rep['trade_counts']})")
         return 0
@@ -1093,27 +1346,37 @@ def main(argv: list[str] | None = None) -> int:
             trades = extract_sanitized_trades(_target_dir(tgt) / "logs" / "journal.jsonl")
             out[tgt] = fit_learner_grid_gpu_or_cpu(trades)
         if args.json:
-            print(json.dumps(out, ensure_ascii=False, indent=2))
+            print(json.dumps(_sanitize_json_obj(out), ensure_ascii=False, indent=2, allow_nan=False))
         else:
             for tgt, res in out.items():
                 m = res.get("metrics") or {}
                 print(f"[{tgt.upper()}] backend={res['backend']} n={res['n']} "
                       f"(train={res['n_train']}/test={res['n_test']}) "
                       f"passed_gate={res['passed_gate']} neutral={res['neutral']} "
+                      f"min_edge={res.get('min_edge')} cal={res.get('edge_calibrated')} "
                       f"best=(l2={m.get('l2')}, hl={m.get('half_life_days')}, rw={m.get('r_weight')}) "
                       f"logloss={m.get('logloss_model')}/{m.get('logloss_base')}")
         return 0
 
     if args.run_sweep:
         syms = tuple(s.strip() for s in str(args.symbols).split(",") if s.strip())
+        modes = tuple(s.strip() for s in str(args.modes).split(",") if s.strip()) or DEFAULT_SWEEP_MODES
+        variants = tuple(s.strip() for s in str(args.variants).split(",") if s.strip()) or None
+        alphas = tuple(float(s.strip()) for s in str(args.alphas).split(",") if s.strip()) or DEFAULT_SWEEP_ALPHAS
+        scores = tuple(float(s.strip()) for s in str(args.scores).split(",") if s.strip()) or DEFAULT_SWEEP_SCORES
         rep = run_end_to_end_sweep(
             symbols=syms,
             timeframe=str(args.tf),
             days=int(args.days),
             out_result=args.result_out,
             top_k=int(args.top_k),
+            modes=modes,
+            variants=variants,
+            alpha_grid=alphas,
+            score_grid=scores,
+            workers=int(args.workers),
         )
-        print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else
+        print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
               f"[OK] sweep {rep['timeframe']} {rep['days']}d -> {rep['out_result']} "
               f"({rep['n_symbols']} symbols, {rep['n_evaluated']} configs, "
               f"passing={rep['passing_live_ready']}, learners={rep['learners_passed']})")
@@ -1131,7 +1394,7 @@ def main(argv: list[str] | None = None) -> int:
             "passing_sweeps": v.get("passing_sweeps", []),
             "applied": applied,
         }
-        print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else
+        print(json.dumps(_sanitize_json_obj(out), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
               f"import_result: ok={out['ok']} learners={out['valid_learners']} "
               f"passing_sweeps={len(out['passing_sweeps'])} errors={out['errors']} "
               f"applied={applied}")

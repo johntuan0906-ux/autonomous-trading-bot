@@ -293,6 +293,21 @@ class OnlineLearner:
         """Chuan L2 cua trong so = "độ lớn" cua model (0 = trung tinh)."""
         return math.sqrt(sum(float(v) ** 2 for v in self.w.values()))
 
+    @property
+    def refit_min_edge(self) -> float | None:
+        """Nguong `min_edge` da hieu chuan trong khoi `refit` (chi dung khi `edge_calibrated=True`)."""
+        ref = self._extra.get("refit") if isinstance(self._extra, dict) else None
+        if not isinstance(ref, dict) or not bool(ref.get("edge_calibrated")):
+            return None
+        val = ref.get("min_edge")
+        if val is None or isinstance(val, bool):
+            return None
+        try:
+            f = float(val)
+        except (TypeError, ValueError):
+            return None
+        return f if math.isfinite(f) else None
+
     def refit_drift(self) -> dict:
         """(B-080) Trong so HIEN TAI co con la model da kiem dinh holdout khong.
 

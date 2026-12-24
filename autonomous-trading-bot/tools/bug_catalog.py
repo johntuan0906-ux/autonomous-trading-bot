@@ -1272,6 +1272,31 @@ CLASSES = [
         "files": ["learner.py", "tests/test_signal_source.py"],
         "tests": ["test_signal_source.py::TestChiBaoTinhDung::test_tu_khoa_tin_tuc_khop_theo_tu"],
     },
+    {
+        "code": "B-106", "kind": "du-lieu", "seen": "24/12/2026",
+        "title": "Nhật ký ghi giá vào lệnh KẾ HOẠCH thay cho giá khớp thật ⇒ kết quả đẹp hơn thực tế",
+        "symptom": "Sàn demo trả lệnh market với `average` rỗng nên `OPEN` giữ giá tính trước khi đặt. Đo 24/12: 19/21 lệnh gần nhất ghi giá kế hoạch, giá khớp thật xấu hơn trung bình 0,483% (0,092R); 14 lệnh đã đóng: nhật ký −20,78 USDT, sàn −24,36 USDT chưa trừ phí",
+        "guard": "`position_sync.entry_fill` hỏi lại ĐÚNG lệnh vừa gửi (tối đa 3 lần, không bao giờ gửi lệnh, không ném lỗi); không đọc được thì giữ giá kế hoạch và ghi `WARNING GIA KHOP`. Giá khớp thật lệch vài phần nghìn làm lệnh thứ tư (4 × 0,4% = đúng trần 1,6%) luôn bị chặn ⇒ `portfolio.fit_to_cap` thu nhỏ lệnh mới tối đa 10% cho vừa trần, thiếu hơn thì vẫn chặn; trần không đổi",
+        "files": ["position_sync.py", "portfolio.py", "turbo_demo.py", "bot.py", "tests/test_entry_resync.py", "tests/test_risk_cap_base.py", "tests/test_signal_source.py"],
+        "tests": ["test_entry_resync.py::TestEntryFill::test_hoi_lai_dung_lenh_vua_gui",
+                  "test_entry_resync.py::TestEntryFill::test_san_cham_hoac_loi_thi_thu_lai_toi_da_3_lan",
+                  "test_entry_resync.py::TestEntryFill::test_moi_khop_mot_phan_thi_doi_khop_het",
+                  "test_entry_resync.py::TestEntryFill::test_chay_thu_hoac_khong_co_id_thi_giu_gia_ke_hoach",
+                  "test_signal_source.py::TestVongQuet::test_nhat_ky_va_vi_the_ghi_gia_khop_that",
+                  "test_signal_source.py::TestVongQuet::test_khong_doc_duoc_gia_khop_thi_giu_gia_ke_hoach_va_canh_bao",
+                  "test_signal_source.py::TestVongQuet::test_lenh_thu_tu_co_lai_cho_vua_tran_tong_rui_ro",
+                  "test_risk_cap_base.py::TestCoLenhChoVuaTran::test_khop_lech_nho_thi_co_vua_khit_va_khong_vuot_tran",
+                  "test_risk_cap_base.py::TestCoLenhChoVuaTran::test_thieu_qua_10_phan_tram_thi_chan_nhu_cu"],
+    },
+    {
+        "code": "B-107", "kind": "van-hanh", "seen": "24/12/2026",
+        "title": "Chạy bộ test là ghi đè trạng thái THẬT của bot",
+        "symptom": "8 file test ghi thẳng vào `logs/` và `COUNCIL_GAPS.md`. Mỗi lần chạy bộ test trong thư mục bot: sổ \"đã gửi\" của cầu nối Telegram và sổ \"đã báo\" của `watch_regress` bị xoá (cảnh báo cũ gửi lại, câu hỏi cũ không bao giờ tự đóng), nhật ký có thêm phiếu hội đồng giả",
+        "guard": "Mọi test ghi vào thư mục tạm; `ops_queue.answer` ghi vết cạnh hàng đợi đang trả lời thay vì theo cwd; `tests/test_zz_khong_ghi_that.py` đặt bẫy (audit hook) và báo lỗi kèm tên test nếu có gì ghi vào thư mục bot",
+        "files": ["tools/ops_queue.py", "tests/test_zz_khong_ghi_that.py"],
+        "tests": ["test_zz_khong_ghi_that.py::TestKhongGhiThat::test_bay_bat_duoc_moi_kieu_ghi_va_bo_qua_viec_doc",
+                  "test_zz_khong_ghi_that.py::TestKhongGhiThat::test_khong_test_nao_ghi_vao_thu_muc_bot"],
+    },
 ]
 
 

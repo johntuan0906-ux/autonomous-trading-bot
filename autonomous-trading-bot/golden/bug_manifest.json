@@ -1,7 +1,7 @@
 {
- "n_classes": 105,
- "n_tests": 469,
- "digest": "85b9b2c9ce57558a4ba59b667afc649d4fdd4804a7695e30a6e6537adcb2c28d",
+ "n_classes": 107,
+ "n_tests": 480,
+ "digest": "c41cce30cfb40733b0de5cdd8a6770f1c5534b095c52f2384b96e07089dc966c",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -55,6 +55,7 @@
   "test_telegram_bridge.py",
   "test_terminal_hygiene.py",
   "test_turbo_gate.py",
-  "test_watch_regress.py"
+  "test_watch_regress.py",
+  "test_zz_khong_ghi_that.py"
  ]
 }

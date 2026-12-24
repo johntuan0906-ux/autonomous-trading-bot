@@ -55,7 +55,10 @@ class TestElideMiddleExAndPromptHash(unittest.TestCase):
         self.assertGreater(meta["ctx_elided_chars"], 0)
 
     def test_agent_layer_vote_records_prompt_meta_and_peer_elision(self):
+        prod_journal = Path(AG.JOURNAL_PATH)
+        before_stat = (prod_journal.stat().st_size, prod_journal.stat().st_mtime_ns) if prod_journal.exists() else None
         with tempfile.TemporaryDirectory() as tmp:
+            temp_journal = Path(tmp) / "journal.jsonl"
             cfg = SimpleNamespace(
                 agents_enabled=True,
                 agents_shadow=True,
@@ -68,13 +71,13 @@ class TestElideMiddleExAndPromptHash(unittest.TestCase):
                 agent_daily_budget_usd=10.0,
                 agent_max_errors=5,
                 agent_state_path=str(Path(tmp) / "state.json"),
-                agent_journal_path=str(Path(tmp) / "journal.jsonl"),
                 agent_max_loops=2,
                 agent_retry_attempts=1,
                 agent_json_repair=False,
                 agent_calib_cap=True,
             )
-            layer = AG.AgentLayer(cfg, provider=AG.StubProvider())
+            layer = AG.AgentLayer(cfg, provider=AG.StubProvider(), journal=str(temp_journal),
+                                  state_path=str(Path(tmp) / "state.json"))
             big_payload = {"symbol": "ETH/USDT:USDT", "direction": "LONG", "alpha": 0.3,
                            "_peer_elided_chars": 77}
             for i in range(40):
@@ -86,6 +89,9 @@ class TestElideMiddleExAndPromptHash(unittest.TestCase):
             rec = layer.log_decision(dec, extra={"status": "COUNCIL"})
             self.assertEqual(rec.get("prompt_hash"), dec.prompt_hash)
             self.assertEqual(rec.get("ctx_elided_chars"), dec.ctx_elided_chars)
+            self.assertTrue(temp_journal.is_file())
+        after_stat = (prod_journal.stat().st_size, prod_journal.stat().st_mtime_ns) if prod_journal.exists() else None
+        self.assertEqual(after_stat, before_stat)
 
 
 class TestCouncilEvalsByPromptHash(unittest.TestCase):

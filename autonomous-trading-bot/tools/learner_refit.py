@@ -521,6 +521,8 @@ def refit_one(name: str, base: Path, *, holdout: float = DEFAULT_HOLDOUT,
                 # Ban cu chi luu `neutral` ⇒ LIVE 07/12 mang `refit.neutral=true` nhung
                 # 16/20 trong so ≠ 0 (SGD da dung lại model khác sau refit) ⇒ bang chung gia.
                 "refit": {"neutral": bool(rep["neutral"]), "holdout": float(holdout),
+                          "min_edge": round(float(rep.get("min_edge", LEARN_MIN_EDGE)), 4),
+                          "edge_calibrated": bool(rep.get("edge_calibrated", False)),
                           "logloss_model": rep.get("logloss_model"),
                           "logloss_base": rep.get("logloss_base"),
                           "best_l2": rep.get("best_l2"),
@@ -532,7 +534,7 @@ def refit_one(name: str, base: Path, *, holdout: float = DEFAULT_HOLDOUT,
                           "excluded_reasons": rep.get("excluded_reasons") or [],
                           "ts": time.time()}}
         lp.parent.mkdir(parents=True, exist_ok=True)
-        lp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        lp.write_text(json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False), encoding="utf-8")
         rep["written"] = str(lp)
     return rep
 
@@ -625,7 +627,7 @@ def main(argv=None) -> int:
                       exclude_reasons=drop, keep_backups=args.keep_backups,
                       half_life_days=args.half_life_days, r_weight=args.r_weight) for n, b in dirs.items()]
     if args.json:
-        print(json.dumps(reps, ensure_ascii=False, indent=1))
+        print(json.dumps(reps, ensure_ascii=False, indent=1, allow_nan=False))
     else:
         print_report(reps)
     return 0

@@ -9,7 +9,7 @@ from exchange import BinanceFutures
 from indicators import technical_score
 from journal import log_trade
 from portfolio import PortfolioManager, Position
-from position_sync import add_dust_skip, fill_entry
+from position_sync import add_dust_skip, entry_fill
 from ranking import Candidate, rank_markets, sentiment_veto
 from risk import KillSwitch, atr_levels, effective_min_loss, position_size
 from sentiment import SentimentCache
@@ -395,8 +395,8 @@ class TradingBot:
         try:
             entry_res = self.exchange.market_entry(symbol, direction, qty)
             # (27/11, B-075) Gia vao THAT (khop trung binh) la goc cua R/BE/partial, khong
-            # phai gia KE HOACH. San khong tra `average` ⇒ giu plan (adopt dong bo sau).
-            _fill = fill_entry(entry_res)
+            # phai gia KE HOACH. San khong tra `average` ⇒ hoi lai lenh do (B-106), roi moi giu plan.
+            _fill = entry_fill(self.exchange, symbol, entry_res)
             if _fill > 0:
                 lv = dict(lv)
                 lv["entry"] = float(_fill)

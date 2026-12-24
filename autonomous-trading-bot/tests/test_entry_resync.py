@@ -75,6 +75,57 @@ class TestFillEntry(unittest.TestCase):
         self.assertEqual(ps.fill_entry({"average": "abc"}), 0.0)
 
 
+class _OrderBook:
+    """San tra loi lenh market khi chua kip khop; hoi lai `fetch_order` thi moi co gia."""
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+        self._client = self
+
+    def fetch_order(self, oid, symbol):
+        self.asked.append((oid, symbol))
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+class TestEntryFill(unittest.TestCase):
+    """B-106: san demo tra `average=None` ngay sau lenh market => phai hoi lai DUNG lenh do."""
+
+    SYM = "ADA/USDT:USDT"
+    NEW = {"id": "77", "average": None, "price": None, "status": "open"}
+
+    def fill(self, order, *answers):
+        self.ex = _OrderBook(*answers)
+        return ps.entry_fill(self.ex, self.SYM, order, wait=0)
+
+    def test_response_da_co_gia_thi_khong_hoi_lai(self):
+        self.assertEqual(self.fill({"id": "77", "average": 0.1334}), 0.1334)
+        self.assertEqual(self.ex.asked, [])
+
+    def test_hoi_lai_dung_lenh_vua_gui(self):
+        self.assertEqual(self.fill(self.NEW, {"average": 0.1334, "status": "closed"}), 0.1334)
+        self.assertEqual(self.ex.asked, [("77", self.SYM)])
+
+    def test_san_cham_hoac_loi_thi_thu_lai_toi_da_3_lan(self):
+        done = {"average": 0.1334, "status": "closed"}
+        self.assertEqual(self.fill(self.NEW, self.NEW, RuntimeError("timeout"), done), 0.1334)
+        self.assertEqual(self.fill(self.NEW, *[RuntimeError("timeout")] * 3), 0.0)
+        self.assertEqual(len(self.ex.asked), 3)
+
+    def test_moi_khop_mot_phan_thi_doi_khop_het(self):
+        part, done = {"average": 0.1330, "status": "open"}, {"average": 0.1334, "status": "closed"}
+        self.assertEqual(self.fill(self.NEW, part, done), 0.1334)
+        self.assertEqual(self.fill(self.NEW, part, part, part), 0.1330)
+        self.assertEqual(self.fill(self.NEW, part, self.NEW, self.NEW), 0.1330, "lan sau rong thi giu gia da biet")
+
+    def test_chay_thu_hoac_khong_co_id_thi_giu_gia_ke_hoach(self):
+        for order in ({"dry_run": True}, {}, None):
+            self.assertEqual(self.fill(order), 0.0)
+            self.assertEqual(self.ex.asked, [])
+
+
 class TestSyncEntry(unittest.TestCase):
     def test_lech_lon_thi_dong_bo_va_giu_initial_sl(self):
         mt = _Mt(0.07926, initial_sl=0.0755)

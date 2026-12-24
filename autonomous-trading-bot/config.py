@@ -189,6 +189,8 @@ class Settings:
     w_sent: float = field(default_factory=lambda: _get_float("W_SENT", 0.35))
     min_alpha_score: float = field(default_factory=lambda: _get_float("MIN_ALPHA_SCORE", 0.35))
     min_edge: float = field(default_factory=lambda: _get_float("MIN_EDGE", 0.10))
+    min_score_100: float = field(default_factory=lambda: _get_float("MIN_SCORE_100", 60.0))
+    learn_min_edge: float = field(default_factory=lambda: _get_float("LEARN_MIN_EDGE", -0.30))
     max_positions: int = field(default_factory=lambda: _get_int("MAX_POSITIONS", 1))
     # (19/10) Bo qua `MAX_POSITIONS` (xem `_default_turbo_bypass`): DEMO = co, LIVE = KHONG.
     turbo_bypass_max_positions: bool = field(

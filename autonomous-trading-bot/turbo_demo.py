@@ -13,6 +13,7 @@ from __future__ import annotations
 import concurrent.futures as _fut
 import json
 import logging
+import math
 import os
 import re
 import socket
@@ -43,8 +44,8 @@ from notify import fmt_close, fmt_kill, fmt_open, send as tg_send
 from managed_state import load as ms_load, load_into as ms_load_into
 from managed_state import save as ms_save
 from trade_mgmt import record_protection
-from portfolio import Position, can_add_risk, planned_risk_usd, risk_cap_base
-from position_sync import (ENTRY_RESYNC_PCT, adopt as adopt_positions, fill_entry,
+from portfolio import Position, can_add_risk, fit_to_cap, planned_risk_usd, risk_cap_base
+from position_sync import (ENTRY_RESYNC_PCT, adopt as adopt_positions, entry_fill,
                            is_bot_state, normalize as normalize_positions, settle_vanished)
 import entries_gate
 import fee_edge
@@ -59,6 +60,27 @@ from risk import save_state as save_risk_state, utc_day
 SYMBOLS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
 FEE_ROUNDTRIP_PCT = 0.001  # 0.05% x 2 chieu x leverage buffer
 LEARN_MIN_EDGE = -0.30  # nguong hoc: duoi muc nay thi BO QUA lenh (continue) — khong co duong "giam size"
+
+
+def _effective_learn_min_edge(cfg, learner=None) -> float:
+    """Uu tien os.environ['LEARN_MIN_EDGE'] -> learner.refit_min_edge -> cfg.learn_min_edge."""
+    raw_cfg = getattr(cfg, "learn_min_edge", None)
+    fallback = LEARN_MIN_EDGE if raw_cfg is None else float(raw_cfg)
+    raw_env = os.environ.get("LEARN_MIN_EDGE")
+    if raw_env is not None and raw_env.strip() != "":
+        try:
+            return float(raw_env)
+        except (TypeError, ValueError):
+            return fallback
+    ref_edge = getattr(learner, "refit_min_edge", None)
+    if ref_edge is not None:
+        try:
+            f = float(ref_edge)
+            if math.isfinite(f):
+                return f
+        except (TypeError, ValueError):
+            pass
+    return fallback
 
 #: (27/11, B-076) Cache danh sach OPEN chua CLOSE theo `(duong dan, mtime)` — adopt chay
 #: lai moi vong ADOPT dinh ky nen doc journal moi vong la lang phi; mtime doi khi bot ghi
@@ -1319,14 +1341,16 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                                   float(deriv.get("funding") or 0.0) * _d,
                                   news_risk, t.get("atr_pct", 0.005),
                                   liq_zone, btc_align_now)
-        # NO-TRADE khung moi (muc 14/17): grade NO (<60) + alpha yeu; deriv cuc doan
+        # NO-TRADE khung moi (muc 14/17): score100 (<MIN_SCORE_100) + alpha yeu; deriv cuc doan
         guard = derivatives_guard(float(deriv.get("oi") or 0.0),
                                   float(deriv.get("funding") or 0.0),
                                   float(deriv.get("ls_ratio") or 0.0))
+        _raw_min_s100 = getattr(cfg, "min_score_100", 60.0)
+        min_score_100 = 60.0 if _raw_min_s100 is None else float(_raw_min_s100)
         no_trade = None
-        if sig100["grade"] == "NO" and abs(alpha) < 0.15:
-            no_trade = (f"NO-TRADE score {sig100['total']} grade NO (<60, muc 14: "
-                        "setup khong ro)")
+        if float(sig100["total"]) < min_score_100 and abs(alpha) < 0.15:
+            no_trade = (f"NO-TRADE score {sig100['total']} grade {sig100['grade']} "
+                        f"(<{min_score_100:g}, muc 14: setup khong ro)")
         elif guard["halve"] and abs(alpha) < 0.10:
             no_trade = f"NO-TRADE deriv: {guard['warn']}"
         if no_trade:
@@ -1385,9 +1409,11 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                                  bool(retest_ok(df, direction).get("ok", False)),
                                  float(liq.get("dominance") or 0.0))
         learn_edge = _learner.edge(feats, direction)
-        if learn_edge < LEARN_MIN_EDGE:
+        min_learn_edge = _effective_learn_min_edge(cfg, _learner)
+        if learn_edge < min_learn_edge:
             results.append({"symbol": sym, "status": "BLOCKED_LEARN",
-                            "reason": f"learner edge {learn_edge:.2f} (da hoc: mo kieu nay hay thua)"})
+                            "reason": f"learner edge {learn_edge:.2f} < {min_learn_edge:.2f} "
+                                      "(da hoc: mo kieu nay hay thua)"})
             continue
         # (13/10) Lessons gate: chan TO HOP (strategy x setup x regime x huong) da co
         # bang chung am tu chinh journal (`python tools/learn_review.py`). Mac dinh TAT;
@@ -1481,9 +1507,13 @@ def turbo_round(bot: TradingBot) -> list[dict]:
         # tran 1,6% tung cho phep 13 vi the (mo trong 45 giay) va dot het ngan sach.
         new_risk = planned_risk_usd(lv["entry"], lv["sl"], qty)
         _cap_base = risk_cap_base(size_base, bot.equity)
+        _sl0 = {s: m.initial_sl for s, m in bot.managed.items()}
+        _fit = fit_to_cap(bot.portfolio.positions, _cap_base, cfg.max_total_risk_pct, new_risk, _sl0)
+        if 0 < _fit < 1:       # (24/12, B-106) bu phan khop lech cua cac lenh dang giu; tran giu nguyen
+            qty = bot.exchange.quantize_qty(sym, qty * _fit)
+            risk_usdt = new_risk = planned_risk_usd(lv["entry"], lv["sl"], qty)
         ok_risk, why_risk = can_add_risk(
-            bot.portfolio.positions, _cap_base, cfg.max_total_risk_pct,
-            new_risk, {s: m.initial_sl for s, m in bot.managed.items()})
+            bot.portfolio.positions, _cap_base, cfg.max_total_risk_pct, new_risk, _sl0)
         if not ok_risk:
             results.append({"symbol": sym, "status": "SKIP_RISK", "reason": why_risk,
                             "new_risk_usdt": round(new_risk, 2),
@@ -1567,11 +1597,13 @@ def turbo_round(bot: TradingBot) -> list[dict]:
             # (27/11, B-075) Gia vao THAT (khop trung binh) thay cho gia KE HOACH: moi moc
             # R/BE/partial va cot `entry` trong journal lay tu day. Truoc day plan price bi
             # lech so voi san (MOG 0.07926 vs 0.07963) ⇒ R sai theo. San khong tra
-            # `average` ⇒ giu gia ke hoach (adopt se dong bo o vong sau).
-            _fill = fill_entry(entry_res)
+            # `average` ⇒ (24/12, B-106) hoi lai dung lenh do; van khong co thi giu gia ke hoach.
+            _fill = entry_fill(bot.exchange, sym, entry_res)
             if _fill > 0:
                 lv = dict(lv)
                 lv["entry"] = float(_fill)
+            else:
+                log.warning("GIA KHOP %s: san khong tra gia, nhat ky ghi gia ke hoach %s", sym, lv["entry"])
             # Bypass MAX_POSITIONS: ghi thang vao portfolio (van cam trung symbol)
             bot.portfolio.positions[sym] = Position(sym, direction, lv["entry"], qty,
                                                     lv["sl"], lv["tp"])

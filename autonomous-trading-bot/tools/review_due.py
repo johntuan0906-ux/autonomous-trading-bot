@@ -346,21 +346,22 @@ def question_text(rep: dict) -> tuple:
     v = rep["verdict"]
     st = v["state"]
     nw, bs = rep["new"], rep["base"]
+    lui = str(rep.get("rollback") or "ve 14/69")          # muc khong khai cach lui = H-20261026-007
     why = ("Ra soat lai %s [%s]: %s. Cua so MOI: n=%d avgR=%+.3f PF=%.2f WR=%.0f%% | "
            "cua so NEN: n=%d avgR=%+.3f PF=%.2f. Thay doi: %s"
            % (rep["id"], st.upper(), v["why"], nw["n"], nw["avg_r"], nw["pf"],
               100.0 * nw["wr"], bs["n"], bs["avg_r"], bs["pf"],
               str(rep["change"])[:140]))
     if st == "xau-hon":
-        return ("Ra soat %s: ket qua THAT XAU HON nen — ve hinh hoc cu hay siet rui ro?"
-                % rep["id"], why,
-                ["ve 14/69 (duong lui)", "giam risk/lenh", "theo doi them 3 ngay"], "high")
+        return ("Ra soat %s: ket qua THAT XAU HON nen — %s hay siet rui ro?"
+                % (rep["id"], lui), why,
+                ["%s (duong lui)" % lui, "giam risk/lenh", "theo doi them 3 ngay"], "high")
     if st == "tot-hon":
         return ("Ra soat %s: ket qua THAT TOT HON nen — giu nguyen va chot 'da xac nhan'?"
-                % rep["id"], why, ["giu nguyen (da xac nhan)", "van ve 14/69"], "normal")
-    return ("Ra soat %s: ket qua KHONG RO (n=%d) — giu tiep hay lui ve 14/69?"
-            % (rep["id"], nw["n"]), why,
-            ["giu tiep + theo doi them", "ve 14/69 (duong lui)"], "normal")
+                % rep["id"], why, ["giu nguyen (da xac nhan)", "van %s" % lui], "normal")
+    return ("Ra soat %s: ket qua KHONG RO (n=%d) — giu tiep hay %s?"
+            % (rep["id"], nw["n"], ("lui " + lui) if lui.startswith("ve ") else lui), why,
+            ["giu tiep + theo doi them", "%s (duong lui)" % lui], "normal")
 
 
 
@@ -441,7 +442,7 @@ def review_one(rec, *, dirs, now, min_n: int = DEFAULT_MIN_N,
         new_all = merge(new_all, s_new)
         base_all = merge(base_all, s_base)
     return {"id": rec.get("id"), "change": str(rec.get("change") or "")[:200],
-            "kind": str(rec.get("kind") or ""), "applied_at": ap,
+            "kind": str(rec.get("kind") or ""), "applied_at": ap, "rollback": rec.get("rollback"),
             "window": {"new": [ap, hi], "base": [b0, b1]},
             "per": per, "new": new_all, "base": base_all,
             "verdict": verdict(base_all, new_all, min_n=min_n)}
@@ -470,7 +471,8 @@ def run(*, dirs=None, now=None, min_n: int = DEFAULT_MIN_N,
     st = load_state(state_path)
     reviews, need = [], []
     for rec in items:
-        rep = review_one(rec, dirs=dirs, now=now_t, min_n=min_n,
+        only = {n: d for n, d in dirs.items() if n.upper() == rec.get("only", n.upper())}
+        rep = review_one(rec, dirs=only, now=now_t, min_n=int(rec.get("min_n") or min_n),
                          lookback_days=lookback_days)
         state = rep["verdict"]["state"]
         action = "bao cao"
@@ -482,7 +484,7 @@ def run(*, dirs=None, now=None, min_n: int = DEFAULT_MIN_N,
         elif state == "chua-du":
             action = "bao cao (chua du mau — giu nguyen ngay hen)"
         if rep["verdict"]["need_human"]:
-            pushed = push_questions(rep, dirs=dirs, enqueue=enqueue, now=now_t, state=st,
+            pushed = push_questions(rep, dirs=only, enqueue=enqueue, now=now_t, state=st,
                                     cooldown_s=float(cooldown_h) * 3600.0)
             rep["pushed"] = pushed
             if any(p.get("sent") for p in pushed):

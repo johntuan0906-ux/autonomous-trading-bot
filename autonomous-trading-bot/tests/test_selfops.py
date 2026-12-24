@@ -160,7 +160,7 @@ class TestSelfOps(unittest.TestCase):
             st = self._st(heartbeat_age=9999.0)
             items = SO.plan(st, gaps=[], instance="live")
             rep = SO.run(items, apply=True, allow_live_state=False, instance="live",
-                         now=self.NOW, log_path=log)
+                         now=self.NOW, log_path=log, root=Path(td))
             self.assertIn("restart", rep["skipped"])
             self.assertNotIn("restart", rep["done"])
             rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]

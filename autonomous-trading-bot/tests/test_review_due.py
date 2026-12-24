@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (str(ROOT), str(ROOT / "tools")):
@@ -293,6 +294,26 @@ class TestRun(unittest.TestCase):
         self.assertIn("giu nguyen (da xac nhan)", self.calls[0]["options"])
         self.assertEqual(self.calls[0]["priority"], "normal")
 
+    def test_muc_tu_khai_cach_lui_so_lenh_va_instance(self):
+        """(24/12) Truoc day muc nao cung hoi "ve 14/69", ket luan tu 30 lenh va gop ca lenh LIVE."""
+        HL.mark_review(self.rid, "xong", path=self.ledger, now=self.now)
+        rid = HL.add("gate", "bang diem", "B-099", decision="adopted", path=self.ledger, now=self.applied,
+                     review_days=3, rollback="tat bang diem", min_n=60, only="testnet")["record"]["id"]
+        self._nen(r=0.5)
+        o, c = self._trades(40, -0.1, self.applied + DAY)
+        self._journal_new(o, c)
+        self._journal("lv", o, c)
+        res = self._run(min_n=30)
+        self.assertEqual([(r["id"], r["new"]["n"], r["verdict"]["state"]) for r in res["reviews"]],
+                         [(rid, 40, "chua-du")])
+        self.assertEqual(self.calls, [])
+        self._journal_new(*self._trades(70, -0.1, self.applied + DAY))
+        self._run(min_n=30, now=self.now + 8 * DAY)
+        self.assertEqual(len(self.calls), 1, "chi hoi o TESTNET")
+        self.assertIn("tat bang diem hay siet rui ro?", self.calls[0]["question"])
+        self.assertIn("tat bang diem (duong lui)", self.calls[0]["options"])
+        self.assertEqual(Path(self.calls[0]["open_path"]).parent.parent.name, "tn")
+
     def test_khong_hoi_lai_trong_cooldown(self):
         self._nen(r=0.5)
         o, c = self._trades(40, -0.1, self.applied + DAY)
@@ -381,7 +402,8 @@ class TestCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "l.jsonl"
             p.write_text("", encoding="utf-8")
-            with contextlib.redirect_stdout(io.StringIO()):
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(RD, "STATE_NAME", str(Path(t) / "review_due.json")):
                 rc = RD.main(["--check", "--quiet", "--ledger", str(p)])
             self.assertEqual(rc, 0, "khong co muc den han thi KHONG duoc bao dong")
 

@@ -55,6 +55,12 @@ class TestIpDiag(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
+    def setUp(self):
+        # (B-107) `main()` ghi IP vao logs/.last_public_ip THAT => lan kiem tra sau bao gia "IP da doi".
+        p = mock.patch.object(CLK, "ip_change_note", lambda cur: "")
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_thieu_key_live_thi_bao_va_exit_2(self):
         buf = io.StringIO()
         with mock.patch("config.Settings", lambda: _cfg(live_api_key="", live_api_secret="")), \

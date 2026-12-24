@@ -42,6 +42,30 @@ def fill_entry(order: dict) -> float:
     return 0.0
 
 
+def entry_fill(ex, symbol: str, order: dict, *, tries: int = 3, wait: float = 0.25) -> float:
+    """Gia khop TRUNG BINH that cua lenh market vua gui; 0.0 = khong biet (nguoi goi giu gia ke hoach).
+
+    (24/12, B-106) San demo tra loi lenh market khi CHUA kip khop (`average=None`): 19/21 lenh gan
+    nhat mang gia KE HOACH vao nhat ky, trong khi khop that xau hon trung binh 0,48% => lai/lo trong
+    so dep hon tren san. Hoi lai DUNG lenh do bang id, khong bao gio gui lenh moi.
+    """
+    px, oid = fill_entry(order), (order or {}).get("id")
+    ask = getattr(getattr(ex, "_client", None), "fetch_order", None)
+    if px > 0 or not oid or not callable(ask):
+        return px
+    for i in range(tries):
+        if i:
+            time.sleep(wait)
+        try:
+            got = ask(oid, symbol) or {}
+        except Exception:  # noqa: BLE001 — lenh da vao roi, loi doc gia khong duoc lam hong viec dat SL/TP
+            continue
+        px = fill_entry(got) or px
+        if px > 0 and got.get("status") != "open":
+            break
+    return px
+
+
 def sync_entry(mt, entry: float, *, pct: float | None = None) -> bool:
     """Dong bo `mt.entry` theo gia vao THAT (giu nguyen `initial_sl`/`init_qty`).
 

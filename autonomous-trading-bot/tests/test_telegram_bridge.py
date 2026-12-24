@@ -17,12 +17,23 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import telegram_bridge as TB      # noqa: E402
+
+
+def setUpModule():
+    """(B-107) `push`/`poll` ghi state THAT (offset, so "da gui") => canh bao cu bi gui lai."""
+    tmp = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(tmp.cleanup)
+    for name in ("STATE_NAME", "LOG_NAME"):
+        p = mock.patch.object(TB, name, str(Path(tmp.name) / name.lower()))
+        p.start()
+        unittest.addModuleCleanup(p.stop)
 
 
 def _instance(tmp: Path, questions=None, *, name="TESTNET", env=None) -> Path:

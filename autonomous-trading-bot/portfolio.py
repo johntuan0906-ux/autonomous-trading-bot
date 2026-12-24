@@ -51,6 +51,21 @@ def can_add_risk(positions: dict, equity: float, cap_pct: float,
     return True, "ok"
 
 
+def fit_to_cap(positions: dict, equity: float, cap_pct: float, new_risk_usd: float,
+               initial_sl: dict | None = None, max_cut: float = 0.10) -> float:
+    """He so co khoi luong lenh moi cho VUA tran tong risk: 1.0 = du cho, 0.0 = khong du cho.
+
+    (24/12, B-106) 4 lenh x 0,4% = dung bang tran 1,6%, nen chi can cac lenh dang giu khop xau hon
+    ke hoach vai phan nghin la lenh thu tu khong bao gio vao duoc. Chi co toi da `max_cut`; tong
+    risk KHONG BAO GIO vuot tran (nguoi goi van phai hoi `can_add_risk` sau khi co).
+    """
+    if new_risk_usd <= 0 or equity <= 0:
+        return 1.0
+    room = cap_pct - total_risk_pct(positions, equity, initial_sl)
+    k = room * float(equity) / (100.0 * float(new_risk_usd))
+    return 1.0 if k >= 1.0 else (k if k >= 1.0 - max_cut else 0.0)
+
+
 def risk_cap_base(balance: float, equity: float) -> float:
     """Mau so PHAI dung cho `can_add_risk` — CUNG GOC voi `size_base` = min(BALANCE_USDT, equity).
 

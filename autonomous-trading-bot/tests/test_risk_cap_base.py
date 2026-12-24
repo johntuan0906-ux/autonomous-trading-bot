@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from portfolio import (Position, can_add_risk, planned_risk_usd,  # noqa: E402
-                       risk_cap_base)
+from portfolio import (Position, can_add_risk, fit_to_cap,  # noqa: E402
+                       planned_risk_usd, risk_cap_base, total_risk_pct)
 
 CAP_PCT = 1.6          # MAX_TOTAL_RISK_PCT cua TESTNET
 RISK_PCT = 0.4         # RISK_PER_TRADE_PCT cua TESTNET
@@ -86,6 +86,44 @@ class TestRiskCapBase(unittest.TestCase):
         ok, _ = can_add_risk(pos, risk_cap_base(BALANCE, EQUITY), CAP_PCT,
                              BALANCE * RISK_PCT / 100.0, {})
         self.assertFalse(ok, "vi the thu 5 phai bi chan")
+
+
+class TestCoLenhChoVuaTran(unittest.TestCase):
+    """B-106: 3 lenh khop xau hon ke hoach mot chut thi lenh thu tu CO LAI, khong bi chan mai."""
+
+    def held(self, worse: float) -> dict:
+        """3 vi the co risk that lon hon ke hoach `worse` lan (khop xa SL hon)."""
+        pos = _positions(3)
+        for p in pos.values():
+            p.entry = p.sl + (p.entry - p.sl) * (1.0 + worse)
+        return pos
+
+    def fit(self, worse: float, **kw) -> float:
+        return fit_to_cap(self.held(worse), BALANCE, CAP_PCT, 4.0, **kw)
+
+    def test_khop_lech_nho_thi_co_vua_khit_va_khong_vuot_tran(self):
+        pos, k = self.held(.02), self.fit(.02)
+        self.assertAlmostEqual(k, (16 - 12.24) / 4)
+        self.assertTrue(can_add_risk(pos, BALANCE, CAP_PCT, 4.0 * k)[0])
+        self.assertFalse(can_add_risk(pos, BALANCE, CAP_PCT, 4.0)[0])
+        self.assertAlmostEqual(total_risk_pct(pos, BALANCE) + 0.4 * k, CAP_PCT)
+
+    def test_du_cho_thi_giu_nguyen_co(self):
+        self.assertEqual(self.fit(0.0), 1.0)
+        self.assertEqual(self.fit(-.05), 1.0, "con thua cho cung khong duoc phong to")
+        self.assertEqual(fit_to_cap({}, BALANCE, CAP_PCT, 4.0), 1.0)
+
+    def test_thieu_qua_10_phan_tram_thi_chan_nhu_cu(self):
+        self.assertGreater(self.fit(.03), .9)
+        self.assertEqual(self.fit(.0769), 0.0)          # do that 24/12: 3 lenh = 1,29%
+        self.assertEqual(fit_to_cap(_positions(4), BALANCE, CAP_PCT, 4.0), 0.0, "lenh thu 5 van bi chan")
+
+    def test_tinh_theo_sl_ban_dau_chu_khong_theo_sl_da_doi(self):
+        pos = self.held(.02)
+        first = {s: p.sl for s, p in pos.items()}
+        for p in pos.values():
+            p.sl = p.entry                              # da doi SL ve hoa von
+        self.assertAlmostEqual(fit_to_cap(pos, BALANCE, CAP_PCT, 4.0, first), (16 - 12.24) / 4)
 
 
 if __name__ == "__main__":

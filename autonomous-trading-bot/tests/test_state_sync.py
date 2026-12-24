@@ -16,6 +16,15 @@ from unittest import mock
 import state_sync as SS
 
 
+def setUpModule():
+    """(B-107) `SS.log()` ghi vao logs/state_sync.log THAT: chuyen sang file tam cho ca module."""
+    tmp = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(tmp.cleanup)
+    p = mock.patch.object(SS, "SYNC_LOG", Path(tmp.name) / "state_sync.log")
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
+
 def _journal(path: str, n_win: int = 4, n_loss: int = 2) -> str:
     ts = time.time() - 3600
     with open(path, "w", encoding="utf-8") as f:

@@ -179,7 +179,8 @@ class TestVoteLogsReasonCode(unittest.TestCase):
     def _layer(self, jp: str):
         class _Cfg:
             agents_enabled = True
-        return A.AgentLayer(_Cfg(), provider=A.StubProvider(_Cfg()), journal=jp)
+        return A.AgentLayer(_Cfg(), provider=A.StubProvider(_Cfg()), journal=jp,
+                            state_path=str(Path(jp).with_name("state.json")))
 
     def _last(self, jp: str) -> dict:
         return json.loads(Path(jp).read_text(encoding="utf-8").strip().splitlines()[-1])

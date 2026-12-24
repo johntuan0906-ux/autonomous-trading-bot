@@ -212,7 +212,10 @@ def answer(qid: int, answer_text: str, *, by: str = "nguoi van hanh", cfg=None,
     if ok1 and ok2:
         try:
             import ops_artifact as _OA
-            art = _OA.from_queue(found["id"], done_path=d, open_path=o)
+            # (24/12, B-107) Vet nam CANH hang doi do, khong theo cwd: tra loi cau cua LIVE tu thu muc
+            # TESTNET thi vet va phieu hoi dong phai la cua LIVE.
+            art = _OA.from_queue(found["id"], done_path=d, open_path=o,
+                                 journal=Path(d).parent / "journal.jsonl", outdir=Path(d).parent / "ops")
         except Exception:  # noqa: BLE001
             art = {}
     return {"ok": ok1 and ok2, "id": found["id"], "question": found["question"],

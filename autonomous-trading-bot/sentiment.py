@@ -32,17 +32,20 @@ log = logging.getLogger("sentiment")
 # Thu tu co y nghia: `SentimentResult.headlines` lay 10 tin DAU cho `learner.news_features`.
 # (24/12, B-096) Da bo cac nguon khong doc duoc: IMF, Coinglass (404), Glassnode (403),
 # ForexFactory (lich XML, khong phai RSS) va GDELT (truy van sai cu phap nen chua tung tra
-# tin nao; sua cu phap thi 429 sau 18-35s).
+# tin nao; sua cu phap thi 429 sau 18-35s). Chieu 24/12 thay tiep hai nguon chet: UN News (404 sau
+# 16s, 4/4 lan) -> BBC World; Investing.com (3/4 lan khong tra loi) -> Guardian Business. Chon hai nguon
+# nay vi doc duoc 4/4 lan trong ~1s va gan nhu khong lam lech diem tin (-0,082 so voi -0,084); MarketWatch
+# bi loai vi tin doi song ("biet thu 6,8 trieu do") keo diem len 0,05.
 DEFAULT_RSS = [
     "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "https://cointelegraph.com/rss",
     "https://www.federalreserve.gov/feeds/press_all.xml",
     "https://www.ecb.europa.eu/rss/press.html",
-    "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+    "https://feeds.bbci.co.uk/news/world/rss.xml",
     "https://www.aljazeera.com/xml/rss/all.xml",
-    # them theo checklist user: TradingView crypto ideas (bai cua nguoi dung) + Investing.com
+    # them theo checklist user: TradingView crypto ideas (bai cua nguoi dung)
     "https://www.tradingview.com/feed/?stream=crypto",
-    "https://www.investing.com/rss/news_25.rss",
+    "https://www.theguardian.com/uk/business/rss",
     "https://news.google.com/rss/search?q=war%20OR%20conflict%20OR%20FED%20rate&hl=en-US&gl=US&ceid=US:en",
     "https://news.google.com/rss/search?q=crypto%20OR%20bitcoin%20OR%20SEC&hl=en-US&gl=US&ceid=US:en",
     "https://news.google.com/rss/search?q=FOMC%20OR%20CPI%20OR%20NFP%20OR%20OPEC&hl=en-US&gl=US&ceid=US:en",

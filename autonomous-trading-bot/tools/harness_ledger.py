@@ -76,8 +76,12 @@ def next_id(rows, now) -> str:
 
 def add(kind: str, change: str, evidence: str = "", *, decision: str = "proposed",
         probe: str = "", by: str = "agent", note: str = "", path=PATH, now=None,
-        review_days: float = 0.0) -> dict:
-    """Them 1 dong. Tra {ok, record} hoac {ok: False, err} (khong nem ra ngoai)."""
+        review_days: float = 0.0, rollback: str = "", min_n: int = 0, only: str = "") -> dict:
+    """Them 1 dong. Tra {ok, record} hoac {ok: False, err} (khong nem ra ngoai).
+
+    `rollback` / `min_n` / `only` danh cho `tools/review_due.py`: cach lui ghi trong cau hoi, so lenh
+    toi thieu moi duoc ket luan, va chi do o 1 instance ("TESTNET" hoac "LIVE").
+    """
     k = str(kind or "").strip().lower()
     d = str(decision or "").strip().lower()
     if k not in KINDS:
@@ -99,6 +103,8 @@ def add(kind: str, change: str, evidence: str = "", *, decision: str = "proposed
     if float(review_days or 0.0) > 0:
         rec["review_days"] = float(review_days)
         rec["review_at"] = now_t + float(review_days) * 86400.0
+    rec.update({k: v for k, v in (("rollback", str(rollback or "")[:120]), ("min_n", int(min_n or 0)),
+                                  ("only", str(only or "").upper())) if v})
     rows.append(rec)
     try:
         atomic.write_text_atomic(
@@ -270,6 +276,9 @@ def main(argv=None) -> int:
     ap.add_argument("--decide", metavar="ID", help="chot quyet dinh cho muc da ghi")
     ap.add_argument("--review-days", type=float, default=0.0,
                     help="hen RA SOAT LAI sau N ngay (dung voi --add)")
+    ap.add_argument("--rollback", default="", help="cach lui, ghi trong cau hoi ra soat (voi --add)")
+    ap.add_argument("--min-n", type=int, default=0, help="chua du N lenh thi khong ket luan (voi --add)")
+    ap.add_argument("--only", choices=("TESTNET", "LIVE"), default="", help="chi do o 1 instance (voi --add)")
     ap.add_argument("--due", action="store_true",
                     help="liet ke muc da AP den han ra soat ma chua xac nhan")
     ap.add_argument("--schedule", metavar="ID", help="hen (lai) ngay ra soat cho muc ID")
@@ -297,7 +306,7 @@ def main(argv=None) -> int:
     if args.add:
         r = add(args.kind or "", args.change, args.evidence, decision=args.decision,
                 probe=args.probe, by=args.by, note=args.note,
-                review_days=args.review_days)
+                review_days=args.review_days, rollback=args.rollback, min_n=args.min_n, only=args.only)
         if args.json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
         elif r["ok"]:

@@ -203,6 +203,68 @@ class TestColabQuantPack(unittest.TestCase):
             self.assertTrue(src.strip())
             compile(src, f"colab_cell_{i}", "exec")
 
+    def test_api_ban_check_and_fetch_drops_forming_candle(self):
+        import io
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "logs").mkdir()
+            (root / "logs" / "api_ban.json").write_text(
+                json.dumps({"until": 2000.0, "readable": "future"}), encoding="utf-8"
+            )
+            ok_b, why_b = CQP.check_api_ban_clear(root, now=1000.0)
+            self.assertFalse(ok_b)
+            self.assertIn("future", why_b)
+            with self.assertRaises(RuntimeError):
+                CQP.fetch_public_klines("BTC/USDT:USDT", root_dir=root, now_ms=1000_000)
+
+            # Clear ban -> verify forming candle (closeTime >= now_ms) is dropped
+            (root / "logs" / "api_ban.json").write_text(
+                json.dumps({"until": 500.0}), encoding="utf-8"
+            )
+            self.assertTrue(CQP.check_api_ban_clear(root, now=1000.0)[0])
+            now_ms = 1_760_003_600_000
+            rows = [
+                [now_ms - 7_200_000, "100", "105", "99", "104", "10", now_ms - 3_600_001],
+                [now_ms - 3_600_000, "104", "106", "103", "105", "12", now_ms + 1000],
+            ]
+
+            class _Resp(io.BytesIO):
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    self.close()
+
+            df = CQP.fetch_public_klines(
+                "BTC/USDT:USDT", interval="1h", days=1, sleep_sec=0.0,
+                root_dir=root, now_ms=now_ms,
+                opener=lambda url, timeout=20.0: _Resp(json.dumps(rows).encode("utf-8")),
+            )
+            self.assertEqual(len(df), 1)
+            self.assertEqual(float(df["close"].iloc[0]), 104.0)
+
+    def test_run_end_to_end_sweep_writes_valid_result(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "logs").mkdir()
+            (root / "logs" / "journal.jsonl").write_text("", encoding="utf-8")
+            out_p = root / "logs" / "colab_result.json"
+            rep = CQP.run_end_to_end_sweep(
+                symbols=("BTC/USDT:USDT",),
+                timeframe="1h",
+                days=30,
+                out_result=out_p,
+                top_k=1,
+                bootstrap_paths=200,
+                frames_override={"BTC/USDT:USDT": _synthetic_ohlcv(340, seed=5)},
+                root_dir=root,
+                learner_targets=("testnet",),
+            )
+            self.assertTrue(out_p.is_file())
+            self.assertEqual(rep["n_symbols"], 1)
+            v = CQP.validate_import_result(out_p)
+            self.assertTrue(v["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

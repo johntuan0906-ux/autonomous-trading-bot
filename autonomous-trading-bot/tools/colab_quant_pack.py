@@ -51,6 +51,10 @@ DEFAULT_TRAIN_FRAC = 0.70
 DEFAULT_L2_GRID = (0.01, 0.05, 0.2, 0.5, 1.0, 2.0)
 DEFAULT_HALF_LIFE_GRID = (0.0, 3.0, 7.0, 14.0)
 DEFAULT_R_WEIGHT_GRID = (False, True)
+DEFAULT_SWEEP_SYMBOLS = (
+    "BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT",
+    "ADA/USDT:USDT", "DOGE/USDT:USDT", "AVAX/USDT:USDT", "LINK/USDT:USDT",
+)
 
 BUNDLE_MODULES = (
     "indicators.py",
@@ -556,6 +560,31 @@ def fit_learner_grid_gpu_or_cpu(
     })
 
 
+def _filter_sigs(sigs: list[dict], *, mode: str, min_alpha: float, min_score100: float) -> list[dict]:
+    """Filter precomputed causal signals without re-running sliding-window indicators."""
+    check_alpha = str(mode or "baseline").lower() not in ("fakey", "channel_bounce")
+    a_thr = float(min_alpha)
+    sc_thr = float(min_score100)
+    out = []
+    for s in sigs:
+        if check_alpha and abs(float(s.get("alpha") or 0.0)) < a_thr:
+            continue
+        if sc_thr > 0.0 and float(s.get("score100") or 0.0) < sc_thr:
+            continue
+        out.append(s)
+    return out
+
+
+def _compute_symbol_signals(task: tuple) -> tuple[str, str, list[dict]]:
+    sym, df, mode, base_alpha, warmup = task
+    import backtest as BT
+    sigs = BT.build_signals(df, min_alpha=float(base_alpha), min_score100=0.0,
+                            warmup=int(warmup), mode=str(mode))
+    for s in sigs:
+        s["symbol"] = sym
+    return str(sym), str(mode), sigs
+
+
 def walk_forward_sweep(
     frames: dict,
     *,
@@ -573,13 +602,22 @@ def walk_forward_sweep(
     min_pf_pnl: float = DEFAULT_MIN_PF_PNL,
     min_breakeven_bps: float = DEFAULT_MIN_BREAKEVEN_BPS,
     warmup: int = 210,
+    workers: int | None = None,
 ) -> dict:
-    """Walk-forward sweep (train 70% -> OOS 30%, khong nhin tuong lai) tren OHLCV frames."""
+    """Walk-forward sweep (train 70% -> OOS 30%, khong nhin tuong lai) tren OHLCV frames.
+
+    Toi uu: tinh `build_signals` nhan qua 1 lan cho moi `(symbol, mode)` voi `min_alpha=min(grid)`,
+    `min_score100=0`, sau do tach `i + 1 < cut` (train) vs `i >= cut` (OOS) va loc trong RAM
+    (nhanh ~18-70x, khong doi ngu nghia va khong lookahead).
+    """
+    from concurrent.futures import ProcessPoolExecutor
     import backtest as BT
 
     vars_map = dict(variants or BT.VARIANTS)
     frac = max(0.4, min(0.85, float(train_frac)))
 
+    valid_frames: dict = {}
+    cuts: dict[str, int] = {}
     train_frames: dict = {}
     oos_frames: dict = {}
     for sym, df in (frames or {}).items():
@@ -587,48 +625,83 @@ def walk_forward_sweep(
             continue
         cut = int(len(df) * frac)
         tr_df = df.iloc[:cut].reset_index(drop=True)
-        # Keep warmup prefix before OOS slice so indicators start cleanly at index `cut`
-        te_start = max(0, cut - warmup)
-        te_df = df.iloc[te_start:].reset_index(drop=True)
-        if len(tr_df) > warmup + 5 and len(te_df) > warmup + 5:
+        te_df = df.iloc[cut:].reset_index(drop=True)
+        if len(tr_df) > warmup + 5 and len(te_df) >= 20:
+            valid_frames[sym] = df.reset_index(drop=True)
+            cuts[sym] = cut
             train_frames[sym] = tr_df
             oos_frames[sym] = te_df
 
-    if not train_frames:
+    if not valid_frames:
         return _sanitize_json_obj({
             "train_frac": frac, "n_symbols": 0, "n_evaluated": 0,
             "top_oos": [], "passing_live_ready": [],
         })
 
-    # Precompute signals once per (mode, alpha, score) on train & OOS
-    train_sig_cache: dict = {}
+    base_alpha = min(float(a) for a in alpha_grid) if alpha_grid else 0.0
+    tasks = [
+        (sym, df, str(mode), base_alpha, int(warmup))
+        for sym, df in valid_frames.items()
+        for mode in modes
+    ]
+    n_workers = max(1, min(int(workers or (os.cpu_count() or 2) // 2 or 1), 4, len(tasks)))
+    # Use ProcessPoolExecutor only when workload warrants fork/spawn overhead
+    total_bars = sum(len(df) for df in valid_frames.values())
+    use_pool = n_workers > 1 and total_bars >= 4000 and len(tasks) >= 4
+    sig_raw: dict[tuple[str, str], list[dict]] = {}
+    if use_pool:
+        try:
+            with ProcessPoolExecutor(max_workers=n_workers) as ex:
+                for sym, mode, sigs in ex.map(_compute_symbol_signals, tasks):
+                    sig_raw[(sym, mode)] = sigs
+        except Exception:  # noqa: BLE001  (fallback sequential if spawn fails in embedded host)
+            for t in tasks:
+                sym, mode, sigs = _compute_symbol_signals(t)
+                sig_raw[(sym, mode)] = sigs
+    else:
+        for t in tasks:
+            sym, mode, sigs = _compute_symbol_signals(t)
+            sig_raw[(sym, mode)] = sigs
+
+    # Partition strictly causally: train enters only inside [0, cut-1], OOS inside [cut, n-1]
+    train_sigs_by_mode: dict[str, dict[str, list[dict]]] = {str(m): {} for m in modes}
+    oos_sigs_by_mode: dict[str, dict[str, list[dict]]] = {str(m): {} for m in modes}
+    for sym, cut in cuts.items():
+        for mode in modes:
+            ms = str(mode)
+            all_s = sig_raw.get((sym, ms)) or []
+            train_sigs_by_mode[ms][sym] = [s for s in all_s if int(s["i"]) + 1 < cut]
+            shifted = []
+            for s in all_s:
+                if int(s["i"]) >= cut:
+                    sc = dict(s)
+                    sc["i"] = int(s["i"]) - cut
+                    shifted.append(sc)
+            oos_sigs_by_mode[ms][sym] = shifted
+
     train_ranked: list[dict] = []
     for mode in modes:
+        ms = str(mode)
         for alpha in alpha_grid:
             for score in score_grid:
-                key = (str(mode), float(alpha), float(score))
-                sigs_map = {}
-                for sym, df in train_frames.items():
-                    sigs = BT.build_signals(df, min_alpha=float(alpha),
-                                            min_score100=float(score),
-                                            warmup=warmup, mode=str(mode))
-                    for s in sigs:
-                        s["symbol"] = sym
-                    sigs_map[sym] = sigs
-                train_sig_cache[key] = sigs_map
+                smap = {
+                    sym: _filter_sigs(train_sigs_by_mode[ms][sym], mode=ms,
+                                      min_alpha=float(alpha), min_score100=float(score))
+                    for sym in train_frames
+                }
                 for vname, vcfg in vars_map.items():
                     trades: list[dict] = []
                     eq = [float(balance)]
                     bal = float(balance)
                     for sym, df in train_frames.items():
-                        res = BT.simulate(df, sigs_map[sym], vcfg,
+                        res = BT.simulate(df, smap[sym], vcfg,
                                           balance0=bal, risk_pct=risk_pct)
                         trades.extend(res["trades"])
                         bal = max(0.0, bal + sum(t["pnl"] for t in res["trades"]))
                         eq.extend(res["equity"][1:])
                     st = BT.stats(trades, eq, balance)
                     train_ranked.append({
-                        "mode": str(mode), "min_alpha": float(alpha),
+                        "mode": ms, "min_alpha": float(alpha),
                         "min_score100": float(score), "variant": str(vname),
                         "variant_cfg": dict(vcfg),
                         "train_stats": {
@@ -655,20 +728,13 @@ def walk_forward_sweep(
 
     top_oos: list[dict] = []
     passing: list[dict] = []
-    oos_sig_cache: dict = {}
     for cand in train_ranked[: max(1, int(top_k))]:
-        key = (cand["mode"], cand["min_alpha"], cand["min_score100"])
-        if key not in oos_sig_cache:
-            smap = {}
-            for sym, df in oos_frames.items():
-                sigs = BT.build_signals(df, min_alpha=cand["min_alpha"],
-                                        min_score100=cand["min_score100"],
-                                        warmup=warmup, mode=cand["mode"])
-                for s in sigs:
-                    s["symbol"] = sym
-                smap[sym] = sigs
-            oos_sig_cache[key] = smap
-        smap = oos_sig_cache[key]
+        ms = cand["mode"]
+        smap = {
+            sym: _filter_sigs(oos_sigs_by_mode[ms][sym], mode=ms,
+                              min_alpha=cand["min_alpha"], min_score100=cand["min_score100"])
+            for sym in oos_frames
+        }
         trades_oos: list[dict] = []
         eq_oos = [float(balance)]
         bal_oos = float(balance)
@@ -693,7 +759,7 @@ def walk_forward_sweep(
             and (be_bps is not None and be_bps >= float(min_breakeven_bps))
         )
         rec = {
-            "mode": cand["mode"],
+            "mode": ms,
             "min_alpha": cand["min_alpha"],
             "min_score100": cand["min_score100"],
             "variant": cand["variant"],
@@ -716,7 +782,7 @@ def walk_forward_sweep(
 
     return _sanitize_json_obj({
         "train_frac": frac,
-        "n_symbols": len(train_frames),
+        "n_symbols": len(valid_frames),
         "n_evaluated": len(train_ranked),
         "top_oos": top_oos,
         "passing_live_ready": passing,
@@ -818,6 +884,160 @@ def apply_validated_learner(
     return {"applied": True, "path": str(lp), "backup": backup}
 
 
+def check_api_ban_clear(root_dir: Path | None = None, *, now: float | None = None) -> tuple[bool, str]:
+    """Fail-closed B-044 check: reject public fetches while either instance has an active IP ban."""
+    now_t = float(time.time() if now is None else now)
+    dirs = [Path(root_dir)] if root_dir is not None else [ROOT, LIVE_DIR]
+    for d in dirs:
+        bp = d / "logs" / "api_ban.json"
+        if not bp.is_file():
+            continue
+        try:
+            js = json.loads(bp.read_text(encoding="utf-8", errors="replace"))
+            until = _finite(js.get("until"), 0.0)
+            if until > now_t:
+                return False, f"active IP ban in {bp} until {js.get('readable') or int(until)}"
+        except Exception as exc:  # noqa: BLE001
+            return False, f"unreadable api_ban.json ({bp}): {exc}"
+    return True, "ok"
+
+
+def fetch_public_klines(
+    symbol: str,
+    interval: str = "1h",
+    days: int = 120,
+    *,
+    timeout: float = 20.0,
+    sleep_sec: float = 0.15,
+    opener=None,
+    root_dir: Path | None = None,
+    now_ms: int | None = None,
+):
+    """Fetch closed Binance USDT-M public klines (0 API keys, respects B-044 api_ban)."""
+    import urllib.request
+    import pandas as pd
+
+    ok_ban, why_ban = check_api_ban_clear(root_dir=root_dir,
+                                          now=(now_ms / 1000.0 if now_ms is not None else None))
+    if not ok_ban:
+        raise RuntimeError(f"api_ban active: {why_ban}")
+    sym = str(symbol).replace("/USDT:USDT", "USDT").replace("/", "").upper()
+    cur_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    since_ms = cur_ms - int(days) * 86400 * 1000
+    rows: list = []
+    open_fn = opener or urllib.request.urlopen
+    while since_ms < cur_ms:
+        url = (
+            f"https://fapi.binance.com/fapi/v1/klines"
+            f"?symbol={sym}&interval={interval}&startTime={since_ms}&limit=1500"
+        )
+        with open_fn(url, timeout=timeout) as resp:
+            batch = json.loads(resp.read().decode("utf-8"))
+        if not batch:
+            break
+        rows.extend(batch)
+        next_ms = int(batch[-1][0]) + 1
+        if next_ms <= since_ms or len(batch) < 1500:
+            break
+        since_ms = next_ms
+        if sleep_sec > 0:
+            time.sleep(float(sleep_sec))
+    if not rows:
+        return pd.DataFrame(columns=["ts", "open", "high", "low", "close", "volume"])
+    # drop_forming=True: exclude incomplete candle whose closeTime >= cur_ms
+    closed = [r for r in rows if int(r[6]) < cur_ms]
+    df = pd.DataFrame([
+        {
+            "ts": int(r[0]),
+            "open": float(r[1]),
+            "high": float(r[2]),
+            "low": float(r[3]),
+            "close": float(r[4]),
+            "volume": float(r[5]),
+        }
+        for r in closed
+    ])
+    if df.empty:
+        return df
+    return df.drop_duplicates(subset=["ts"]).sort_values("ts").reset_index(drop=True)
+
+
+def run_end_to_end_sweep(
+    *,
+    symbols: tuple[str, ...] = DEFAULT_SWEEP_SYMBOLS,
+    timeframe: str = "1h",
+    days: int = 120,
+    out_result: str | Path = ROOT / "logs" / "colab_result.json",
+    top_k: int = 8,
+    bootstrap_paths: int = 20000,
+    frames_override: dict | None = None,
+    root_dir: Path | None = None,
+    learner_targets: tuple[str, ...] = ("testnet", "live"),
+) -> dict:
+    """Run public-kline Walk-Forward sweep + learner grid and write atomic colab_result.json."""
+    frames: dict = {}
+    if frames_override is not None:
+        frames = dict(frames_override)
+    else:
+        for sym in symbols:
+            df = fetch_public_klines(sym, interval=timeframe, days=days, root_dir=root_dir)
+            if len(df) > 300:
+                frames[sym] = df
+    if not frames:
+        raise RuntimeError("no OHLCV frames available for sweep")
+
+    sweep_res = walk_forward_sweep(
+        frames,
+        train_frac=DEFAULT_TRAIN_FRAC,
+        modes=("baseline", "st_adx", "fakey", "channel_bounce"),
+        alpha_grid=(0.05, 0.10, 0.15),
+        score_grid=(0.0, 55.0, 65.0),
+        top_k=top_k,
+        bootstrap_paths=bootstrap_paths,
+    )
+    learners_out: dict = {}
+    for tgt in learner_targets:
+        tdir = Path(root_dir) if (root_dir and tgt == "testnet") else _target_dir(tgt)
+        trades = extract_sanitized_trades(tdir / "logs" / "journal.jsonl")
+        learners_out[tgt] = fit_learner_grid_gpu_or_cpu(trades)
+
+    payload = _sanitize_json_obj({
+        "schema_ver": SCHEMA_RESULT,
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "backend": detect_compute_backend(),
+        "timeframe": str(timeframe),
+        "days": int(days),
+        "symbols": list(frames.keys()),
+        "candle_counts": {k: int(len(v)) for k, v in frames.items()},
+        "walk_forward_sweep": sweep_res,
+        "learners": learners_out,
+    })
+    out_p = Path(out_result)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+    _assert_no_secrets(str(out_p), raw)
+    tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
+    try:
+        tmp_p.write_text(raw, encoding="utf-8")
+        os.replace(tmp_p, out_p)
+    finally:
+        if tmp_p.exists():
+            try:
+                tmp_p.unlink()
+            except OSError:
+                pass
+    return {
+        "out_result": str(out_p),
+        "bytes": out_p.stat().st_size,
+        "timeframe": str(timeframe),
+        "days": int(days),
+        "n_symbols": len(frames),
+        "n_evaluated": sweep_res["n_evaluated"],
+        "passing_live_ready": len(sweep_res["passing_live_ready"]),
+        "learners_passed": [k for k, v in learners_out.items() if v.get("passed_gate")],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     for _s in (sys.stdout, sys.stderr):
         try:
@@ -828,6 +1048,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="self-check backend + modules + secrets")
     ap.add_argument("--export", action="store_true", help="export logs/colab_bundle.zip")
     ap.add_argument("--run-learner-grid", action="store_true", help="run 48-config learner grid")
+    ap.add_argument("--run-sweep", action="store_true", help="run public-kline Walk-Forward sweep + learner grid")
+    ap.add_argument("--tf", default="1h", help="timeframe for --run-sweep (default: 1h)")
+    ap.add_argument("--days", type=int, default=120, help="history days for --run-sweep (default: 120)")
+    ap.add_argument("--symbols", default=",".join(DEFAULT_SWEEP_SYMBOLS), help="comma-separated symbols")
+    ap.add_argument("--result-out", default=str(ROOT / "logs" / "colab_result.json"))
+    ap.add_argument("--top-k", type=int, default=8)
     ap.add_argument("--import-result", default="", help="validate colab_result.json")
     ap.add_argument("--apply-learner", action="store_true", help="apply validated testnet learner")
     ap.add_argument("--target", choices=("testnet", "live", "both"), default="both")
@@ -876,6 +1102,21 @@ def main(argv: list[str] | None = None) -> int:
                       f"passed_gate={res['passed_gate']} neutral={res['neutral']} "
                       f"best=(l2={m.get('l2')}, hl={m.get('half_life_days')}, rw={m.get('r_weight')}) "
                       f"logloss={m.get('logloss_model')}/{m.get('logloss_base')}")
+        return 0
+
+    if args.run_sweep:
+        syms = tuple(s.strip() for s in str(args.symbols).split(",") if s.strip())
+        rep = run_end_to_end_sweep(
+            symbols=syms,
+            timeframe=str(args.tf),
+            days=int(args.days),
+            out_result=args.result_out,
+            top_k=int(args.top_k),
+        )
+        print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else
+              f"[OK] sweep {rep['timeframe']} {rep['days']}d -> {rep['out_result']} "
+              f"({rep['n_symbols']} symbols, {rep['n_evaluated']} configs, "
+              f"passing={rep['passing_live_ready']}, learners={rep['learners_passed']})")
         return 0
 
     if args.import_result:

@@ -255,6 +255,26 @@ class TestGeminiCouncilRoutingAndTools(unittest.TestCase):
         self.assertEqual(code2, "AUTH")
         self.assertNotIn("AIzaSySecret", info2)
 
+    def test_provider_probe_antigravity(self):
+        class _OkAgy:
+            def complete(self, s, u, timeout=60.0):
+                return {"text": '```json\n{"action":"ALLOW","confidence":0.6,"reasons":["ok"],"risk_flags":[]}\n```'}
+
+        mid, code, _secs, info = provider_probe.probe_antigravity(
+            "gemini-4-hydrogen-low", provider=_OkAgy()
+        )
+        self.assertEqual((mid, code), ("gemini-4-hydrogen-low", "OK"))
+        self.assertIn("parse=ok", info)
+
+        class _TimeoutAgy:
+            def complete(self, s, u, timeout=60.0):
+                raise RuntimeError("timed out after 60s")
+
+        _m2, code2, _s2, _i2 = provider_probe.probe_antigravity(
+            "gemini-4-hydrogen-low", provider=_TimeoutAgy()
+        )
+        self.assertEqual(code2, "ERR")
+
 
 if __name__ == "__main__":
     unittest.main()

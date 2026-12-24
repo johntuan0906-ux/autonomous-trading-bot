@@ -147,6 +147,40 @@ def probe_gemini(model: str, *, timeout: float = 45.0, provider=None,
         return (model, code, "%.1fs" % (time.time() - t0), msg[:120])
 
 
+def probe_antigravity(model: str, *, timeout: float = 60.0, provider=None,
+                      env: dict | None = None) -> tuple:
+    """Probe Antigravity CLI (`agy`) route with a deterministic JSON council vote prompt."""
+    import os
+    from agents import (
+        AntigravityCliProvider,
+        _redact_secrets,
+        classify_provider_error,
+        parse_decision,
+    )
+    e = env if env is not None else os.environ
+    t0 = time.time()
+    bin_path = str(e.get("AGENT_ANTIGRAVITY_BIN", "agy") or "agy").strip()
+    sys_prompt = ("You are a deterministic trading council reviewer. "
+                  "Reply ONLY with valid JSON matching the schema.")
+    usr_prompt = ('Return exactly: {"action":"ALLOW","confidence":0.6,'
+                  '"reasons":["ok"],"risk_flags":[]}')
+    try:
+        p = provider or AntigravityCliProvider(model=model, bin_path=bin_path)
+        res = p.complete(sys_prompt, usr_prompt, timeout=timeout)
+        txt = str((res or {}).get("text") or "").strip()
+        dec = parse_decision(txt)
+        code = "OK" if dec.get("parse") == "ok" else "ERR"
+        info = _redact_secrets(
+            "parse=%s action=%s conf=%s | %s"
+            % (dec.get("parse"), dec.get("action"), dec.get("confidence"),
+               txt.replace("\n", " ")[:80]))
+        return (model, code, "%.1fs" % (time.time() - t0), info)
+    except Exception as ex:  # noqa: BLE001
+        msg = _redact_secrets(str(ex)).replace("\n", " ")
+        code = classify_provider_error(1, msg)
+        return (model, code, "%.1fs" % (time.time() - t0), msg[:120])
+
+
 def main(argv: list | None = None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
     if "--copilot" in argv:
@@ -204,7 +238,21 @@ def main(argv: list | None = None) -> int:
         print("\nGemini API (%d/%d OK) sau %.1fs. `AUTH` = thieu/sai GEMINI_API_KEY; "
               "`PAYMENT`/`QUOTA` = het credit/han muc." % (ok, len(models), time.time() - t0))
         return 0 if ok else 1
-    print("Dung: --copilot <model,...> [--no-cache] [--candidates] | --qwen [model ...] | --gemini [model ...]")
+    if "--antigravity" in argv:
+        argv.remove("--antigravity")
+        import os
+        raw = argv or [os.environ.get("AGENT_COUNCIL_ANTIGRAVITY", "") or "gemini-4-hydrogen-low"]
+        models = [m.strip() for item in raw for m in str(item).split(",") if m.strip()]
+        t0 = time.time()
+        ok = 0
+        for mid in models:
+            m, code, secs, info = probe_antigravity(mid)
+            print("%-28s -> %-12s %-6s %s" % (m, code, secs, info))
+            if code == "OK":
+                ok += 1
+        print("\nAntigravity CLI (%d/%d OK) sau %.1fs." % (ok, len(models), time.time() - t0))
+        return 0 if ok else 1
+    print("Dung: --copilot <model,...> [--no-cache] [--candidates] | --qwen [model ...] | --gemini [model ...] | --antigravity [model ...]")
     return 2
 
 

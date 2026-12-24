@@ -722,6 +722,55 @@ class TestColabQuantPack(unittest.TestCase):
             max_open = max(max_open, cur_open)
         self.assertLessEqual(max_open, 2)
 
+    def test_embed_bundle_in_notebook_self_contained_and_secret_free(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "logs").mkdir()
+            (root / "logs" / "journal.jsonl").write_text("", encoding="utf-8")
+            for rel in CQP.BUNDLE_MODULES + CQP.BUNDLE_DATA_FILES:
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes((ROOT / rel).read_bytes())
+            bpath = root / "logs" / "colab_bundle.zip"
+            CQP.export_bundle(bpath, target="testnet", root_dir=root)
+            nb_copy = root / "colab_gpu_quant_sweep.ipynb"
+            nb_copy.write_bytes((ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb").read_bytes())
+
+            rep1 = CQP.embed_bundle_in_notebook(bpath, nb_copy)
+            rep2 = CQP.embed_bundle_in_notebook(bpath, nb_copy)
+            self.assertEqual(rep1["n_cells"], rep2["n_cells"])
+            self.assertEqual(rep1["bundle_sha16"], rep2["bundle_sha16"])
+
+            raw_nb = nb_copy.read_text(encoding="utf-8")
+            self.assertEqual(CQP.scan_text_for_secrets(raw_nb), [])
+            nb = json.loads(raw_nb)
+            self.assertEqual(nb.get("nbformat"), 4)
+            code_cells = [c for c in nb["cells"] if c.get("cell_type") == "code"]
+            for idx, cell in enumerate(code_cells):
+                compile("".join(cell.get("source") or []), f"embedded_cell_{idx}", "exec")
+
+            # Simulate clean remote directory with no repo files and run embedded cell
+            emb_cell = next(c for c in nb["cells"] if c.get("id") == CQP.EMBEDDED_BUNDLE_TAG)
+            with tempfile.TemporaryDirectory() as remote_td:
+                remote_dir = Path(remote_td) / "remote_empty"
+                remote_dir.mkdir()
+                old_cwd = os.getcwd()
+                try:
+                    os.chdir(remote_dir)
+                    ns: dict = {}
+                    exec("".join(emb_cell["source"]), ns)
+                finally:
+                    os.chdir(old_cwd)
+                mat_zip = remote_dir / "colab_work" / "colab_bundle.zip"
+                self.assertTrue(mat_zip.is_file())
+                with zipfile.ZipFile(mat_zip, "r") as zf:
+                    names = set(zf.namelist())
+                    self.assertIn("entry_model.py", names)
+                    self.assertIn("scorecard/entry_scorecard.json", names)
+                    self.assertIn("tools/colab_quant_pack.py", names)
+
 
 if __name__ == "__main__":
     unittest.main()

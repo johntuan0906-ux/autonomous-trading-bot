@@ -279,6 +279,118 @@ def export_bundle(
     }
 
 
+EMBEDDED_BUNDLE_TAG = "atb-embedded-bundle"
+
+
+def embed_bundle_in_notebook(
+    bundle_zip: str | Path = ROOT / "logs" / "colab_bundle.zip",
+    notebook_path: str | Path = ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb",
+) -> dict:
+    """Nhung bundle zip sach (hex [0-9a-f], 0 secret) truc tiep vao notebook de 1-click Run All tren Colab."""
+    bpath = Path(bundle_zip)
+    npath = Path(notebook_path)
+    if not bpath.is_file():
+        raise FileNotFoundError(f"bundle zip not found: {bpath}")
+    if not npath.is_file():
+        raise FileNotFoundError(f"notebook not found: {npath}")
+
+    zip_bytes = bpath.read_bytes()
+    with zipfile.ZipFile(bpath, "r") as zf:
+        names = zf.namelist()
+        if any(".env" in n.lower() for n in names):
+            raise ValueError("refused: .env entry found inside bundle zip")
+        for n in names:
+            _assert_no_secrets(f"bundle:{n}", zf.read(n).decode("utf-8", errors="replace"))
+
+    hex_str = zip_bytes.hex()
+    sha_hex = _sha256_bytes(zip_bytes)[:16]
+    wrapped = [hex_str[i : i + 100] + "\n" for i in range(0, len(hex_str), 100)]
+
+    cell_lines = [
+        "# Auto-embedded sanitized bundle (hex [0-9a-f], 0 secrets, no upload needed on Colab).\n",
+        "from pathlib import Path as _ATBPath\n",
+        "import hashlib as _atb_hashlib\n",
+        f"EMBEDDED_BUNDLE_SHA16 = {sha_hex!r}\n",
+        'EMBEDDED_BUNDLE_HEX = (\n',
+    ]
+    for line in wrapped:
+        cell_lines.append(f"    {line.strip()!r}\n")
+    cell_lines.extend([
+        ")\n",
+        "_atb_target = _ATBPath('/content/colab_bundle.zip') if _ATBPath('/content').exists() else (\n",
+        "    _ATBPath.cwd() / 'colab_work' / 'colab_bundle.zip'\n",
+        ")\n",
+        "if not _atb_target.is_file() and (\n",
+        "    _ATBPath('/content').exists() or not (_ATBPath('logs/colab_bundle.zip').is_file() or _ATBPath('../logs/colab_bundle.zip').is_file())\n",
+        "):\n",
+        "    _atb_raw = bytes.fromhex(EMBEDDED_BUNDLE_HEX)\n",
+        "    assert _atb_hashlib.sha256(_atb_raw).hexdigest()[:16] == EMBEDDED_BUNDLE_SHA16, 'embedded bundle sha mismatch'\n",
+        "    _atb_target.parent.mkdir(parents=True, exist_ok=True)\n",
+        "    _atb_target.write_bytes(_atb_raw)\n",
+        "    print(f'[OK] Materialized embedded bundle -> {_atb_target} ({len(_atb_raw)} bytes, sha16={EMBEDDED_BUNDLE_SHA16})')\n",
+        "elif _atb_target.is_file():\n",
+        "    print(f'[OK] Bundle already present at {_atb_target}')\n",
+        "else:\n",
+        "    print('[OK] Using local workspace bundle/repo directly')\n",
+    ])
+    embedded_cell = {
+        "cell_type": "code",
+        "execution_count": None,
+        "id": EMBEDDED_BUNDLE_TAG,
+        "metadata": {
+            "jupyter": {"source_hidden": True},
+            "tags": [EMBEDDED_BUNDLE_TAG],
+        },
+        "outputs": [],
+        "source": cell_lines,
+    }
+
+    nb = json.loads(npath.read_text(encoding="utf-8"))
+    cells = list(nb.get("cells") or [])
+    existing_idx = next(
+        (
+            i for i, c in enumerate(cells)
+            if c.get("id") == EMBEDDED_BUNDLE_TAG
+            or EMBEDDED_BUNDLE_TAG in ((c.get("metadata") or {}).get("tags") or [])
+        ),
+        None,
+    )
+    if existing_idx is not None:
+        cells[existing_idx] = embedded_cell
+    else:
+        insert_idx = next(
+            (
+                i for i, c in enumerate(cells)
+                if c.get("cell_type") == "code"
+                and "BUNDLE_CANDIDATES" in "".join(c.get("source") or [])
+            ),
+            1,
+        )
+        cells.insert(insert_idx, embedded_cell)
+    nb["cells"] = cells
+
+    raw_nb = json.dumps(_sanitize_json_obj(nb), ensure_ascii=False, indent=1, allow_nan=False)
+    _assert_no_secrets(str(npath), raw_nb)
+    tmp_p = npath.with_suffix(npath.suffix + ".tmp")
+    try:
+        tmp_p.write_text(raw_nb, encoding="utf-8")
+        os.replace(tmp_p, npath)
+    finally:
+        if tmp_p.exists():
+            try:
+                tmp_p.unlink()
+            except OSError:
+                pass
+
+    return {
+        "notebook_path": str(npath),
+        "bundle_bytes": len(zip_bytes),
+        "bundle_sha16": sha_hex,
+        "notebook_bytes": npath.stat().st_size,
+        "n_cells": len(cells),
+    }
+
+
 def detect_compute_backend() -> dict:
     """Phat hien GPU CUDA (PyTorch) hoac CPU fallback."""
     try:
@@ -2302,6 +2414,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Colab GPU quant bundle & OOS validator")
     ap.add_argument("--check", action="store_true", help="self-check backend + modules + secrets")
     ap.add_argument("--export", action="store_true", help="export logs/colab_bundle.zip")
+    ap.add_argument("--embed-notebook", action="store_true", help="embed clean hex bundle into colab_gpu_quant_sweep.ipynb (zero-upload Run All)")
     ap.add_argument("--run-learner-grid", action="store_true", help="run 48-config learner grid")
     ap.add_argument("--run-sweep", action="store_true", help="run public-kline Walk-Forward sweep + learner grid")
     ap.add_argument("--run-testnet-replay", action="store_true", help="run causal 15m TESTNET live_ready replay via Vision 8-col loader")
@@ -2348,9 +2461,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.export:
         rep = export_bundle(args.out, target=args.target,
                             csv_dir=(args.csv_dir or None))
+        if args.embed_notebook:
+            rep["embedded"] = embed_bundle_in_notebook(args.out)
         print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
               f"[OK] exported {rep['zip_path']} ({rep['bytes']} bytes, {rep['n_files']} files, "
-              f"code={rep['code_sha256']}, trades={rep['trade_counts']})")
+              f"code={rep['code_sha256']}, trades={rep['trade_counts']})"
+              + (f" + embedded sha16={rep['embedded']['bundle_sha16']}" if "embedded" in rep else ""))
+        return 0
+
+    if args.embed_notebook:
+        rep = embed_bundle_in_notebook(args.out)
+        print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
+              f"[OK] embedded {args.out} into {rep['notebook_path']} "
+              f"({rep['bundle_bytes']} bytes, sha16={rep['bundle_sha16']}, nb={rep['notebook_bytes']} bytes)")
         return 0
 
     if args.run_learner_grid:

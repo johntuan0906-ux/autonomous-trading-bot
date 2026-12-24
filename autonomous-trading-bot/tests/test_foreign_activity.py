@@ -81,7 +81,7 @@ class TestVongQuet(unittest.TestCase):
                     max_total_risk_pct=2.0, risk_per_trade_pct=0.4, sl_atr_mult=6.0, tp_atr_mult=12.0,
                     max_atr_pct=0.02, scan_batch=0, scan_warmup_sec=0, trend_quality_gate=False,
                     chase_gate=False, strategy_gate=False, econ_event_gate=False, max_fee_ratio=0.0,
-                    adopt_external_positions=False, min_alpha_score=0.05,
+                    adopt_external_positions=False, min_alpha_score=0.05, entry_scorecard="off",
                     entries_pause_path=os.path.join(tempfile.mkdtemp(), "none.json"))
         for k, v in over.items():
             object.__setattr__(cfg, k, v)

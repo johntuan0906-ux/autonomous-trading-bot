@@ -463,8 +463,10 @@ def liquidity_sweep(df: pd.DataFrame) -> dict:
         c = df["close"].values
         if len(c) < 22:
             return {"swept": None, "bias": 0.0}
-        prev_h = float(max(h[-21:-1]))
-        prev_l = float(min(l[-21:-1]))
+        # (B-102) 20 nen TRUOC nen quet. Ban cu gom ca nen quet (`[-21:-1]`) nen no khong bao gio
+        # vuot duoc dinh cua chinh no ⇒ 0/960 lan bat, strategy C chua tung xuat hien.
+        prev_h = float(max(h[-22:-2]))
+        prev_l = float(min(l[-22:-2]))
         swept_h = bool(h[-2] > prev_h and c[-1] < prev_h)  # quet buy-side roi quay dau
         swept_l = bool(l[-2] < prev_l and c[-1] > prev_l)
         if swept_h and not swept_l:
@@ -624,6 +626,12 @@ def _clamp(x: float, lo: float = -1.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, x))
 
 
+def _sig(x: float) -> float:
+    """Lam tron 10 chu so CO NGHIA (B-103). Lam tron 6 chu so sau dau phay lam sai ATR toi 13,5% o
+    coin gia ~0,0004 (BOME) ⇒ SL/TP va khoi luong lenh sai theo."""
+    return float("%.10g" % float(x))
+
+
 def technical_score(df: pd.DataFrame, atr_period: int = 14) -> dict:
     """Return dict(score, rsi, ema_fast, ema_slow, macd_hist, atr, atr_pct, close).
 
@@ -709,8 +717,8 @@ def technical_score(df: pd.DataFrame, atr_period: int = 14) -> dict:
     sweep_c = 0.0
     # sweep nguoc huong ky thuat = dung lai (fake BOS); thuan huong = cong them
     if sw.get("swept"):
-        sb = float(sw.get("bias", 0.0))
-        sweep_c = 0.08 if (sb > 0) == (score > 0) else -0.08
+        # (B-102) quet DAY (bias > 0) cong diem, quet DINH tru diem — ban cu dao dau khi score am
+        sweep_c = 0.08 if float(sw.get("bias", 0.0)) > 0 else -0.08
         score = _clamp(score + sweep_c)
     lz = liquidity_zones(df)
     st_ind = supertrend(df)
@@ -720,10 +728,10 @@ def technical_score(df: pd.DataFrame, atr_period: int = 14) -> dict:
     return {
         "score": round(score, 4),
         "rsi": round(rsi_v, 2),
-        "ema50": round(float(ema50), 6),
-        "ema200": round(float(ema200), 6),
-        "macd_hist": round(hist_v, 6),
-        "atr": round(atr_v, 6),
+        "ema50": _sig(ema50),
+        "ema200": _sig(ema200),
+        "macd_hist": _sig(hist_v),
+        "atr": _sig(atr_v),
         "atr_pct": round(atr_pct, 6),
         "close": price,
         "rsi_overbought": bool(rsi_overbought),
@@ -736,7 +744,7 @@ def technical_score(df: pd.DataFrame, atr_period: int = 14) -> dict:
         "near_sr": sr.get("near"),
         "pattern": cs.get("pattern"),
         "pattern_bias": cs.get("bias"),
-        "vwap": None if vw is None or vw != vw else round(float(vw), 6),
+        "vwap": None if vw is None or vw != vw else _sig(vw),
         "above_vwap": bool(vw is not None and vw == vw and price > vw),
         "sweep": sw.get("swept"), "sweep_bias": sw.get("bias"),
         "eq_high": lz.get("eq_high"), "eq_low": lz.get("eq_low"),

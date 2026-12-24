@@ -46,6 +46,7 @@ pythonw run_forever.py   # supervisor: tự restart khi crash, không hiện c�
 | `config.py` | Cấu hình từ `.env`, validate R:R ≥ 1:2 |
 | `indicators.py` | EMA/RSI/MACD/ATR + `technical_score` ∈ [-1,+1] |
 | `sentiment.py` | CryptoPanic + RSS (CoinDesk/CT/Fed) + VADER/LLM → [-1,+1] |
+| `entry_model.py` | Bảng điểm vào lệnh: 46 đại lượng cùng chấm, trọng số học từ nến thật (`tools/scorecard_train.py`) |
 | `ranking.py` | Composite alpha + xếp hạng + `sentiment_veto` |
 | `risk.py` | `atr_levels`, `position_size`, `KillSwitch` |
 | `portfolio.py` | Chặn trùng symbol, Single Best Setup |
@@ -66,8 +67,9 @@ pythonw run_forever.py   # supervisor: tự restart khi crash, không hiện c�
 2. **Score tin tức**: trung bình VADER headlines CryptoPanic+RSS (FED/CoinDesk...), cache 5 phút.
 3. **Alpha** = 0.80·tech + 0.20·sent. Cặp đạt `MIN_ALPHA_SCORE` (0.05) và hơn cặp kế ≥ `MIN_EDGE` (0.05) được mở (tối đa `MAX_POSITIONS`=4).
 4. **Veto**: sentiment ≤ -0.5 chặn LONG (FUD vĩ mô), ≥ +0.5 chặn SHORT (stimulus); tin "urgent" (>20 bài) cũng chặn.
-5. **Overlap**: đã có vị thế symbol đó → chặn; cooldown 60s giữa 2 lệnh cùng symbol.
-6. **Risk**: SL/TP từ ATR, size = risk% / |entry-SL|; kill-switch khi lỗ ngày ≥2%, ATR% ≥2% hoặc ≥5 lỗi API liên tiếp.
+5. **Bảng điểm** (`ENTRY_SCORECARD=enforce`): qua hết các cửa trên, 46 đại lượng kỹ thuật, thị trường chung và BTC cùng chấm điểm; chỉ vào khi chiều đang xét hơn chiều ngược lại và nằm trong top `ENTRY_SCORECARD_TOP_PCT`% (20). Thiếu dữ liệu thì không vào. Nến phân tích là nến sàn thật kể cả khi giao dịch trên testnet.
+6. **Overlap**: đã có vị thế symbol đó → chặn; cooldown 60s giữa 2 lệnh cùng symbol.
+7. **Risk**: SL/TP từ ATR, size = risk% / |entry-SL|; kill-switch khi lỗ ngày ≥2%, ATR% ≥2% hoặc ≥5 lỗi API liên tiếp.
 
 ## 5. Test
 

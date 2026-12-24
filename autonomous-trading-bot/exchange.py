@@ -12,6 +12,8 @@ import time
 
 import pandas as pd
 
+import entry_model
+
 
 def request_ip_from_error(msg: str) -> str:
     """IP mà Binance THẤY khi trả lỗi -2015 (rỗng nếu Binance không nêu).
@@ -350,6 +352,53 @@ class BinanceFutures:
         except Exception:  # noqa: BLE001
             pass
         return df.copy()
+
+    def signal_klines(self, symbol: str) -> dict:
+        """(B-099) Nen 15m cua san THAT kem khoi luong mua chu dong — CHI de phan tich.
+
+        Vi sao: tren TESTNET `fetch_ohlcv` doc nen cua san DEMO, noi khoi luong khong lien quan gi
+        thi truong that (do 24/12: ALT demo 0,115 lan trung binh, that 8,651) va rau nen lech toi
+        3,7% ⇒ volume/VWAP/VWMA/mau nen la nhieu. Lenh van khop tren san demo; chi TIN HIEU doc
+        tu san that. Lay day du 1 lan (weight 10), sau do chi ghep phan duoi (weight 1).
+        """
+        if self._public is None:
+            raise RuntimeError("khong co ccxt / mang")
+        ent = self.__dict__.setdefault("_kl_cache", {}).setdefault(
+            symbol, {"k": None, "at": 0.0, "err": "", "err_at": 0.0})
+        now = time.time()
+        if ent["err"] and now - ent["err_at"] < 120.0:
+            raise RuntimeError("nen that %s vua loi (cho 120s): %s" % (symbol, ent["err"]))
+        if ent["k"] is not None and now - ent["at"] < 45.0:
+            return ent["k"]
+
+        def get(n: int) -> dict:
+            rows = self._public.fapiPublicGetKlines(
+                {"symbol": symbol.split(":")[0].replace("/", ""), "interval": "15m", "limit": n})
+            return entry_model.parse_klines(rows, now * 1000.0)
+
+        try:
+            k = None
+            if ent["k"] is not None:
+                miss = int((now * 1000.0 - ent["k"]["ts"][-1]) // entry_model.BAR_MS) + 2
+                if miss < entry_model.FULL_BARS:
+                    k = entry_model.merge_klines(ent["k"], get(miss))
+            if k is None:                      # lan dau, hoac bo lau qua / chuoi bi ho
+                k = get(entry_model.FULL_BARS)
+            if not len(k["ts"]):
+                raise ValueError("san khong tra nen nao")
+        except Exception as e:  # noqa: BLE001
+            ent["err"], ent["err_at"] = str(e)[:160] or type(e).__name__, now
+            raise
+        ent["k"], ent["at"], ent["err"] = k, now, ""
+        _nghi = throttle_seconds(weight_used(getattr(self._public, "last_response_headers", None)))
+        if _nghi > 0:                          # cung luat voi `fetch_ohlcv` (B-062)
+            time.sleep(_nghi)
+        return k
+
+    def klines_cached(self) -> dict:
+        """{cap: nen that dang co trong bo nho} — khong goi san."""
+        return {s: e["k"] for s, e in list(getattr(self, "_kl_cache", {}).items())
+                if e["k"] is not None}
 
     def last_price(self, symbol: str) -> float:
         src = self._client if self._client is not None else self._public

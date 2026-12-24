@@ -28,8 +28,9 @@ from agents import (COUNCIL_ROLES, AgentLayer, council_decision,               #
 from config import Settings
 from derivatives import derivatives_guard, fetch_liquidations, fetch_oi_funding
 from exchange import BinanceFutures, classify_error
-from indicators import (liquidity_sweep, market_regime, mtf_trend, retest_ok,
-                        technical_score, trend_quality_gate, vwap)
+import entry_model
+from indicators import (liquidity_sweep, market_regime, mtf_trend, resample_ohlcv, retest_ok,
+                        technical_score, to_epoch_ms, trend_quality_gate, vwap)
 from journal import log_trade
 import journal
 from live_guard import enforce as live_guard_enforce
@@ -438,6 +439,114 @@ def _rearm_missing(bot, log, *, every_sec: float | None = None) -> list:
     return done
 
 
+def signal_klines(ex, cfg, sym: str) -> dict | None:
+    """(B-099) Nen san THAT de phan tich; None = dung `fetch_ohlcv` nhu cu (tat, khung khac 15m,
+    hoac san gia lap trong test khong co ham nay)."""
+    fn = getattr(ex, "signal_klines", None)
+    if (not callable(fn) or str(getattr(cfg, "signal_candles", "real")) != "real"
+            or str(getattr(cfg, "timeframe", "")) != "15m"):
+        return None
+    k = fn(sym)
+    return k if isinstance(k, dict) else None
+
+
+def btc_frames(ex, cfg) -> tuple:
+    """(nen 1h cua BTC, boi canh BTC cho bang diem).
+
+    (B-100) Phai co >= 60 nen 1h DA DONG. Ban cu xin dung 60, bo nen dang chay con 59 ⇒
+    `technical_score` nem loi, bi nuot im lang ⇒ tu 15/11 regime BTC luon 0 va chot bien dong
+    cua kill-switch (doc ATR% cua BTC) khong con chay.
+    """
+    k = signal_klines(ex, cfg, "BTC/USDT:USDT")
+    if k is None:
+        return ex.fetch_ohlcv("BTC/USDT:USDT", "1h", 120), None
+    return (resample_ohlcv(entry_model.frame(k), "1h", base_tf="15m"), entry_model.btc_context(k))
+
+
+def warm_market(bot, cfg, syms) -> dict:
+    """% tang cua MOI cap — bang diem can trung vi toan thi truong, khong chi cap dang xet.
+
+    Vong quet chi doc `SCAN_BATCH` cap, nen luc moi khoi dong moi vong lay them toi da 3 dot
+    (~36 cap): du du lieu sau vai vong ma khong don 150 request vao mot luc.
+    """
+    have = bot.exchange.klines_cached()
+    lack = [s for s in syms if s not in have][:3 * max(int(getattr(cfg, "scan_batch", 0) or 0), 12)]
+    if lack:
+        pool = _fut.ThreadPoolExecutor(max_workers=max(1, int(os.getenv("SCAN_WORKERS", "16") or 16)))
+        try:
+            _fut.wait([pool.submit(bot.exchange.signal_klines, s) for s in lack],
+                      timeout=float(cfg.round_timeout_sec))
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        have = bot.exchange.klines_cached()
+    return entry_model.market_context({s: have[s] for s in syms if s in have},
+                                      time.time() * 1000.0, total=len(syms))
+
+
+_CARD: dict = {}      # duong dan -> (mtime, bang diem)
+
+
+def load_scorecard(cfg) -> dict:
+    """Bang diem (doc lai khi file doi). Canh bao neu bang hoc voi SL/TP khac cau hinh dang chay."""
+    path = Path(str(cfg.entry_scorecard_path))
+    path = path if path.is_absolute() else Path(__file__).resolve().parent / path
+    mt = path.stat().st_mtime
+    if _CARD.get(path, (None,))[0] != mt:
+        card = entry_model.load_card(path)
+        _CARD[path] = (mt, card)
+        o, oos = card["outcome"], card.get("out_of_sample") or {}
+        log.info("BANG DIEM: hoc %s tu %s diem / %s cap; cham ngoai mau %+.3fR moi lenh duoc dong y",
+                 card.get("trained_at"), card["data"]["points"], card["data"]["pairs"],
+                 float(oos.get("er_agree") or 0.0))
+        if (abs(float(o["sl_atr_mult"]) - float(cfg.sl_atr_mult)) > 1e-9
+                or abs(float(o["tp_atr_mult"]) - float(cfg.tp_atr_mult)) > 1e-9):
+            log.warning("BANG DIEM hoc voi SL %s / TP %s ATR nhung bot dang dung %s / %s — can hoc lai "
+                        "(`tools/scorecard_train.py`)", o["sl_atr_mult"], o["tp_atr_mult"],
+                        cfg.sl_atr_mult, cfg.tp_atr_mult)
+    return _CARD[path][1]
+
+
+def scorecard_gate(cfg, kl, direction: str, mkt, btc) -> dict:
+    """(B-099) Moi chi bao cung cham diem; `enforce` ma khong dong y (hoac THIEU DU LIEU) thi chan."""
+    mode = str(getattr(cfg, "entry_scorecard", "off") or "off")
+    if mode not in ("shadow", "enforce"):
+        return {"block": False, "reason": "", "info": {}}
+    try:
+        card = load_scorecard(cfg)
+        if kl is None or btc is None:
+            raise LookupError("khong co nen san that")
+        if len(kl["ts"]) < entry_model.MIN_BARS:
+            raise LookupError("cap moi niem yet, moi co %d/%d nen" % (len(kl["ts"]), entry_model.MIN_BARS))
+        late = time.time() * 1000.0 - entry_model.BAR_MS - min(int(kl["ts"][-1]), int(btc["ts"][-1]))
+        if late > entry_model.HOUR_MS:
+            raise LookupError("nen cua cap nay hoac cua BTC da cu %.0f phut" % (late / 60000.0))
+        if not (mkt or {}).get("ok"):
+            raise LookupError("dang gom du lieu toan thi truong (%s/%s cap)"
+                              % ((mkt or {}).get("n", 0), (mkt or {}).get("need", "?")))
+        row = entry_model.last_row(entry_model.features(kl, btc, mkt))
+        out = entry_model.decide(card, entry_model.score(card, row), direction,
+                                 float(cfg.entry_scorecard_top_pct))
+    except Exception as e:  # noqa: BLE001
+        out = {"block": True, "reason": "bang diem chua cham duoc: %s" % str(e)[:120], "info": {}}
+    return out if mode == "enforce" else dict(out, block=False)
+
+
+def order_price(ex, cfg, sym: str, ref: float, real: bool) -> tuple:
+    """(gia dat SL/TP, ly do bo qua). Tin hieu doc san that nhung lenh khop tren DEMO ⇒ lay gia demo;
+    hai gia lech nhau qua `SIGNAL_MAX_DEV_PCT` thi bo qua cap do."""
+    if not real or getattr(cfg, "dry_run", True) or not bool(getattr(ex, "testnet", False)):
+        return ref, ""
+    try:
+        px = float(ex.last_price(sym))
+    except Exception as e:  # noqa: BLE001
+        return ref, "khong doc duoc gia san demo: %s" % str(e)[:90]
+    lim = float(getattr(cfg, "signal_max_dev_pct", 1.0) or 0.0)
+    dev = 100.0 * abs(px / ref - 1.0)
+    if not (px > 0 and dev <= lim):                       # NaN cung phai bi chan
+        return ref, "gia san demo %s lech gia that %s: %.2f%% > %.2f%%" % (px, ref, dev, lim)
+    return px, ""
+
+
 def _fetch_one(args):
     """Fetch 1 cap: ohlcv + tech + mtf + deriv + liq. Chay song song 4 cap.
 
@@ -450,7 +559,9 @@ def _fetch_one(args):
     cfg = bot.cfg
     out: dict = {"sym": sym}
     try:
-        out["df"] = bot.exchange.fetch_ohlcv(sym, cfg.timeframe, cfg.ohlcv_limit)
+        out["kl"] = signal_klines(bot.exchange, cfg, sym)      # (B-099) nen san THAT
+        out["df"] = (entry_model.frame(out["kl"], cfg.ohlcv_limit) if out["kl"] is not None
+                     else bot.exchange.fetch_ohlcv(sym, cfg.timeframe, cfg.ohlcv_limit))
         out["t"] = technical_score(out["df"], cfg.atr_period)
         # (09/11, #4) MOC THOI GIAN tung nguon: khong co moc thi khong biet du lieu cu bao
         # lau (nen lay tu cache cua san van "trong nhu moi"). Nen = luc FETCH xong.
@@ -1020,7 +1131,7 @@ def turbo_round(bot: TradingBot) -> list[dict]:
     regime_b = 0.0
     try:
         if time.time() - _btc_cache.get("ts", 0) > 60 or _btc_cache.get("df") is None:
-            _btc_cache["df"] = bot.exchange.fetch_ohlcv("BTC/USDT:USDT", "1h", 60)
+            _btc_cache["df"], _btc_cache["ctx"] = btc_frames(bot.exchange, cfg)
             _btc_cache["ts"] = time.time()
         btc_df = _btc_cache["df"]
         # (11/10) ATR% cua BTC = thuoc do bien dong TOAN THI TRUONG cho kill-switch.
@@ -1030,8 +1141,9 @@ def turbo_round(bot: TradingBot) -> list[dict]:
         bot._btc_atr_pct = float(_bt.get("atr_pct") or 0.0)
         regime_b = 1.0 if float(btc_df["close"].iloc[-1]) > float(
             btc_df["close"].rolling(50).mean().iloc[-1]) else -1.0
-    except Exception:
+    except Exception as e:  # noqa: BLE001
         regime_b = 0.0
+        log.warning("BTC regime khong tinh duoc (chot bien dong dung so cu): %s", str(e)[:120])
     # Song song hoa: fetch toan bo cap chua co vi the cung luc
     fetched: dict[str, dict] = {}
     if todo:
@@ -1061,6 +1173,12 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                             futs[fut], cfg.round_timeout_sec)
         finally:
             pool.shutdown(wait=False)
+    mkt = None                # (B-099) boi canh toan thi truong cho bang diem
+    if (str(getattr(cfg, "entry_scorecard", "off")) in ("shadow", "enforce")
+            and _btc_cache.get("ctx") is not None):
+        mkt = warm_market(bot, cfg, syms)
+        if not mkt["ok"]:
+            log.info("BANG DIEM: dang gom du lieu toan thi truong %d/%d cap", mkt["n"], mkt["need"])
     for sym in _scan_list:
         if sym in bot.portfolio.positions:
             results.append({"symbol": sym, "status": "SKIP_OPEN"})
@@ -1120,7 +1238,8 @@ def turbo_round(bot: TradingBot) -> list[dict]:
         # BI THIEU o giua (chuoi bi gay ⇒ chi so sai ma van "tuoi"). Chi ghi nhan + canh bao,
         # KHONG chan lenh (thieu vai nen chua chac da sai huong).
         try:
-            _stamps = [float(x) / 1e9 for x in fr["df"]["ts"].astype("int64")]
+            # (B-104) pandas 3 giu cot `ts` theo mili giay, chia 1e9 thi ca chuoi thanh 1 moc ⇒ luon "du 1/1 nen"
+            _stamps = [x / 1000.0 for x in to_epoch_ms(fr["df"]["ts"]).tolist()]
         except Exception:  # noqa: BLE001
             _stamps = []
         _gaps = freshness.candle_gaps(_stamps, cfg.timeframe)
@@ -1190,10 +1309,14 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                                 "alpha": alpha, "reason_code": "CTX_CONTRADICT"})
                 continue
         news_risk = min(nf["macro_risk"] + nf["crypto_risk"], 0.0)
-        sig100 = signal_score_100(regime_b, mtf_b, st["struct"], t.get("near_sr"),
-                                  t.get("pattern_bias", 0.0), t.get("vol_confirm", False),
+        # (B-101) score100 cham lenh DANG XET: chi bao co huong phai nhan chieu lenh, neu khong moi
+        # SHORT thuan xu huong bi tru diem (nhat ky: LONG thuan 1h + BTC tb +31,5; SHORT thuan -35,7).
+        _d = 1.0 if direction == "LONG" else -1.0
+        sig100 = signal_score_100(regime_b * _d, int((mtf_b or 0) * _d), st["struct"] * _d,
+                                  t.get("near_sr"),
+                                  float(t.get("pattern_bias") or 0.0) * _d, t.get("vol_confirm", False),
                                   float(deriv.get("oi_chg_24h") or 0.0),
-                                  float(deriv.get("funding") or 0.0),
+                                  float(deriv.get("funding") or 0.0) * _d,
                                   news_risk, t.get("atr_pct", 0.005),
                                   liq_zone, btc_align_now)
         # NO-TRADE khung moi (muc 14/17): grade NO (<60) + alpha yeu; deriv cuc doan
@@ -1275,6 +1398,12 @@ def turbo_round(bot: TradingBot) -> list[dict]:
             results.append({"symbol": sym, "status": "SKIP_LESSON",
                             "reason": _lg.get("reason", ""), "strategy": strat})
             continue
+        # (24/12, B-099) Tin tuc va cac chot o tren da cho qua; gio MOI chi bao cung cham diem.
+        _sc = scorecard_gate(cfg, fr.get("kl"), direction, mkt, _btc_cache.get("ctx"))
+        if _sc["block"]:
+            results.append({"symbol": sym, "status": "SKIP_SCORECARD", "reason": _sc["reason"],
+                            "direction": direction, "alpha": alpha, "strategy": strat})
+            continue
         # Phase 4 (opt-in): VETO cua agent — CHI khi da duoc cap quyen bang bang chung
         # shadow (agent_authority) va AGENTS_VETO_ENABLED=true. Chi BO QUA lenh.
         # (09/11, B-045) `decision_id`: khoa NOI phieu hoi dong <-> quyet dinh VAO lenh.
@@ -1295,8 +1424,13 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                             "reason": "close=%s atr=%s khong hop le"
                                       % (t.get("close"), t.get("atr"))})
             continue
+        _px, _why_px = order_price(bot.exchange, cfg, sym, float(t["close"]), fr.get("kl") is not None)
+        if _why_px:
+            results.append({"symbol": sym, "status": "SKIP_DATA", "reason": _why_px,
+                            "reason_code": "DATA_CONFLICT"})
+            continue
         try:
-            lv = atr_levels(t["close"], t["atr"], direction, cfg.sl_atr_mult, cfg.tp_atr_mult)
+            lv = atr_levels(_px, t["atr"], direction, cfg.sl_atr_mult, cfg.tp_atr_mult)
         except Exception as e:  # noqa: BLE001
             results.append({"symbol": sym, "status": "SKIP_DATA",
                             "reason": "atr_levels loi: %s" % str(e)[:90]})
@@ -1473,7 +1607,7 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                       econ_event=nf.get("econ_event"), sentiment_n=senti.n_articles,
                       strategy=strat, kelly_size_mult=size_mult,
                       size_base=size_base, risk_usdt=round(risk_usdt, 4),
-                      feats=feats)
+                      scorecard=_sc["info"], feats=feats)
             flag = (" [TP_MONG]" if tp_small else "") + (" [FEE_THIN]" if fee_thin else "")
             log.info("TURBO OPEN %s %s qty=%s SL=%s TP=%s alpha=%s strat=%s%s | size_base=%.2f "
                      "risk=%.2f$ (%.2f%% cua size_base)", direction,

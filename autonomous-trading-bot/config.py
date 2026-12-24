@@ -602,6 +602,17 @@ class Settings:
     adx_min: float = field(default_factory=lambda: _get_float("ADX_MIN", 25.0))
     vwma_gate: bool = field(default_factory=lambda: _get_bool("VWMA_GATE", False))
     atr_exp_gate: bool = field(default_factory=lambda: _get_bool("ATR_EXP_GATE", False))
+    # (24/12, B-099) Bang diem moi chi bao, trong so hoc tu nen that (`tools/scorecard_train.py`).
+    # off = tat · shadow = chi ghi nhat ky · enforce = khong dong y thi khong vao lenh.
+    entry_scorecard: str = field(default_factory=lambda: _get("ENTRY_SCORECARD", "off").strip().lower())
+    entry_scorecard_top_pct: float = field(
+        default_factory=lambda: _get_float("ENTRY_SCORECARD_TOP_PCT", 20.0))
+    entry_scorecard_path: str = field(
+        default_factory=lambda: _get("ENTRY_SCORECARD_PATH", "scorecard/entry_scorecard.json"))
+    # Nen de PHAN TICH: real = san that (ke ca khi giao dich tren demo) · exchange = nhu cu.
+    signal_candles: str = field(default_factory=lambda: _get("SIGNAL_CANDLES", "real").strip().lower())
+    # Gia san demo lech gia that qua nguong nay (%) thi bo qua cap do.
+    signal_max_dev_pct: float = field(default_factory=lambda: _get_float("SIGNAL_MAX_DEV_PCT", 1.0))
     use_llm_sentiment: bool = field(default_factory=lambda: _get_bool("USE_LLM_SENTIMENT", False))
 
     def __post_init__(self) -> None:
@@ -618,4 +629,9 @@ class Settings:
             raise ValueError("SYMBOLS must be non-empty")
         if len(set(self.extra_symbols) & set(self.symbols)):
             raise ValueError("EXTRA_SYMBOLS must not overlap SYMBOLS")
+        # (B-099) Go sai ma im lang thi cong bang diem TAT ma khong ai biet.
+        if self.entry_scorecard not in ("off", "shadow", "enforce"):
+            raise ValueError("ENTRY_SCORECARD must be off | shadow | enforce")
+        if self.signal_candles not in ("real", "exchange"):
+            raise ValueError("SIGNAL_CANDLES must be real | exchange")
 

@@ -19,12 +19,16 @@ import os
 import re
 import time
 
-# 10 nhom tin macro/crypto can theo doi (muc 2B/3 tai lieu)
-MACRO_KEYS = ["fed", "fomc", "rate", "cpi", "ppi", "nfp", "nonfarm",
-              "unemploy", "gdp", "retail", "ism", "jobless"]
-CRYPTO_KEYS = ["etf", "sec", "hack", "exploit", "stablecoin", "unlock",
-               "upgrade", "listing", "delist", "whale", "stimulus",
-               "regulation", "lawsuit"]
+# 10 nhom tin macro/crypto can theo doi (muc 2B/3 tai lieu). (B-105) Khop theo TU: khop chuoi con
+# thi "strategy" tinh la lai suat ("rate"), "Secretary" la SEC, "criticism" la ISM (do 24/12: 15/72
+# tieu de that bi gan sai) ⇒ score100 bi tru diem vi tin khong lien quan.
+MACRO_KEYS = [r"fed|federal reserve(?!\s+(?:board|bank))", r"fomc", r"(?:interest |policy )?rates?",
+              r"cpi", r"ppi", r"nfp", r"nonfarm", r"unemployment|unemployed", r"gdp",
+              r"retail sales", r"ism", r"jobless"]
+CRYPTO_KEYS = [r"etfs?", r"sec", r"hack(?:s|ed|er|ers|ing)?", r"exploit(?:s|ed|er)?", r"stablecoins?",
+               r"unlock(?:s|ed|ing)?", r"upgrade[sd]?", r"listings?", r"delist(?:s|ed|ing)?",
+               r"whales?", r"stimulus", r"regulations?|regulators?|regulatory", r"lawsuits?"]
+_MACRO_RE, _CRYPTO_RE = ([re.compile(r"\b(?:%s)\b" % k) for k in ks] for ks in (MACRO_KEYS, CRYPTO_KEYS))
 # (24/12, B-098) Su kien vi mo nong cho `ECON_EVENT_GATE`, khop theo TU: truoc day "fed" khop ca
 # "Federal Reserve Board announces..." (thong bao hanh chinh) nen cua chan lenh bat du khong co
 # su kien nao. Bao chi dua tin lai suat thi viet "Federal Reserve" khong kem Board/Bank.
@@ -49,10 +53,8 @@ def news_features(headlines: list | None) -> dict:
     Tra moi gia tri trong [-1,+1] (am = rui ro giam gia)."""
     heads = [str(h or "").lower() for h in (headlines or [])]
     txt = " ".join(heads)
-    def cnt(keys):
-        return sum(1 for k in keys if k in txt)
-    macro_n = cnt(MACRO_KEYS)
-    crypto_n = cnt(CRYPTO_KEYS)
+    macro_n = sum(1 for k in _MACRO_RE if k.search(txt))
+    crypto_n = sum(1 for k in _CRYPTO_RE if k.search(txt))
     etf_bull = ("inflow" in txt or "etf approval" in txt) and "etf" in txt
     etf_bear = ("outflow" in txt) and "etf" in txt
     econ_event = _ECON_EVENT.search(txt)

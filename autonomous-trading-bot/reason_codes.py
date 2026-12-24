@@ -34,6 +34,8 @@ CODES: dict[str, tuple[str, str]] = {
     "CTX_CONTRADICT": ("context", "ngu canh mau thuan (khung thoi gian nguoc nhau)"),
     "ALPHA_LOW": ("context", "alpha duoi nguong vao lenh (tin hieu yeu)"),
     "SCORE_LOW": ("context", "score100 grade NO / khong co setup ro"),
+    # (24/12, B-099) bang diem moi chi bao khong dong y chieu lenh / diem chua du cao
+    "SCORECARD_NO": ("context", "bang diem moi chi bao khong dong y vao lenh"),
     # (19/11, B-067) pha vung nhung KHONG retest/vol-confirm => vao lenh duoi gia
     "BREAKOUT_CHASE": ("context", "pha vung ma khong retest/vol-confirm (duoi gia)"),
     "NEWS_URGENT": ("context", "qua nhieu tin khan cap cung chieu"),
@@ -178,6 +180,7 @@ STATUS_CODES: dict[str, str] = {
     "SKIP_VOL": "VOL_EXTREME",
     # (19/11, B-067) duoi gia: pha vung ma khong retest/vol-confirm
     "SKIP_CHASE": "BREAKOUT_CHASE",
+    "SKIP_SCORECARD": "SCORECARD_NO",
     "WAIT": "ALPHA_LOW",
     "NO_TRADE": "SCORE_LOW",
     "BLOCKED_URGENT": "NEWS_URGENT",

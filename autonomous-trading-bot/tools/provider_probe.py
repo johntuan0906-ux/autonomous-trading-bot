@@ -103,6 +103,50 @@ def probe_qwen(model: str, prompt: str = "Tra loi dung mot tu: OK",
         return (model, "ERR", "%.0fs" % (time.time() - t0), str(e)[:100])
 
 
+def probe_gemini(model: str, *, timeout: float = 45.0, provider=None,
+                 env: dict | None = None) -> tuple:
+    """Probe Google Gemini OpenAI-compatible route with a JSON council prompt."""
+    import os
+    from agents import (
+        GEMINI_OPENAI_BASE_URL,
+        GeminiApiProvider,
+        _redact_secrets,
+        classify_provider_error,
+        parse_decision,
+    )
+    e = env if env is not None else os.environ
+    t0 = time.time()
+    use_adc = str(e.get("GEMINI_USE_ADC", "false")).strip().lower() in ("1", "true", "yes", "on")
+    key = str(e.get("GEMINI_API_KEY", "") or e.get("GOOGLE_API_KEY", "") or "").strip()
+    base = str(e.get("GEMINI_BASE_URL", GEMINI_OPENAI_BASE_URL) or GEMINI_OPENAI_BASE_URL).strip()
+    eff = str(e.get("GEMINI_REASONING_EFFORT", "low") or "low").strip()
+    try:
+        max_tok = int(e.get("GEMINI_MAX_TOKENS", "1024") or 1024)
+    except (TypeError, ValueError):
+        max_tok = 1024
+    sys_prompt = ("You are a deterministic trading council reviewer. "
+                  "Reply ONLY with valid JSON matching the schema.")
+    usr_prompt = ('Return exactly: {"action":"ALLOW","confidence":0.5,'
+                  '"reasons":["ok"],"risk_flags":[]}')
+    try:
+        p = provider or GeminiApiProvider(
+            model=model, api_key=key, base_url=base,
+            max_tokens=max_tok, reasoning_effort=eff, use_adc=use_adc)
+        res = p.complete(sys_prompt, usr_prompt, timeout=timeout)
+        txt = str((res or {}).get("text") or "").strip()
+        dec = parse_decision(txt)
+        code = "OK" if dec.get("parse") == "ok" else "ERR"
+        info = _redact_secrets(
+            "parse=%s action=%s mode=%s | %s"
+            % (dec.get("parse"), dec.get("action"),
+               getattr(p, "json_mode_used", "?"), txt.replace("\n", " ")[:80]))
+        return (model, code, "%.1fs" % (time.time() - t0), info)
+    except Exception as ex:  # noqa: BLE001
+        msg = _redact_secrets(str(ex)).replace("\n", " ")
+        code = classify_provider_error(1, msg)
+        return (model, code, "%.1fs" % (time.time() - t0), msg[:120])
+
+
 def main(argv: list | None = None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
     if "--copilot" in argv:
@@ -145,7 +189,22 @@ def main(argv: list | None = None) -> int:
               " sai dinh dang `openai/<id>` (id KHONG duoc chua dau '/')."
               % (time.time() - t0))
         return 0
-    print("Dung: --copilot <model,...> [--no-cache] [--candidates] | --qwen [model ...]")
+    if "--gemini" in argv:
+        argv.remove("--gemini")
+        import os
+        raw = argv or [os.environ.get("AGENT_COUNCIL_GEMINI", "") or "gemini-2.5-flash"]
+        models = [m.strip() for item in raw for m in str(item).split(",") if m.strip()]
+        t0 = time.time()
+        ok = 0
+        for mid in models:
+            m, code, secs, info = probe_gemini(mid)
+            print("%-28s -> %-12s %-6s %s" % (m, code, secs, info))
+            if code == "OK":
+                ok += 1
+        print("\nGemini API (%d/%d OK) sau %.1fs. `AUTH` = thieu/sai GEMINI_API_KEY; "
+              "`PAYMENT`/`QUOTA` = het credit/han muc." % (ok, len(models), time.time() - t0))
+        return 0 if ok else 1
+    print("Dung: --copilot <model,...> [--no-cache] [--candidates] | --qwen [model ...] | --gemini [model ...]")
     return 2
 
 

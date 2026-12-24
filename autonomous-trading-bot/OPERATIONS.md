@@ -325,6 +325,11 @@ Muốn đúng 100% phải sửa `trade_mgmt` (partial không dời SL).
    `AGENT_COUNCIL_PROBE_TTL_DAYS` and re-read each council round.
 - Qwen CLI: `python tools/provider_probe.py --qwen <model>`; `MODEL_FORMAT` means the model id
    does not match the CLI's required format.
+- Google Gemini API (`AGENT_COUNCIL_GEMINI`, `GEMINI_API_KEY` / optional `GEMINI_USE_ADC`):
+   `python tools/provider_probe.py --gemini gemini-2.5-flash`.
+- Colab GPU quant & ML sweep (`notebooks/colab_gpu_quant_sweep.ipynb`):
+   `python tools/colab_quant_pack.py --check`, `--export --target both`,
+   `--run-learner-grid --target both`, `--import-result logs/colab_result.json`.
 - Council health: `python agents.py --council-health --hours 1`.
 - Before adding models, review `python tools/council_eval.py --hours 720`; require `prec > 0.5`
    and at least 8 matched cases.

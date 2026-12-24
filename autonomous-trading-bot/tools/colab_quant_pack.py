@@ -1,0 +1,904 @@
+"""Dong goi du lieu sach, sweep Walk-Forward GPU Colab / CPU va kiem dinh ket qua.
+
+Dung chung cho ca:
+  1. VS Code Google Colab extension (`notebooks/colab_gpu_quant_sweep.ipynb` -> GPU T4/L4/A100)
+  2. Chay offline tren CPU may local (NumPy/stdlib fallback khi khong co CUDA/torch)
+
+Chay:
+    python tools/colab_quant_pack.py --check
+    python tools/colab_quant_pack.py --export --target both
+    python tools/colab_quant_pack.py --run-learner-grid --target both
+    python tools/colab_quant_pack.py --import-result logs/colab_result.json
+    python tools/colab_quant_pack.py --import-result logs/colab_result.json --apply-learner
+
+Ranh gioi an toan:
+  - KHONG BAO GIO dong goi `.env*`, API key, secret hay raw logs chua token vao bundle zip.
+  - Quet secret truoc khi ghi zip (`scan_text_for_secrets`).
+  - Import ket qua KIEM TRA schema + finite + cong OOS (`live_ready`: n>=20, PF(R)>=1.20,
+    PF($)>=1.10, breakeven_fee_bps>=10.0). KHONG BAO GIO tu sua `atb-live/`.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import time
+import zipfile
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+LIVE_DIR = ROOT.parent / "atb-live"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
+# ---- Cau hinh & cong kiem dinh (tap trung mot cho) --------------------------
+SCHEMA_BUNDLE = "colab_quant_bundle_v1"
+SCHEMA_RESULT = "colab_quant_result_v1"
+
+DEFAULT_MIN_OOS_TRADES = 20
+DEFAULT_MIN_PF_R = 1.20
+DEFAULT_MIN_PF_PNL = 1.10
+DEFAULT_MIN_BREAKEVEN_BPS = 10.0
+DEFAULT_TRAIN_FRAC = 0.70
+
+DEFAULT_L2_GRID = (0.01, 0.05, 0.2, 0.5, 1.0, 2.0)
+DEFAULT_HALF_LIFE_GRID = (0.0, 3.0, 7.0, 14.0)
+DEFAULT_R_WEIGHT_GRID = (False, True)
+
+BUNDLE_MODULES = (
+    "indicators.py",
+    "learner.py",
+    "strategy.py",
+    "trade_mgmt.py",
+    "backtest.py",
+    "tools/learner_refit.py",
+    "tools/stress_harness.py",
+    "tools/colab_quant_pack.py",
+)
+
+SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b")),
+    ("google_oauth_token", re.compile(r"\bya29\.[0-9A-Za-z_\-.]{16,}\b")),
+    ("sk_api_key", re.compile(r"\bsk-[A-Za-z0-9_\-]{12,}\b")),
+    ("telegram_bot_token", re.compile(r"/bot[0-9]+:[A-Za-z0-9_\-]{10,}")),
+    ("env_secret_assign", re.compile(
+        r"^\s*(?:BINANCE(?:_LIVE)?_API_(?:KEY|SECRET)|DASHSCOPE_API_KEY|"
+        r"GEMINI_API_KEY|GOOGLE_API_KEY|OPENAI_API_KEY|MUSE_API_KEY|"
+        r"TELEGRAM_BOT_TOKEN)\s*=\s*\S+",
+        re.MULTILINE,
+    )),
+)
+
+
+def _finite(val: Any, default: float = 0.0) -> float:
+    try:
+        x = float(val)
+    except (TypeError, ValueError):
+        return float(default)
+    return x if math.isfinite(x) else float(default)
+
+
+def _sanitize_json_obj(obj: Any) -> Any:
+    if isinstance(obj, bool) or obj is None or isinstance(obj, (str, int)):
+        return obj
+    if isinstance(obj, float):
+        if not math.isfinite(obj):
+            raise ValueError(f"non-finite float rejected: {obj}")
+        return obj
+    if isinstance(obj, dict):
+        return {str(k): _sanitize_json_obj(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_json_obj(x) for x in obj]
+    raise TypeError(f"unsupported JSON type: {type(obj).__name__}")
+
+
+def scan_text_for_secrets(text: str) -> list[str]:
+    """Tra danh sach ten mau secret phat hien trong `text` (rong = sach)."""
+    s = str(text or "")
+    hits: list[str] = []
+    for name, pat in SECRET_PATTERNS:
+        if pat.search(s):
+            hits.append(name)
+    return hits
+
+
+def _assert_no_secrets(label: str, text: str) -> None:
+    hits = scan_text_for_secrets(text)
+    if hits:
+        raise ValueError(f"secret detected in {label}: {', '.join(hits)}")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _target_dir(name: str) -> Path:
+    low = str(name or "testnet").lower()
+    if low == "testnet":
+        return ROOT
+    if low == "live":
+        return LIVE_DIR
+    return Path(name)
+
+
+def extract_sanitized_trades(journal_path: Path) -> list[dict]:
+    """Trich xuat danh sach lenh ghep cap da lam sach (khong token/secret, so huu han)."""
+    import learner as L
+    import learner_refit as LR
+
+    p = Path(journal_path)
+    if not p.is_file():
+        return []
+    feats_keys = tuple(L.FEATURES)
+    rich = LR.pair_trades_rich(p)
+    out: list[dict] = []
+    for it in rich:
+        raw_feats = it.get("feats") or {}
+        clean_feats = {k: round(_finite(raw_feats.get(k, 0.0)), 6) for k in feats_keys}
+        out.append({
+            "pair": str(it.get("pair") or "")[:32],
+            "direction": "LONG" if str(it.get("direction") or "LONG").upper() == "LONG" else "SHORT",
+            "entry_ts": round(_finite(it.get("entry_ts")), 3),
+            "exit_ts": round(_finite(it.get("exit_ts")), 3),
+            "pnl": round(_finite(it.get("pnl")), 6),
+            "r_mult": round(_finite(it.get("r_mult")), 4),
+            "reason": str(it.get("reason") or "")[:32],
+            "feats": clean_feats,
+        })
+    return out
+
+
+def export_bundle(
+    out_zip: str | Path = ROOT / "logs" / "colab_bundle.zip",
+    *,
+    target: str = "both",
+    csv_dir: str | Path | None = None,
+    root_dir: Path | None = None,
+) -> dict:
+    """Dong goi module quant thuan + trade sach + manifest SHA256 thanh zip nguyen tu."""
+    base = Path(root_dir) if root_dir else ROOT
+    zip_path = Path(out_zip)
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+
+    targets = ["testnet", "live"] if str(target).lower() == "both" else [str(target).lower()]
+    file_hashes: dict[str, str] = {}
+    trade_counts: dict[str, int] = {}
+    entries: list[tuple[str, bytes]] = []
+
+    code_h = hashlib.sha256()
+    for rel in BUNDLE_MODULES:
+        src = base / rel
+        if not src.is_file():
+            continue
+        raw = src.read_bytes()
+        _assert_no_secrets(rel, raw.decode("utf-8", errors="replace"))
+        entries.append((rel, raw))
+        h = _sha256_bytes(raw)
+        file_hashes[rel] = h
+        code_h.update(rel.encode("utf-8"))
+        code_h.update(raw)
+
+    for tgt in targets:
+        tdir = base if (root_dir and tgt == "testnet") else _target_dir(tgt)
+        jpath = tdir / "logs" / "journal.jsonl"
+        trades = extract_sanitized_trades(jpath)
+        trade_counts[tgt] = len(trades)
+        arc = f"data/{tgt}_trades.json"
+        payload = json.dumps(
+            _sanitize_json_obj(trades), ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        )
+        _assert_no_secrets(arc, payload)
+        raw = payload.encode("utf-8")
+        entries.append((arc, raw))
+        file_hashes[arc] = _sha256_bytes(raw)
+
+    if csv_dir:
+        cdir = Path(csv_dir)
+        if cdir.is_dir():
+            for cf in sorted(cdir.glob("*.csv")):
+                if cf.name.lower().startswith(".env"):
+                    continue
+                raw = cf.read_bytes()
+                _assert_no_secrets(f"klines/{cf.name}", raw.decode("utf-8", errors="replace"))
+                arc = f"klines/{cf.name}"
+                entries.append((arc, raw))
+                file_hashes[arc] = _sha256_bytes(raw)
+
+    manifest = {
+        "schema_ver": SCHEMA_BUNDLE,
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "code_sha256": code_h.hexdigest()[:16],
+        "targets": targets,
+        "trade_counts": trade_counts,
+        "gates": {
+            "min_oos_trades": DEFAULT_MIN_OOS_TRADES,
+            "min_pf_r": DEFAULT_MIN_PF_R,
+            "min_pf_pnl": DEFAULT_MIN_PF_PNL,
+            "min_breakeven_bps": DEFAULT_MIN_BREAKEVEN_BPS,
+        },
+        "files": file_hashes,
+    }
+    manifest_raw = json.dumps(
+        _sanitize_json_obj(manifest), ensure_ascii=False, indent=2, allow_nan=False
+    ).encode("utf-8")
+    entries.append(("manifest.json", manifest_raw))
+
+    tmp_path = zip_path.with_suffix(zip_path.suffix + ".tmp")
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for arc, data in entries:
+                zf.writestr(arc, data)
+        os.replace(tmp_path, zip_path)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+    return {
+        "zip_path": str(zip_path),
+        "bytes": zip_path.stat().st_size,
+        "n_files": len(entries),
+        "code_sha256": manifest["code_sha256"],
+        "trade_counts": trade_counts,
+    }
+
+
+def detect_compute_backend() -> dict:
+    """Phat hien GPU CUDA (PyTorch) hoac CPU fallback."""
+    try:
+        import torch  # type: ignore
+
+        if torch.cuda.is_available():
+            idx = torch.cuda.current_device()
+            props = torch.cuda.get_device_properties(idx)
+            vram_gb = round(float(getattr(props, "total_memory", 0)) / (1024 ** 3), 2)
+            return {
+                "device": "cuda",
+                "backend": "torch_cuda",
+                "gpu_name": str(getattr(props, "name", "CUDA")),
+                "vram_gb": vram_gb,
+            }
+        return {"device": "cpu", "backend": "torch_cpu", "gpu_name": "", "vram_gb": 0.0}
+    except Exception:  # noqa: BLE001
+        return {"device": "cpu", "backend": "stdlib_cpu", "gpu_name": "", "vram_gb": 0.0}
+
+
+def _quantile(vals: list[float], q: float) -> float:
+    if not vals:
+        return 0.0
+    xs = sorted(vals)
+    i = min(len(xs) - 1, max(0, int(round(q * (len(xs) - 1)))))
+    return round(float(xs[i]), 4)
+
+
+def gpu_or_cpu_bootstrap_stress(
+    rs: list[float],
+    *,
+    n_paths: int = 20000,
+    n_trades: int = 200,
+    risk_pct: float = 0.5,
+    cap_pct: float = 6.0,
+    trades_per_day: int = 6,
+    seed: int = 7,
+) -> dict:
+    """Monte-Carlo bootstrap & permutation drawdown (GPU CUDA neu co, CPU fallback tat dinh)."""
+    pool = [_finite(r) for r in (rs or [])]
+    if not pool:
+        return {
+            "backend": "empty", "n_rs": 0, "n_paths": 0,
+            "p_final_neg": 1.0, "final_r_med": 0.0, "final_r_p10": 0.0,
+            "dd_r_p90": 0.0, "daily_trip_prob": 0.0,
+            "sharpe_ci": {"p05": 0.0, "p95": 0.0, "prob_positive": 0.0},
+            "dd_perm_pvalue": 1.0,
+        }
+
+    n_p = max(1, int(n_paths))
+    n_t = max(1, int(n_trades))
+    tpd = max(1, int(trades_per_day))
+    backend_info = detect_compute_backend()
+
+    if backend_info["backend"] == "torch_cuda":  # pragma: no cover - GPU path
+        import torch  # type: ignore
+
+        dev = torch.device("cuda")
+        gen = torch.Generator(device=dev)
+        gen.manual_seed(int(seed))
+        r_t = torch.tensor(pool, dtype=torch.float32, device=dev)
+        idx = torch.randint(0, len(pool), (n_p, n_t), generator=gen, device=dev)
+        mat = r_t[idx]
+        cum = torch.cumsum(mat, dim=1)
+        finals = cum[:, -1]
+        peaks = torch.cummax(torch.cat([torch.zeros((n_p, 1), device=dev), cum], dim=1), dim=1).values[:, 1:]
+        dds = torch.max(peaks - cum, dim=1).values
+        means = mat.mean(dim=1)
+        stds = mat.std(dim=1, unbiased=False).clamp_min(1e-9)
+        sharpes = means / stds * math.sqrt(252.0)
+
+        d_idx = torch.randint(0, len(pool), (n_p, tpd), generator=gen, device=dev)
+        day_pnl = r_t[d_idx].sum(dim=1) * float(risk_pct)
+        trip_prob = float((day_pnl <= -abs(float(cap_pct))).float().mean().item())
+
+        # Permutation MaxDD p-value
+        n_perm = min(2000, n_p)
+        obs_cum = torch.cumsum(r_t, dim=0)
+        obs_peak = torch.cummax(torch.cat([torch.zeros(1, device=dev), obs_cum], dim=0), dim=0).values[1:]
+        obs_dd = float(torch.max(obs_peak - obs_cum).item())
+        perm_hits = 0
+        for _ in range(n_perm):
+            perm = r_t[torch.randperm(len(pool), generator=gen, device=dev)]
+            pc = torch.cumsum(perm, dim=0)
+            pp = torch.cummax(torch.cat([torch.zeros(1, device=dev), pc], dim=0), dim=0).values[1:]
+            if float(torch.max(pp - pc).item()) >= obs_dd:
+                perm_hits += 1
+
+        return _sanitize_json_obj({
+            "backend": "torch_cuda",
+            "n_rs": len(pool),
+            "n_paths": n_p,
+            "p_final_neg": round(float((finals < 0).float().mean().item()), 4),
+            "final_r_med": round(float(torch.quantile(finals, 0.5).item()), 4),
+            "final_r_p10": round(float(torch.quantile(finals, 0.1).item()), 4),
+            "dd_r_p90": round(float(torch.quantile(dds, 0.9).item()), 4),
+            "daily_trip_prob": round(trip_prob, 4),
+            "sharpe_ci": {
+                "p05": round(float(torch.quantile(sharpes, 0.05).item()), 4),
+                "p95": round(float(torch.quantile(sharpes, 0.95).item()), 4),
+                "prob_positive": round(float((sharpes > 0).float().mean().item()), 4),
+            },
+            "dd_perm_pvalue": round(float(perm_hits / max(1, n_perm)), 4),
+        })
+
+    # CPU fallback (deterministic via stress_harness)
+    import stress_harness as SH
+
+    cpu_paths = min(n_p, 2000)
+    rep = SH.stress(
+        pool, n_paths=cpu_paths, n_trades=n_t,
+        risk_pct=risk_pct, cap_pct=cap_pct, trades_per_day=tpd, seed=seed, shocks=(0.0,)
+    )
+    sh_ci = SH.bootstrap_sharpe_ci(pool, n_boot=min(cpu_paths, 1000), seed=seed)
+    dd_p = SH.dd_permutation_pvalue(pool, 1000.0, n_perm=min(cpu_paths, 500), seed=seed)
+    trip_prob = SH.daily_trip_prob(
+        pool, risk_pct=risk_pct, cap_pct=cap_pct,
+        trades_per_day=tpd, n_paths=cpu_paths, seed=seed,
+    )
+    return _sanitize_json_obj({
+        "backend": "cpu_fallback",
+        "n_rs": len(pool),
+        "n_paths": cpu_paths,
+        "p_final_neg": round(_finite(rep.get("p_final_neg")), 4),
+        "final_r_med": round(_finite(rep.get("final_r_med")), 4),
+        "final_r_p10": round(_finite(rep.get("final_r_p10")), 4),
+        "dd_r_p90": round(_finite(rep.get("dd_r_p90")), 4),
+        "daily_trip_prob": round(_finite(trip_prob), 4),
+        "sharpe_ci": {
+            "p05": round(_finite(sh_ci.get("p05")), 4),
+            "p95": round(_finite(sh_ci.get("p95")), 4),
+            "prob_positive": round(_finite(sh_ci.get("prob_positive")), 4),
+        },
+        "dd_perm_pvalue": round(_finite(dd_p.get("p_value_dd"), 1.0), 4),
+    })
+
+
+def _fit_logistic_torch(
+    X_tr, y_tr, w_tr, *, l2: float, iters: int, lr: float
+):  # pragma: no cover - GPU path
+    import torch  # type: ignore
+
+    dev = X_tr.device
+    d = X_tr.shape[1]
+    w = torch.zeros(d, dtype=torch.float32, device=dev)
+    b = torch.zeros(1, dtype=torch.float32, device=dev)
+    w_tot = w_tr.sum().clamp_min(1e-9)
+    step = float(lr) / max(1.0, 1.0 + float(lr) * max(0.0, float(l2)))
+    for _ in range(int(iters)):
+        z = (X_tr @ w + b).clamp(-20.0, 20.0)
+        p = torch.sigmoid(z)
+        err = w_tr * (y_tr - p)
+        gw = (X_tr.t() @ err) / w_tot - float(l2) * w
+        gb = err.sum() / w_tot
+        w = w + step * gw
+        b = b + step * gb
+    return w, b
+
+
+def fit_learner_grid_gpu_or_cpu(
+    trades: list[dict],
+    *,
+    holdout_frac: float = 0.20,
+    l2_grid: tuple[float, ...] = DEFAULT_L2_GRID,
+    half_life_grid: tuple[float, ...] = DEFAULT_HALF_LIFE_GRID,
+    r_weight_grid: tuple[bool, ...] = DEFAULT_R_WEIGHT_GRID,
+    iters: int = 300,
+    lr: float = 0.5,
+    min_train: int = 80,
+) -> dict:
+    """Quet luoi 48 cau hinh (L2 x half_life x r_weight) tren train/holdout theo thoi gian."""
+    import learner as L
+    import learner_refit as LR
+
+    feats_keys = tuple(L.FEATURES)
+    ordered = sorted(list(trades or []), key=lambda t: _finite(t.get("exit_ts")))
+    rows = [(LR.vector(t.get("feats") or {}, str(t.get("direction") or "LONG")),
+             1.0 if _finite(t.get("pnl")) > 0.0 else 0.0)
+            for t in ordered]
+    n = len(rows)
+    cut = int(n * (1.0 - max(0.05, min(0.45, float(holdout_frac)))))
+    train, test = rows[:cut], rows[cut:]
+    train_rich, test_rich = ordered[:cut], ordered[cut:]
+
+    if len(train) < int(min_train) or not test:
+        return _sanitize_json_obj({
+            "backend": "skipped_min_train",
+            "n": n, "n_train": len(train), "n_test": len(test),
+            "passed_gate": False,
+            "neutral": True,
+            "w": {k: 0.0 for k in feats_keys},
+            "b": 0.0,
+            "n_updates": 0,
+            "metrics": {"reason": f"insufficient trades ({len(train)} < {min_train})"},
+            "top_candidates": [],
+        })
+
+    base_tr = sum(y for _f, y in train) / max(1, len(train))
+    base_b = LR.logit(base_tr)
+    ll_base = LR.logloss(test, {}, base_b)
+    ref_train = max((_finite(it.get("exit_ts")) for it in train_rich), default=0.0)
+    use_cuda = detect_compute_backend()["backend"] == "torch_cuda"
+
+    candidates: list[dict] = []
+    best_model = None
+
+    if use_cuda:  # pragma: no cover - GPU path
+        import torch  # type: ignore
+
+        dev = torch.device("cuda")
+        X_tr = torch.tensor([[f.get(k, 0.0) for k in feats_keys] for f, _y in train],
+                            dtype=torch.float32, device=dev)
+        y_tr = torch.tensor([y for _f, y in train], dtype=torch.float32, device=dev)
+        X_te = torch.tensor([[f.get(k, 0.0) for k in feats_keys] for f, _y in test],
+                            dtype=torch.float32, device=dev)
+        y_te = torch.tensor([y for _f, y in test], dtype=torch.float32, device=dev)
+
+        for hl in half_life_grid:
+            for rw in r_weight_grid:
+                ws = LR.sample_weights(train_rich, half_life_days=float(hl),
+                                       r_weight=bool(rw), ref_ts=ref_train)
+                w_tr = torch.tensor(ws, dtype=torch.float32, device=dev)
+                for l2_v in l2_grid:
+                    wt, bt = _fit_logistic_torch(X_tr, y_tr, w_tr, l2=float(l2_v),
+                                                 iters=iters, lr=lr)
+                    z_te = (X_te @ wt + bt).clamp(-20.0, 20.0)
+                    p_te = torch.sigmoid(z_te).clamp(1e-9, 1.0 - 1e-9)
+                    ll_m = float((-(y_te * torch.log(p_te) + (1.0 - y_te) * torch.log(1.0 - p_te))).mean().item())
+                    w_dict = {k: round(float(v), 6) for k, v in zip(feats_keys, wt.tolist())}
+                    b_val = round(float(bt.item()), 6)
+                    edges = [LR.edge_of(f, w_dict, b_val) for f, _y in test]
+                    blk_r = [_finite(it.get("r_mult")) for e, it in zip(edges, test_rich) if e < LR.LEARN_MIN_EDGE]
+                    alw_r = [_finite(it.get("r_mult")) for e, it in zip(edges, test_rich) if e >= LR.LEARN_MIN_EDGE]
+                    cand = {
+                        "l2": float(l2_v), "half_life_days": float(hl), "r_weight": bool(rw),
+                        "logloss_model": round(ll_m, 4), "logloss_base": round(ll_base, 4),
+                        "delta_logloss": round(ll_base - ll_m, 4),
+                        "n_blocked_test": len(blk_r), "n_allowed_test": len(alw_r),
+                        "blocked_avg_r": round(sum(blk_r) / len(blk_r), 4) if blk_r else None,
+                        "allowed_avg_r": round(sum(alw_r) / len(alw_r), 4) if alw_r else None,
+                    }
+                    candidates.append(cand)
+                    if best_model is None or ll_m < best_model["ll"]:
+                        best_model = {"ll": ll_m, "w": w_dict, "b": b_val, "cand": cand}
+        backend_tag = "torch_cuda"
+    else:
+        for hl in half_life_grid:
+            for rw in r_weight_grid:
+                ws = None
+                if float(hl) > 0.0 or rw:
+                    ws = LR.sample_weights(train_rich, half_life_days=float(hl),
+                                           r_weight=bool(rw), ref_ts=ref_train)
+                for l2_v in l2_grid:
+                    m = LR.fit(train, l2=float(l2_v), iters=iters, lr=lr, weights=ws)
+                    ll_m = LR.logloss(test, m["w"], m["b"])
+                    w_dict = {k: round(float(m["w"][k]), 6) for k in feats_keys}
+                    b_val = round(float(m["b"]), 6)
+                    edges = [LR.edge_of(f, w_dict, b_val) for f, _y in test]
+                    blk_r = [_finite(it.get("r_mult")) for e, it in zip(edges, test_rich) if e < LR.LEARN_MIN_EDGE]
+                    alw_r = [_finite(it.get("r_mult")) for e, it in zip(edges, test_rich) if e >= LR.LEARN_MIN_EDGE]
+                    cand = {
+                        "l2": float(l2_v), "half_life_days": float(hl), "r_weight": bool(rw),
+                        "logloss_model": round(ll_m, 4), "logloss_base": round(ll_base, 4),
+                        "delta_logloss": round(ll_base - ll_m, 4),
+                        "n_blocked_test": len(blk_r), "n_allowed_test": len(alw_r),
+                        "blocked_avg_r": round(sum(blk_r) / len(blk_r), 4) if blk_r else None,
+                        "allowed_avg_r": round(sum(alw_r) / len(alw_r), 4) if alw_r else None,
+                    }
+                    candidates.append(cand)
+                    if best_model is None or ll_m < best_model["ll"]:
+                        best_model = {"ll": ll_m, "w": w_dict, "b": b_val, "cand": cand}
+        backend_tag = "cpu_fallback"
+
+    candidates.sort(key=lambda c: (c["logloss_model"], -c["l2"]))
+    best = best_model["cand"]
+    blk_avg = best["blocked_avg_r"]
+    alw_avg = best["allowed_avg_r"]
+    beats_base = best["logloss_model"] < best["logloss_base"]
+    filter_helps = (blk_avg is None or alw_avg is None or alw_avg >= blk_avg)
+    passed = bool(beats_base and filter_helps)
+
+    if passed:
+        w_out = best_model["w"]
+        b_out = best_model["b"]
+        neutral = False
+    else:
+        w_out = {k: 0.0 for k in feats_keys}
+        b_out = round(float(base_b), 6)
+        neutral = True
+
+    return _sanitize_json_obj({
+        "backend": backend_tag,
+        "n": n, "n_train": len(train), "n_test": len(test),
+        "n_configs": len(candidates),
+        "passed_gate": passed,
+        "neutral": neutral,
+        "w": w_out,
+        "b": b_out,
+        "n_updates": len(train),
+        "metrics": best,
+        "top_candidates": candidates[:5],
+    })
+
+
+def walk_forward_sweep(
+    frames: dict,
+    *,
+    train_frac: float = DEFAULT_TRAIN_FRAC,
+    modes: tuple[str, ...] = ("baseline", "st_adx", "fakey", "channel_bounce"),
+    alpha_grid: tuple[float, ...] = (0.05, 0.10, 0.15),
+    score_grid: tuple[float, ...] = (0.0, 55.0, 65.0),
+    variants: dict | None = None,
+    balance: float = 1000.0,
+    risk_pct: float = 0.005,
+    top_k: int = 5,
+    bootstrap_paths: int = 20000,
+    min_oos_trades: int = DEFAULT_MIN_OOS_TRADES,
+    min_pf_r: float = DEFAULT_MIN_PF_R,
+    min_pf_pnl: float = DEFAULT_MIN_PF_PNL,
+    min_breakeven_bps: float = DEFAULT_MIN_BREAKEVEN_BPS,
+    warmup: int = 210,
+) -> dict:
+    """Walk-forward sweep (train 70% -> OOS 30%, khong nhin tuong lai) tren OHLCV frames."""
+    import backtest as BT
+
+    vars_map = dict(variants or BT.VARIANTS)
+    frac = max(0.4, min(0.85, float(train_frac)))
+
+    train_frames: dict = {}
+    oos_frames: dict = {}
+    for sym, df in (frames or {}).items():
+        if df is None or len(df) < warmup + 40:
+            continue
+        cut = int(len(df) * frac)
+        tr_df = df.iloc[:cut].reset_index(drop=True)
+        # Keep warmup prefix before OOS slice so indicators start cleanly at index `cut`
+        te_start = max(0, cut - warmup)
+        te_df = df.iloc[te_start:].reset_index(drop=True)
+        if len(tr_df) > warmup + 5 and len(te_df) > warmup + 5:
+            train_frames[sym] = tr_df
+            oos_frames[sym] = te_df
+
+    if not train_frames:
+        return _sanitize_json_obj({
+            "train_frac": frac, "n_symbols": 0, "n_evaluated": 0,
+            "top_oos": [], "passing_live_ready": [],
+        })
+
+    # Precompute signals once per (mode, alpha, score) on train & OOS
+    train_sig_cache: dict = {}
+    train_ranked: list[dict] = []
+    for mode in modes:
+        for alpha in alpha_grid:
+            for score in score_grid:
+                key = (str(mode), float(alpha), float(score))
+                sigs_map = {}
+                for sym, df in train_frames.items():
+                    sigs = BT.build_signals(df, min_alpha=float(alpha),
+                                            min_score100=float(score),
+                                            warmup=warmup, mode=str(mode))
+                    for s in sigs:
+                        s["symbol"] = sym
+                    sigs_map[sym] = sigs
+                train_sig_cache[key] = sigs_map
+                for vname, vcfg in vars_map.items():
+                    trades: list[dict] = []
+                    eq = [float(balance)]
+                    bal = float(balance)
+                    for sym, df in train_frames.items():
+                        res = BT.simulate(df, sigs_map[sym], vcfg,
+                                          balance0=bal, risk_pct=risk_pct)
+                        trades.extend(res["trades"])
+                        bal = max(0.0, bal + sum(t["pnl"] for t in res["trades"]))
+                        eq.extend(res["equity"][1:])
+                    st = BT.stats(trades, eq, balance)
+                    train_ranked.append({
+                        "mode": str(mode), "min_alpha": float(alpha),
+                        "min_score100": float(score), "variant": str(vname),
+                        "variant_cfg": dict(vcfg),
+                        "train_stats": {
+                            "n": int(st.get("n") or 0),
+                            "wr": _finite(st.get("wr")),
+                            "net_pf": _finite(st.get("net_pf")),
+                            "exp_r": _finite(st.get("exp_r")),
+                            "max_dd_pct": _finite(st.get("max_dd_pct")),
+                            "breakeven_fee_bps": (
+                                None if st.get("breakeven_fee_bps") is None
+                                else round(_finite(st.get("breakeven_fee_bps")), 3)
+                            ),
+                        },
+                    })
+
+    train_ranked.sort(
+        key=lambda r: (
+            r["train_stats"]["n"] >= 10,
+            r["train_stats"]["net_pf"],
+            r["train_stats"]["exp_r"],
+        ),
+        reverse=True,
+    )
+
+    top_oos: list[dict] = []
+    passing: list[dict] = []
+    oos_sig_cache: dict = {}
+    for cand in train_ranked[: max(1, int(top_k))]:
+        key = (cand["mode"], cand["min_alpha"], cand["min_score100"])
+        if key not in oos_sig_cache:
+            smap = {}
+            for sym, df in oos_frames.items():
+                sigs = BT.build_signals(df, min_alpha=cand["min_alpha"],
+                                        min_score100=cand["min_score100"],
+                                        warmup=warmup, mode=cand["mode"])
+                for s in sigs:
+                    s["symbol"] = sym
+                smap[sym] = sigs
+            oos_sig_cache[key] = smap
+        smap = oos_sig_cache[key]
+        trades_oos: list[dict] = []
+        eq_oos = [float(balance)]
+        bal_oos = float(balance)
+        for sym, df in oos_frames.items():
+            res = BT.simulate(df, smap[sym], cand["variant_cfg"],
+                              balance0=bal_oos, risk_pct=risk_pct)
+            trades_oos.extend(res["trades"])
+            bal_oos = max(0.0, bal_oos + sum(t["pnl"] for t in res["trades"]))
+            eq_oos.extend(res["equity"][1:])
+        st_oos = BT.stats(trades_oos, eq_oos, balance)
+        rs_oos = [_finite(t.get("r")) for t in trades_oos]
+        gp_r = sum(r for r in rs_oos if r > 0)
+        gl_r = abs(sum(r for r in rs_oos if r < 0))
+        pf_r_oos = round(gp_r / gl_r, 3) if gl_r > 0 else (99.0 if gp_r > 0 else 0.0)
+        be_bps = (None if st_oos.get("breakeven_fee_bps") is None
+                  else round(_finite(st_oos.get("breakeven_fee_bps")), 3))
+        mc = gpu_or_cpu_bootstrap_stress(rs_oos, n_paths=bootstrap_paths, n_trades=max(20, len(rs_oos)))
+        ok_gate = bool(
+            int(st_oos.get("n") or 0) >= int(min_oos_trades)
+            and pf_r_oos >= float(min_pf_r)
+            and _finite(st_oos.get("net_pf")) >= float(min_pf_pnl)
+            and (be_bps is not None and be_bps >= float(min_breakeven_bps))
+        )
+        rec = {
+            "mode": cand["mode"],
+            "min_alpha": cand["min_alpha"],
+            "min_score100": cand["min_score100"],
+            "variant": cand["variant"],
+            "train_stats": cand["train_stats"],
+            "oos_stats": {
+                "n": int(st_oos.get("n") or 0),
+                "wr": _finite(st_oos.get("wr")),
+                "pf_r": pf_r_oos,
+                "pf_pnl": _finite(st_oos.get("net_pf")),
+                "exp_r": _finite(st_oos.get("exp_r")),
+                "max_dd_pct": _finite(st_oos.get("max_dd_pct")),
+                "breakeven_fee_bps": be_bps,
+            },
+            "stress": mc,
+            "passes_live_ready_gate": ok_gate,
+        }
+        top_oos.append(rec)
+        if ok_gate:
+            passing.append(rec)
+
+    return _sanitize_json_obj({
+        "train_frac": frac,
+        "n_symbols": len(train_frames),
+        "n_evaluated": len(train_ranked),
+        "top_oos": top_oos,
+        "passing_live_ready": passing,
+    })
+
+
+def validate_import_result(result_path: str | Path) -> dict:
+    """Doc va kiem tra nghiem ngat file `colab_result.json` (allow_nan=False, schema, OOS gates)."""
+    p = Path(result_path)
+    if not p.is_file():
+        return {"ok": False, "errors": [f"file not found: {p}"], "data": None}
+    raw = p.read_text(encoding="utf-8", errors="replace")
+    def _reject_nan(val: str) -> Any:
+        raise ValueError(f"non-finite JSON constant: {val}")
+    try:
+        data = json.loads(raw, parse_constant=_reject_nan)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "errors": [f"invalid JSON: {exc}"], "data": None}
+
+    errors: list[str] = []
+    if not isinstance(data, dict):
+        return {"ok": False, "errors": ["root must be JSON object"], "data": None}
+    if data.get("schema_ver") != SCHEMA_RESULT:
+        errors.append(f"bad schema_ver: {data.get('schema_ver')} != {SCHEMA_RESULT}")
+    secret_hits = scan_text_for_secrets(raw)
+    if secret_hits:
+        errors.append(f"secret pattern detected in result: {', '.join(secret_hits)}")
+
+    learners = data.get("learners") or {}
+    valid_learners: list[str] = []
+    if isinstance(learners, dict):
+        import learner as L
+        feats = set(L.FEATURES)
+        for name, lrec in learners.items():
+            if not isinstance(lrec, dict):
+                errors.append(f"learner.{name} must be object")
+                continue
+            w = lrec.get("w")
+            if not isinstance(w, dict) or not feats.issubset(set(w.keys())):
+                errors.append(f"learner.{name}.w missing required features")
+                continue
+            if lrec.get("passed_gate"):
+                valid_learners.append(str(name))
+
+    sweep = data.get("walk_forward_sweep") or {}
+    passing_sweeps = list(sweep.get("passing_live_ready") or []) if isinstance(sweep, dict) else []
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "valid_learners": valid_learners,
+        "passing_sweeps": passing_sweeps,
+        "data": data,
+    }
+
+
+def apply_validated_learner(
+    result: dict,
+    target_dir: str | Path,
+    *,
+    learner_key: str = "testnet",
+    allow_live: bool = False,
+) -> dict:
+    """Ap trong so learner da vuot gate vao TESTNET (tu choi LIVE neu khong co co rieng)."""
+    tdir = Path(target_dir).resolve()
+    if tdir.name.lower() == "atb-live" and not allow_live:
+        return {"applied": False, "reason": "refused: never auto-write atb-live learner"}
+    if not result.get("ok"):
+        return {"applied": False, "reason": "result failed validation"}
+    lrec = ((result.get("data") or {}).get("learners") or {}).get(learner_key)
+    if not isinstance(lrec, dict) or not lrec.get("passed_gate"):
+        return {"applied": False, "reason": f"learner '{learner_key}' did not pass OOS gate"}
+
+    import learner as L
+    import learner_refit as LR
+
+    lp = tdir / "logs" / "learner.json"
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    backup = LR.backup_learner(lp) if lp.exists() else None
+    w_clean = {k: round(_finite((lrec.get("w") or {}).get(k, 0.0)), 6) for k in L.FEATURES}
+    b_clean = round(_finite(lrec.get("b", 0.0)), 6)
+    payload = {
+        "w": w_clean,
+        "b": b_clean,
+        "n": int(lrec.get("n_updates") or 0),
+        "ts": time.time(),
+        "refit": {
+            "source": "colab_quant_pack",
+            "neutral": False,
+            "w_norm": LR.w_norm(w_clean),
+            "n_at_refit": int(lrec.get("n_updates") or 0),
+            "metrics": lrec.get("metrics") or {},
+            "ts": time.time(),
+        },
+    }
+    tmp = lp.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(_sanitize_json_obj(payload), ensure_ascii=False, indent=1, allow_nan=False),
+                   encoding="utf-8")
+    os.replace(tmp, lp)
+    return {"applied": True, "path": str(lp), "backup": backup}
+
+
+def main(argv: list[str] | None = None) -> int:
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+        except Exception:
+            pass
+    ap = argparse.ArgumentParser(description="Colab GPU quant bundle & OOS validator")
+    ap.add_argument("--check", action="store_true", help="self-check backend + modules + secrets")
+    ap.add_argument("--export", action="store_true", help="export logs/colab_bundle.zip")
+    ap.add_argument("--run-learner-grid", action="store_true", help="run 48-config learner grid")
+    ap.add_argument("--import-result", default="", help="validate colab_result.json")
+    ap.add_argument("--apply-learner", action="store_true", help="apply validated testnet learner")
+    ap.add_argument("--target", choices=("testnet", "live", "both"), default="both")
+    ap.add_argument("--csv-dir", default="", help="optional folder of CSV klines to include")
+    ap.add_argument("--out", default=str(ROOT / "logs" / "colab_bundle.zip"))
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.check:
+        be = detect_compute_backend()
+        missing = [m for m in BUNDLE_MODULES if not (ROOT / m).is_file()]
+        nb = ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb"
+        rep = {
+            "ok": not missing and nb.is_file(),
+            "backend": be,
+            "missing_modules": missing,
+            "notebook_exists": nb.is_file(),
+            "notebook_path": str(nb),
+        }
+        print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else
+              f"colab_quant_pack check: ok={rep['ok']} backend={be['backend']} "
+              f"missing={missing} notebook={rep['notebook_exists']}")
+        return 0 if rep["ok"] else 1
+
+    if args.export:
+        rep = export_bundle(args.out, target=args.target,
+                            csv_dir=(args.csv_dir or None))
+        print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else
+              f"[OK] exported {rep['zip_path']} ({rep['bytes']} bytes, {rep['n_files']} files, "
+              f"code={rep['code_sha256']}, trades={rep['trade_counts']})")
+        return 0
+
+    if args.run_learner_grid:
+        targets = ["testnet", "live"] if args.target == "both" else [args.target]
+        out = {}
+        for tgt in targets:
+            trades = extract_sanitized_trades(_target_dir(tgt) / "logs" / "journal.jsonl")
+            out[tgt] = fit_learner_grid_gpu_or_cpu(trades)
+        if args.json:
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+        else:
+            for tgt, res in out.items():
+                m = res.get("metrics") or {}
+                print(f"[{tgt.upper()}] backend={res['backend']} n={res['n']} "
+                      f"(train={res['n_train']}/test={res['n_test']}) "
+                      f"passed_gate={res['passed_gate']} neutral={res['neutral']} "
+                      f"best=(l2={m.get('l2')}, hl={m.get('half_life_days')}, rw={m.get('r_weight')}) "
+                      f"logloss={m.get('logloss_model')}/{m.get('logloss_base')}")
+        return 0
+
+    if args.import_result:
+        v = validate_import_result(args.import_result)
+        applied = None
+        if args.apply_learner and v.get("ok"):
+            applied = apply_validated_learner(v, ROOT, learner_key="testnet", allow_live=False)
+        out = {
+            "ok": v["ok"],
+            "errors": v["errors"],
+            "valid_learners": v.get("valid_learners", []),
+            "passing_sweeps": v.get("passing_sweeps", []),
+            "applied": applied,
+        }
+        print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else
+              f"import_result: ok={out['ok']} learners={out['valid_learners']} "
+              f"passing_sweeps={len(out['passing_sweeps'])} errors={out['errors']} "
+              f"applied={applied}")
+        return 0 if v["ok"] else 1
+
+    ap.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

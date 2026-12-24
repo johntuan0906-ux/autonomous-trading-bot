@@ -40,8 +40,10 @@ LOCAL_OK_PARAMS_B = 8.0
 def parse_models(env_text: str) -> list:
     """Lay tat ca model trong cau hinh hoi dong tu noi dung `.env` (thuan tuy)."""
     keys = ("AGENT_COUNCIL_MODELS", "AGENT_COUNCIL_QWEN", "AGENT_COUNCIL_QWENCLOUD",
+            "AGENT_COUNCIL_GEMINI",
             "AGENT_COUNCIL_MUSE_CLI", "AGENT_COUNCIL_LOCAL", "AGENT_COUNCIL_URGENT",
-            "AGENT_COUNCIL_FALLBACKS", "LOCAL_SKIP_MODELS", "QWENCLOUD_SKIP_MODELS")
+            "AGENT_COUNCIL_FALLBACKS", "LOCAL_SKIP_MODELS", "QWENCLOUD_SKIP_MODELS",
+            "GEMINI_SKIP_MODELS")
     out: list = []
     for ln in env_text.splitlines():
         ln = ln.strip()

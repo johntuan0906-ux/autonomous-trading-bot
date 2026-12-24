@@ -1193,6 +1193,80 @@ class QwenCloudProvider(OpenAICompatProvider):
                          extra_body={"reasoning": {"effort": reasoning_effort}})
 
 
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+GEMINI_PREFIX = "gemini/"
+
+
+def _resolve_gemini_bearer(api_key: str = "", *, use_adc: bool = False) -> str:
+    """Resolve Gemini bearer token: explicit key -> GEMINI_API_KEY/GOOGLE_API_KEY -> optional ADC."""
+    key = (str(api_key or "").strip()
+           or os.getenv("GEMINI_API_KEY", "").strip()
+           or os.getenv("GOOGLE_API_KEY", "").strip())
+    if key:
+        return key
+    if not use_adc:
+        return ""
+    tok = os.getenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "").strip()
+    if tok:
+        return tok
+    try:  # pragma: no cover - optional google-auth dependency for Vertex AI ADC
+        import google.auth  # type: ignore
+        from google.auth.transport.requests import Request  # type: ignore
+        creds, _proj = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        if not getattr(creds, "valid", False):
+            creds.refresh(Request())
+        return str(getattr(creds, "token", "") or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+class GeminiApiProvider(OpenAICompatProvider):
+    """Google Gemini OpenAI-compatible route (AI Studio or Vertex AI ADC)."""
+
+    name = "gemini"
+
+    def __init__(self, model: str = "", api_key: str = "",
+                 base_url: str = GEMINI_OPENAI_BASE_URL,
+                 max_tokens: int = 1024, reasoning_effort: str = "low",
+                 use_adc: bool = False):
+        clean_model = (str(model or "")[len(GEMINI_PREFIX):]
+                       if str(model or "").startswith(GEMINI_PREFIX)
+                       else str(model or "")).strip()
+        self.use_adc = bool(use_adc)
+        eff = str(reasoning_effort or "").strip().lower()
+        extra = ({"reasoning_effort": eff}
+                 if eff and eff not in ("off", "none", "0", "false")
+                 else {})
+        super().__init__(model=clean_model,
+                         api_key=_resolve_gemini_bearer(api_key, use_adc=self.use_adc),
+                         base_url=(str(base_url or "").strip() or GEMINI_OPENAI_BASE_URL),
+                         json_mode=True,
+                         max_tokens=max_tokens,
+                         extra_body=extra)
+
+    def complete(self, system: str, user: str, *, timeout: float = 45.0) -> dict:
+        if not self.api_key and self.use_adc:
+            self.api_key = _resolve_gemini_bearer("", use_adc=True)
+        if not self.api_key:
+            raise RuntimeError("thieu GEMINI_API_KEY (hoac GOOGLE_API_KEY / ADC)")
+        try:
+            return super().complete(system, user, timeout=timeout)
+        except Exception as e:  # noqa: BLE001
+            resp = getattr(e, "response", None)
+            code = int(getattr(resp, "status_code", 0) or 0)
+            msg = str(e).lower()
+            if (code == 400 and "reasoning_effort" in self.extra_body
+                    and ("reasoning_effort" in msg or "thinking" in msg)):
+                prev = dict(self.extra_body)
+                self.extra_body = {k: v for k, v in prev.items() if k != "reasoning_effort"}
+                try:
+                    return super().complete(system, user, timeout=timeout)
+                finally:
+                    self.extra_body = prev
+            raise
+
+
 
 
 MUSE_ENDPOINT = "https://api.meta.ai/v1/chat/completions"
@@ -1276,7 +1350,7 @@ class MuseProvider:
 
 _PROVIDERS = {"stub": StubProvider, "openai": OpenAIProvider,
               "muse": MuseProvider, "muse_cli": MuseCliProvider,
-              "qwen_cli": QwenCliProvider,
+              "qwen_cli": QwenCliProvider, "gemini": GeminiApiProvider,
               "anthropic": AnthropicProvider, "copilot_cli": CopilotCliProvider,
               "vscode_lm": VscodeLmProvider, "openai_compatible": OpenAICompatProvider}
 
@@ -1290,6 +1364,25 @@ def build_provider(cfg=None, log=None):
     """
     name = str(getattr(cfg, "agent_provider", "stub") or "stub").lower()
     model = str(getattr(cfg, "agent_model", "") or "")
+    if name == "gemini":
+        try:
+            p = GeminiApiProvider(
+                model=model or "gemini-2.5-flash",
+                api_key=str(getattr(cfg, "agent_gemini_api_key", "") or ""),
+                base_url=str(getattr(cfg, "agent_gemini_base_url",
+                                     GEMINI_OPENAI_BASE_URL) or GEMINI_OPENAI_BASE_URL),
+                max_tokens=_i(getattr(cfg, "agent_gemini_max_tokens", 1024), 1024),
+                reasoning_effort=str(getattr(cfg, "agent_gemini_reasoning_effort", "low") or "low"),
+                use_adc=bool(getattr(cfg, "agent_gemini_use_adc", False)))
+            if not p.api_key:
+                if log:
+                    log.warning("agents: gemini thieu GEMINI_API_KEY/GOOGLE_API_KEY/ADC -> stub")
+                return StubProvider()
+            return p
+        except Exception as e:  # noqa: BLE001
+            if log:
+                log.warning("agents: gemini loi (%s) -> stub", e)
+            return StubProvider()
     if name == "antigravity":
         try:
             return AntigravityCliProvider(
@@ -1379,15 +1472,19 @@ _REDACT_BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{6,}", re.IGNORECASE)
 _REDACT_QS_RE = re.compile(r"([?&](?:api_key|token|key|secret)=)[^&\s]+", re.IGNORECASE)
 _REDACT_BOT_RE = re.compile(r"/bot[0-9]+:[A-Za-z0-9_\-]+")
 _REDACT_SK_RE = re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}\b")
+_REDACT_AIZA_RE = re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b")
+_REDACT_YA29_RE = re.compile(r"\bya29\.[0-9A-Za-z_\-.]{16,}\b")
 
 
 def _redact_secrets(text: str) -> str:
-    """Xoa Bearer token, ?api_key=, /bot<token>, sk-... khoi thong bao loi (`SC-08`)."""
+    """Xoa Bearer token, ?api_key=, /bot<token>, sk-..., AIza..., ya29.... khoi thong bao loi (`SC-08`)."""
     s = str(text or "")
     s = _REDACT_BOT_RE.sub("/bot<token>", s)
     s = _REDACT_QS_RE.sub(r"\1<redacted>", s)
     s = _REDACT_BEARER_RE.sub(r"\1<redacted>", s)
     s = _REDACT_SK_RE.sub("sk-<redacted>", s)
+    s = _REDACT_AIZA_RE.sub("AIza<redacted>", s)
+    s = _REDACT_YA29_RE.sub("ya29.<redacted>", s)
     return s
 
 
@@ -2566,6 +2663,8 @@ def _provider_blocked(provider: str, cfg=None) -> str:
         until = str(getattr(cfg, "agent_council_qwen_until", "") or "").strip()
     elif cfg is not None and provider == "qwencloud":
         until = str(getattr(cfg, "agent_council_qwencloud_until", "") or "").strip()
+    elif cfg is not None and provider == "gemini":
+        until = str(getattr(cfg, "agent_council_gemini_until", "") or "").strip()
     elif cfg is not None and provider == "local":
         until = str(getattr(cfg, "agent_council_local_until", "") or "").strip()
     else:
@@ -2595,6 +2694,8 @@ def _is_local_model(m: str) -> bool:
 def _output_token_cap(cfg, model: str) -> int:
     if str(model).startswith(QWENCLOUD_PREFIX):
         return max(1, _i(getattr(cfg, "agent_qwencloud_max_tokens", 512), 512))
+    if str(model).startswith(GEMINI_PREFIX):
+        return max(1, _i(getattr(cfg, "agent_gemini_max_tokens", 1024), 1024))
     return 160
 
 
@@ -2607,6 +2708,8 @@ def _timeout_for_model(cfg, model: str) -> float:
         return _f(getattr(cfg, "agent_local_timeout_sec", 180.0), 180.0)
     if str(model).startswith(QWENCLOUD_PREFIX):
         return _f(getattr(cfg, "agent_qwencloud_timeout_sec", 60.0), 60.0)
+    if str(model).startswith(GEMINI_PREFIX):
+        return _f(getattr(cfg, "agent_gemini_timeout_sec", 45.0), 45.0)
     if str(model).startswith(ANTIGRAVITY_PREFIX):
         return _f(getattr(cfg, "agent_antigravity_timeout_sec", 30.0), 30.0)
     return _f(getattr(cfg, "agent_timeout_sec", 6.0), 6.0)
@@ -2618,6 +2721,10 @@ def _is_qwen_model(m: str) -> bool:
 
 def _is_qwencloud_model(m: str) -> bool:
     return str(m).startswith(QWENCLOUD_PREFIX)
+
+
+def _is_gemini_model(m: str) -> bool:
+    return str(m).startswith(GEMINI_PREFIX)
 
 
 def _alias_map() -> dict:
@@ -2679,6 +2786,8 @@ def _fallback_chains(models: list, cfg=None) -> dict:
             g = "qwen"
         elif m.startswith(QWENCLOUD_PREFIX):
             g = "qwencloud"
+        elif m.startswith(GEMINI_PREFIX):
+            g = "gemini"
         elif m.startswith(LOCAL_PREFIX):
             g = "local"
         elif m.startswith(ANTIGRAVITY_PREFIX):
@@ -2697,6 +2806,7 @@ def _fallback_chains(models: list, cfg=None) -> dict:
 _MODEL_PREFIX_PROVIDER = ((ANTIGRAVITY_PREFIX, "antigravity"),
                           (MUSE_PREFIX, "muse"), ("qwen/", "qwen"),
                           (QWENCLOUD_PREFIX, "qwencloud"),
+                          (GEMINI_PREFIX, "gemini"),
                           ("local/", "local"))
 
 
@@ -2779,6 +2889,7 @@ def _council_models(cfg) -> list:
     muse_cli_models = _muse_cli_council_models(cfg)
     qwen_models = _qwen_council_models(cfg)
     qwencloud_models = _qwencloud_council_models(cfg)
+    gemini_models = _gemini_council_models(cfg)
     local_models = _local_council_models(cfg)
     copilot_blocked = _provider_blocked("copilot", cfg)
     antigravity_blocked = _provider_blocked("antigravity", cfg)
@@ -2786,6 +2897,7 @@ def _council_models(cfg) -> list:
     muse_cli_blocked = _provider_blocked("muse_cli", cfg)
     qwen_blocked = _provider_blocked("qwen", cfg)
     qwencloud_blocked = _provider_blocked("qwencloud", cfg)
+    gemini_blocked = _provider_blocked("gemini", cfg)
     local_blocked = _provider_blocked("local", cfg)
     out: list = []
     if not copilot_blocked:
@@ -2800,6 +2912,8 @@ def _council_models(cfg) -> list:
         out.extend(qwen_models)
     if not qwencloud_blocked:
         out.extend(qwencloud_models)
+    if not gemini_blocked:
+        out.extend(gemini_models)
     if not local_blocked:
         out.extend(local_models)
     # (13/10) Loc THEO TIEN TO lan cuoi: danh sach chung (`AGENT_COUNCIL_MODELS`) co the
@@ -2807,6 +2921,7 @@ def _council_models(cfg) -> list:
     blocked_provs = {"antigravity": antigravity_blocked,
                      "muse": muse_blocked, "muse_cli": muse_cli_blocked,
                      "qwen": qwen_blocked, "qwencloud": qwencloud_blocked,
+                     "gemini": gemini_blocked,
                      "local": local_blocked}
     for pref, prov in _MODEL_PREFIX_PROVIDER:
         if blocked_provs.get(prov):
@@ -2887,6 +3002,22 @@ def _qwencloud_council_models(cfg) -> list:
     return _apply_skip(names, skip, QWENCLOUD_PREFIX)
 
 
+def _gemini_council_models(cfg) -> list:
+    """Google Gemini hosted API (AI Studio / Vertex AI ADC); inactive without model+endpoint+key."""
+    raw = str(getattr(cfg, "agent_council_gemini", "") or "").strip()
+    base = str(getattr(cfg, "agent_gemini_base_url", GEMINI_OPENAI_BASE_URL) or "").strip()
+    use_adc = bool(getattr(cfg, "agent_gemini_use_adc", False))
+    key = _resolve_gemini_bearer(str(getattr(cfg, "agent_gemini_api_key", "") or ""),
+                                 use_adc=use_adc)
+    if not raw or not base or not key:
+        return []
+    names = [m.strip() for m in raw.split(",") if m.strip()]
+    skip_raw = (str(getattr(cfg, "gemini_skip_models", "") or "")
+                or os.getenv("GEMINI_SKIP_MODELS", ""))
+    skip = {m.strip() for m in skip_raw.split(",") if m.strip()}
+    return _apply_skip(names, skip, GEMINI_PREFIX)
+
+
 def _muse_cli_council_models(cfg) -> list:
     """Model Muse Code CLI (headless `muse exec`) tham gia hoi dong (08/10).
 
@@ -2928,6 +3059,8 @@ def _skipped_council_models(cfg) -> list:
                "ANTIGRAVITY_SKIP_MODELS", ANTIGRAVITY_PREFIX),
               (getattr(cfg, "agent_council_qwencloud", ""),
                "QWENCLOUD_SKIP_MODELS", QWENCLOUD_PREFIX),
+              (getattr(cfg, "agent_council_gemini", ""),
+               "GEMINI_SKIP_MODELS", GEMINI_PREFIX),
               (getattr(cfg, "agent_council_local", ""), "LOCAL_SKIP_MODELS", LOCAL_PREFIX),
               (getattr(cfg, "agent_council_qwen", ""), "QWEN_SKIP_MODELS", QWEN_PREFIX),
               (getattr(cfg, "agent_council_muse", ""), "MUSE_SKIP_MODELS", MUSE_PREFIX),
@@ -2953,12 +3086,14 @@ def _provider_groups(decisions: dict) -> tuple:
     mc = [m for m in decisions if _is_muse_cli_model(m)]
     qu = [m for m in decisions if _is_qwen_model(m)]
     qwc = [m for m in decisions if _is_qwencloud_model(m)]
+    gm = [m for m in decisions if _is_gemini_model(m)]
     lo = [m for m in decisions if _is_local_model(m)]
     co = [m for m in decisions if not _is_muse_model(m)
             and not _is_muse_cli_model(m) and not _is_qwen_model(m)
-            and not _is_qwencloud_model(m) and not _is_local_model(m)]
+            and not _is_qwencloud_model(m) and not _is_gemini_model(m)
+            and not _is_local_model(m)]
     return ((mu, "muse"), (mc, "muse_cli"), (qu, "qwen"),
-            (qwc, "qwencloud"), (lo, "local"), (co, "copilot"))
+            (qwc, "qwencloud"), (gm, "gemini"), (lo, "local"), (co, "copilot"))
 
 
 _BILLING_HINTS = ("402", "payment required", "quota exceeded", "insufficient", "billing",
@@ -3283,6 +3418,12 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
     qwc_base = str(getattr(cfg, "agent_qwencloud_base_url", "") or "")
     qwc_max_tokens = _i(getattr(cfg, "agent_qwencloud_max_tokens", 512), 512)
     qwc_reasoning = str(getattr(cfg, "agent_qwencloud_reasoning_effort", "medium") or "medium")
+    gm_key = str(getattr(cfg, "agent_gemini_api_key", "") or "")
+    gm_base = str(getattr(cfg, "agent_gemini_base_url", GEMINI_OPENAI_BASE_URL)
+                  or GEMINI_OPENAI_BASE_URL)
+    gm_max_tokens = _i(getattr(cfg, "agent_gemini_max_tokens", 1024), 1024)
+    gm_reasoning = str(getattr(cfg, "agent_gemini_reasoning_effort", "low") or "low")
+    gm_use_adc = bool(getattr(cfg, "agent_gemini_use_adc", False))
     lo_base = str(getattr(cfg, "agent_local_base_url", "") or "")
     lo_key = str(getattr(cfg, "agent_local_api_key", "") or "local")
     make_provider = provider_factory or (
@@ -3295,6 +3436,11 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
                        base_url=qwc_base, max_tokens=qwc_max_tokens,
                        reasoning_effort=qwc_reasoning)
                    if m.startswith(QWENCLOUD_PREFIX)
+                   else GeminiApiProvider(
+                       model=m[len(GEMINI_PREFIX):], api_key=gm_key,
+                       base_url=gm_base, max_tokens=gm_max_tokens,
+                       reasoning_effort=gm_reasoning, use_adc=gm_use_adc)
+                   if m.startswith(GEMINI_PREFIX)
                    else MuseProvider(model=m) if m.startswith(MUSE_PREFIX)
                    else MuseCliProvider(model=m, bin_path=mc_bin, args=mc_args)
                    if m.startswith(MUSE_CLI_PREFIX)

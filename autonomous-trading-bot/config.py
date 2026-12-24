@@ -530,6 +530,26 @@ class Settings:
         default_factory=lambda: _get_int("QWENCLOUD_MAX_TOKENS", 512))
     agent_qwencloud_reasoning_effort: str = field(
         default_factory=lambda: _get("QWENCLOUD_REASONING_EFFORT", "medium"))
+    # Google Gemini API (AI Studio / Vertex AI OpenAI-compatible endpoint).
+    agent_council_gemini: str = field(
+        default_factory=lambda: _get("AGENT_COUNCIL_GEMINI", ""))
+    agent_council_gemini_until: str = field(
+        default_factory=lambda: _get("AGENT_COUNCIL_GEMINI_UNTIL", ""))
+    agent_gemini_base_url: str = field(default_factory=lambda: _get(
+        "GEMINI_BASE_URL",
+        "https://generativelanguage.googleapis.com/v1beta/openai"))
+    agent_gemini_api_key: str = field(
+        default_factory=lambda: _get("GEMINI_API_KEY", "") or _get("GOOGLE_API_KEY", ""))
+    agent_gemini_use_adc: bool = field(
+        default_factory=lambda: _get_bool("GEMINI_USE_ADC", False))
+    agent_gemini_timeout_sec: float = field(
+        default_factory=lambda: _get_float("GEMINI_TIMEOUT_SEC", 45.0))
+    agent_gemini_max_tokens: int = field(
+        default_factory=lambda: _get_int("GEMINI_MAX_TOKENS", 1024))
+    agent_gemini_reasoning_effort: str = field(
+        default_factory=lambda: _get("GEMINI_REASONING_EFFORT", "low"))
+    gemini_skip_models: str = field(
+        default_factory=lambda: _get("GEMINI_SKIP_MODELS", ""))
     # (08/10) Retry loi tam thoi (429/5xx/timeout) truoc khi NO_OPINION (tong so lan goi).
     agent_retry_attempts: int = field(
         default_factory=lambda: _get_int("AGENT_RETRY_ATTEMPTS", 3))

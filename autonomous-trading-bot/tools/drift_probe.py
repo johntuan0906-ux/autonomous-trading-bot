@@ -51,6 +51,9 @@ MIN_N = 10
 #: Nguong PSI (kinh nghiem trong tai lieu monitoring drift): <0.1 on dinh, >0.25 dich chuyen LON.
 PSI_WARN = 0.1
 PSI_ALERT = 0.25
+#: (24/12, B-112) PSI can nhieu mau hon phan (A): 10 ngan ma moi ben vai chuc mau thi ngan trong tu day PSI len.
+#: Do bang 1.500 cap mau lay tu CUNG mot phan phoi: nen 46 / gan day 11 bao dong 100%, 100/30 la 83%, 300/100 la 5%.
+PSI_MIN_N = 100
 #: Dung sai tuong doi khi so khai bao vs thuc te (rr/risk/leverage).
 TOL = 0.20
 
@@ -255,7 +258,7 @@ def psi_numeric(base, recent, *, bins: int = 10) -> float:
     """
     b = [float(x) for x in base if isinstance(x, (int, float))]
     r = [float(x) for x in recent if isinstance(x, (int, float))]
-    if len(b) < MIN_N or len(r) < MIN_N:
+    if len(b) < PSI_MIN_N or len(r) < PSI_MIN_N:
         return -1.0
     comb = sorted(b + r)
     cuts = sorted({comb[int(len(comb) * i / bins)] for i in range(1, bins)})
@@ -273,7 +276,7 @@ def psi_categorical(base, recent) -> float:
     """PSI giua 2 mau PHAN LOAI (theo tan suat tung nhom). -1.0 = khong du mau."""
     b = [str(x) for x in base if x is not None and x != ""]
     r = [str(x) for x in recent if x is not None and x != ""]
-    if len(b) < MIN_N or len(r) < MIN_N:
+    if len(b) < PSI_MIN_N or len(r) < PSI_MIN_N:
         return -1.0
     cats = sorted(set(b) | set(r))
     return _psi([b.count(c) / len(b) for c in cats], [r.count(c) / len(r) for c in cats])
@@ -339,7 +342,8 @@ def probe_instance(name: str, base: Path, *, now=None, hours: float = 24.0,
     """Do 1 instance: (A) khai bao vs thuc te + (B) lech phan phoi dau vao."""
     now_t = float(now if now is not None else time.time())
     base = Path(base)
-    opens = load_events(base / journal_name, "OPEN")
+    # (24/12, B-112) Vi the nhan lai tu nguon khac va ban ghi trung da huy khong phai lenh bot tu tinh SL/TP.
+    opens = [r for r in load_events(base / journal_name, "OPEN") if not (r.get("adopted") or r.get("void"))]
     decl = declared(read_env(base / env_name))
     since = now_t - float(hours) * 3600.0
     act = actual(opens, since=since)
@@ -441,13 +445,15 @@ def live_dir() -> Path:
 def line_for(rep: dict) -> str:
     """1 dong vet: so do duoc (khong phai loi khuyen chung)."""
     a = rep.get("actual") or {}
-    w = (rep.get("drift") or {}).get("worst") or {}
-    return ("%s [%s] n_mo=%s rr_khai_bao=%s rr_thuc=%s sl_pct=%s cv=%.3f | PSI lon nhat: %s=%.3f "
-            "| %s"
+    d = rep.get("drift") or {}
+    w = d.get("worst")
+    psi = ("PSI lon nhat: %s=%.3f" % (w["feature"], float(w["psi"])) if w else
+           "PSI: chua du mau (%s/%d lenh)" % (d.get("n_recent") or 0, PSI_MIN_N))
+    return ("%s [%s] n_mo=%s rr_khai_bao=%s rr_thuc=%s sl_pct=%s cv=%.3f | %s | %s"
             % (rep["name"], "OK" if rep.get("ok") else "CAN XEM", a.get("n") or 0,
                (rep.get("declared") or {}).get("rr"), a.get("rr"),
                round(float(a.get("sl_pct") or 0), 3), float(a.get("sl_pct_cv") or 0),
-               w.get("feature") or "-", float(w.get("psi") or 0), rep.get("action") or ""))
+               psi, rep.get("action") or ""))
 
 
 def telegram(text: str, *, dirs, dry: bool = False) -> dict:

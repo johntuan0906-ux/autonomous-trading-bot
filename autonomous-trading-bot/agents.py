@@ -3603,6 +3603,8 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
         log.info("MULTI-MODEL COUNCIL role=%s -> %s (%.2f) [%s]", role, action, conf, why)
     return {"votes": {m: d.to_dict() for m, d in votes.items()},
            "abstained": sorted(set(abstained) | set(skipped)), "skipped": skipped,
+           # (24/12, B-111) Vi sao tung model im lang: hoi dong nen khong co log nen can doc duoc o day.
+           "abstain_why": {m: str(decisions[m].note or "")[:160] for m in abstained if m in decisions},
            "action": action, "confidence": round(conf, 2),
            "why": why, "escalated": escalated, "debated": debated,
            "difficulty": diff_score, "start_tier": start_tier,

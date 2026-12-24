@@ -316,6 +316,17 @@ class TestRunCycle(unittest.TestCase):
             self.assertEqual(r2["results"], [], "trong TTL khong duoc hoi lai")
             self.assertEqual([s["key"] for s in r2["skipped"]], ["risk:daily-vs-trade"])
 
+    def test_ghi_ly_do_khi_model_im_lang(self):
+        """(B-111) Thiếu phiếu mà outbox không nói vì sao thì cảnh báo "xem outbox" chẳng dẫn tới đâu."""
+        with tempfile.TemporaryDirectory() as t:
+            e = _ready(Path(t), self.NOW)
+            CD.run_cycle(now=self.NOW, live=True, **e.kwargs(), council_fn=lambda p: {
+                "votes": {"m1": {"action": "VETO", "confidence": 0.8, "reasons": ["x"]}},
+                "abstain_why": {"m2": "loi provider: 429 het han muc"}})
+            r = json.loads(e.outbox.read_text(encoding="utf-8"))[-1]
+            self.assertEqual((r["n"], r["rule"]), (1, "quorum"))
+            self.assertEqual(r["abstain_why"], {"m2": "loi provider: 429 het han muc"})
+
     def test_fallback_bo_sung_khi_thieu_phieu(self):
         """Đo thật 16:24: 1/2 model trả phiếu ⇒ phải hỏi bổ sung bằng model dự phòng."""
         with tempfile.TemporaryDirectory() as t:

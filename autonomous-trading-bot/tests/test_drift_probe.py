@@ -131,26 +131,31 @@ class TestThucTe(unittest.TestCase):
 
 class TestPSI(unittest.TestCase):
     def test_psi_giong_nhau_thi_gan_0(self):
-        v = [float(i) for i in range(40)]
-        self.assertLess(DP.psi_numeric(v, v), 0.05)
+        v = [float(i) for i in range(120)]
+        self.assertEqual(DP.psi_numeric(v, v), 0.0)
 
     def test_psi_dich_chuyen_lon_thi_cao(self):
-        base = [float(i) for i in range(40)]
-        recent = [float(i) + 100 for i in range(40)]
+        base = [float(i) for i in range(120)]
+        recent = [float(i) + 300 for i in range(120)]
         self.assertGreater(DP.psi_numeric(base, recent), DP.PSI_ALERT)
 
     def test_psi_thieu_mau_thi_tra_am(self):
         self.assertEqual(DP.psi_numeric([1.0, 2.0], [1.0, 2.0]), -1.0)
         self.assertEqual(DP.psi_categorical(["A"], ["B"]), -1.0)
 
+    def test_psi_vai_chuc_mau_thi_khong_ket_luan(self):
+        """(B-112) Câu #25 tính trên 46 mẫu nền / 11 mẫu gần đây: cùng phân phối vẫn ra PSI cỡ 4,7."""
+        self.assertEqual(DP.psi_numeric([float(i) for i in range(46)], [4.0 * i for i in range(11)]), -1.0)
+        self.assertEqual(DP.psi_categorical(["LONG", "SHORT"] * 23, ["LONG"] * 11), -1.0)
+
     def test_psi_phan_loai_doi_ti_le(self):
-        base = ["UP"] * 30 + ["DOWN"] * 10
-        recent = ["UP"] * 10 + ["DOWN"] * 30
+        base = ["UP"] * 90 + ["DOWN"] * 30
+        recent = ["UP"] * 30 + ["DOWN"] * 90
         self.assertGreater(DP.psi_categorical(base, recent), 0.5)
 
     def test_input_drift_lay_dac_trung_va_xep_hang(self):
-        base = [_open(float(i), score=60.0) for i in range(20)]
-        recent = [_open(1e6 + i, score=90.0) for i in range(20)]
+        base = [_open(float(i), score=60.0) for i in range(120)]
+        recent = [_open(1e6 + i, score=90.0) for i in range(120)]
         d = DP.input_drift(base + recent, since=1e5, baseline_since=0.0, baseline_until=1e5)
         feats = {x["feature"]: x["psi"] for x in d["items"]}
         self.assertIn("score100", feats)
@@ -267,6 +272,17 @@ class TestRun(unittest.TestCase):
         res = self._run(min_n=10)
         self.assertTrue(res["ok"])
         self.assertEqual(self.calls, [])
+
+    def test_khong_tinh_vi_the_nhan_lai_va_ban_ghi_huy(self):
+        """(B-112) Câu #40 của LIVE: 23/25 bản ghi là vị thế nhận lại, 2 lệnh bot tự mở đúng rr 2,0."""
+        cua_bot = [_open(0.0, sl=100.0 - sd, tp=100.0 + 2 * sd) for sd in (3.0 + 0.2 * i for i in range(12))]
+        la = _open(0.0, sl=96.0, tp=101.0)
+        self._mk("tn", cua_bot + [dict(la, adopted=True)] * 15 + [dict(la, void=True)] * 15,
+                 env={"SL_ATR_MULT": "6", "TP_ATR_MULT": "12", "RISK_PER_TRADE_PCT": "1.2", "LEVERAGE": "8"})
+        res = self._run(min_n=10)
+        self.assertEqual(res["instances"][0]["actual"]["n"], 12)
+        self.assertEqual(self.calls, [])
+        self.assertIn("PSI: chua du mau (12/100 lenh)", self.log.read_text(encoding="utf-8"))
 
     def test_dry_run_khong_ghi_gi(self):
         self._mk("tn", [_open(float(i), sl=96.0, tp=112.0) for i in range(12)],

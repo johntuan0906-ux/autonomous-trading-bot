@@ -1,7 +1,7 @@
 {
- "n_classes": 110,
- "n_tests": 492,
- "digest": "5930304fe820bfcb4ab92880bf33da2282e050dce2be368752e6a245f52dcd8d",
+ "n_classes": 112,
+ "n_tests": 496,
+ "digest": "dbf27005d7e40fa8cfa91b8d39ff58a9f05384d44c43a2e92363b425aa63e963",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -15,6 +15,7 @@
   "test_council_auth_breaker.py",
   "test_council_daemon.py",
   "test_council_evals.py",
+  "test_drift_probe.py",
   "test_entry_model.py",
   "test_entry_resync.py",
   "test_exchange_errors.py",

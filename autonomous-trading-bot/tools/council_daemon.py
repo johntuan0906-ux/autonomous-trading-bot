@@ -640,9 +640,12 @@ def run_cycle(*, live: bool = False, now=None, max_usd_day: float = DEFAULT_MAX_
                     payload = build_payload(t["question"], t["allow"], t["veto"], t["context"])
                     res = council_fn(payload) or {}
                     decs = _votes_of(res)
+                    entry["abstain_why"] = dict(res.get("abstain_why") or {})   # (B-111) vi sao thieu phieu
                     if fallback_fn is not None and len(decs) < int(min_votes):
                         try:
-                            decs2 = _votes_of(fallback_fn(payload) or {})
+                            res2 = fallback_fn(payload) or {}
+                            decs2 = _votes_of(res2)
+                            entry["abstain_why"].update(res2.get("abstain_why") or {})
                             for k, v in decs2.items():
                                 decs.setdefault(k, v)
                             entry["fallback_used"] = True

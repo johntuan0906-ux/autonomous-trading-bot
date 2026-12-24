@@ -594,6 +594,8 @@ class TestMultiModelCouncil(unittest.TestCase):
         self.assertEqual(res["action"], "ALLOW")
         self.assertEqual(res["abstained"], ["model-c"], "model treo phai bi loai, khong tinh phieu")
         self.assertEqual(set(res["votes"]), {"model-a", "model-b"})
+        self.assertEqual(list(res["abstain_why"]), ["model-c"], "(B-111) chi model im lang moi co ly do")
+        self.assertIn("treo/loi mo phong", res["abstain_why"]["model-c"])
 
     def test_model_bi_danh_sach_skip_hien_dien_trong_abstained(self):
         """(15/10) Model bi `QWEN_SKIP_MODELS` loai phai HIEN DIEN trong `abstained` kem ly do."""

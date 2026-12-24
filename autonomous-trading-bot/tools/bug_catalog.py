@@ -1330,6 +1330,24 @@ CLASSES = [
         "files": ["tools/review_due.py", "tests/test_review_due.py"],
         "tests": ["test_review_due.py::TestRun::test_lenh_mo_truoc_khi_doi_khong_tinh_la_moi"],
     },
+    {
+        "code": "B-111", "kind": "im-lang", "seen": "24/12/2026",
+        "title": "Hội đồng nền thiếu phiếu nhưng không chỗ nào ghi vì sao model im lặng",
+        "symptom": "Vòng 20:29 ngày 24/12 (vòng thật đầu tiên sau B-109) được 1/2 và 0/2 phiếu. Cảnh báo bảo xem `logs/council_outbox.json` nhưng file đó chỉ có phiếu trả về; phải gọi tay từng model mới biết tài khoản Antigravity hết hạn mức (429)",
+        "guard": "`multi_model_council` trả thêm `abstain_why` (tên model → lỗi, đã che khóa); `council_daemon.run_cycle` lưu nó vào outbox và `last_results`",
+        "files": ["agents.py", "tools/council_daemon.py", "tests/test_agents.py", "tests/test_council_daemon.py"],
+        "tests": ["test_council_daemon.py::TestRunCycle::test_ghi_ly_do_khi_model_im_lang",
+                  "test_agents.py::TestMultiModelCouncil::test_chay_het_cac_model_va_bo_qua_model_treo"],
+    },
+    {
+        "code": "B-112", "kind": "du-lieu", "seen": "24/12/2026",
+        "title": "Bộ đo lệch hỏi người vận hành dựa trên lệnh không phải của bot và trên vài chục mẫu",
+        "symptom": "Câu #40 của LIVE báo `rr` thực 2,5 khác khai báo 2,0: 23/25 bản ghi `OPEN` trong cửa sổ là vị thế nhận lại (`adopted`) hoặc đã hủy (`void`), hai lệnh bot tự mở đúng 2,00. Câu #25 của TESTNET báo PSI 10,38 trên 46 mẫu nền / 11 mẫu gần đây: ở cỡ mẫu đó hai mẫu cùng phân phối cũng ra PSI trung vị 4,7, báo động 100% số lần",
+        "guard": "`drift_probe.probe_instance` bỏ bản ghi `adopted`/`void`; PSI chỉ tính khi mỗi bên có từ `PSI_MIN_N` = 100 mẫu, ít hơn thì dòng vết ghi `chua du mau`",
+        "files": ["tools/drift_probe.py", "tests/test_drift_probe.py"],
+        "tests": ["test_drift_probe.py::TestRun::test_khong_tinh_vi_the_nhan_lai_va_ban_ghi_huy",
+                  "test_drift_probe.py::TestPSI::test_psi_vai_chuc_mau_thi_khong_ket_luan"],
+    },
 ]
 
 

@@ -314,6 +314,15 @@ class TestRun(unittest.TestCase):
         self.assertIn("tat bang diem (duong lui)", self.calls[0]["options"])
         self.assertEqual(Path(self.calls[0]["open_path"]).parent.parent.name, "tn")
 
+    def test_lenh_mo_truoc_khi_doi_khong_tinh_la_moi(self):
+        """(B-110) ADA/ALGO/ALT mo truoc bang diem, dong sau: khong phai ket qua cua bang diem."""
+        self._nen()
+        o, c = self._trades(3, 1.0, self.applied)
+        self._journal_new(o + [_open(self.applied - DAY, pair="CU/USDT:USDT")],
+                          c + [_close(self.applied + DAY, pair="CU/USDT:USDT", exit_price=96.0)])
+        r = self._run()["reviews"][0]
+        self.assertEqual((r["new"]["n"], r["new"]["avg_r"], r["base"]["n"]), (3, 1.0, 40))
+
     def test_khong_hoi_lai_trong_cooldown(self):
         self._nen(r=0.5)
         o, c = self._trades(40, -0.1, self.applied + DAY)

@@ -162,7 +162,7 @@ def pair_trades(opens, closes, *, band=R_BAND) -> dict:
         if not (lo <= r <= hi):
             dropped += 1          # ngoai dai hop ly ⇒ ban ghi hong
             continue
-        out.append({"ts": ts, "pair": key[0], "direction": key[1], "entry": o["entry"],
+        out.append({"ts": ts, "opened": o["ts"], "pair": key[0], "direction": key[1], "entry": o["entry"],
                     "sl": o["sl"], "tp": o["tp"], "exit": exit_p,
                     "reason": str(c.get("reason") or ""), "r": r, "won": r > 0,
                     "rr": abs(o["tp"] - o["entry"]) / sd})
@@ -432,7 +432,8 @@ def review_one(rec, *, dirs, now, min_n: int = DEFAULT_MIN_N,
         opens, closes = load_journal(jp)
         paired = pair_trades(opens, closes)
         trades = paired["trades"]
-        s_new = stats(trades, since=ap, until=hi)
+        # (24/12, B-110) Lenh mo TRUOC khi doi ma dong SAU khong phai ket qua cua thay doi do.
+        s_new = stats([t for t in trades if t["opened"] >= ap], since=ap, until=hi)
         s_base = stats(trades, since=b0, until=b1)
         per[name] = {"new": s_new, "base": s_base, "journal": str(jp),
                      "n_closes": paired["n_closes"], "n_trades": len(trades),

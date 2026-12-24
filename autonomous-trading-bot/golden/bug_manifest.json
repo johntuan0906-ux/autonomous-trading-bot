@@ -1,7 +1,7 @@
 {
- "n_classes": 109,
- "n_tests": 491,
- "digest": "27bc227ad755df0bc0622cd650191083b40566a3d5d9e6ed000a03957b0b5079",
+ "n_classes": 110,
+ "n_tests": 492,
+ "digest": "5930304fe820bfcb4ab92880bf33da2282e050dce2be368752e6a245f52dcd8d",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",

@@ -1322,6 +1322,14 @@ CLASSES = [
                   "test_watch_regress.py::TestHoiDongNen::test_con_nhip_nhung_khong_du_phieu_thi_bao",
                   "test_agents.py::TestNhanProviderTheoTienTo::test_nhan_dung_theo_tien_to"],
     },
+    {
+        "code": "B-110", "kind": "du-lieu", "seen": "24/12/2026",
+        "title": "Rà soát thay đổi tính cả lệnh mở từ trước khi đổi",
+        "symptom": "`review_due.review_one` lọc theo giờ ĐÓNG nên lệnh mở trước mốc đổi, đóng sau, bị tính là kết quả của thay đổi mới. Gặp thật 24/12: ADA, ALGO, ALT mở 23/12, trước bảng điểm, sẽ là những lệnh đầu tiên trong báo cáo 28/12",
+        "guard": "`pair_trades` giữ giờ mở (`opened`); cửa sổ mới chỉ nhận lệnh có `opened` từ mốc đổi trở đi, cửa sổ nền giữ nguyên",
+        "files": ["tools/review_due.py", "tests/test_review_due.py"],
+        "tests": ["test_review_due.py::TestRun::test_lenh_mo_truoc_khi_doi_khong_tinh_la_moi"],
+    },
 ]
 
 

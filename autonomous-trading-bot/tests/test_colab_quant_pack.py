@@ -80,7 +80,7 @@ class TestColabQuantPack(unittest.TestCase):
             (root / "logs").mkdir()
             (root / "logs" / "journal.jsonl").write_text("", encoding="utf-8")
             (root / "tools").mkdir()
-            for rel in CQP.BUNDLE_MODULES:
+            for rel in CQP.BUNDLE_MODULES + CQP.BUNDLE_DATA_FILES:
                 dst = root / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes((ROOT / rel).read_bytes())
@@ -93,6 +93,8 @@ class TestColabQuantPack(unittest.TestCase):
                 self.assertIn("manifest.json", names)
                 self.assertIn("data/testnet_trades.json", names)
                 self.assertIn("backtest.py", names)
+                self.assertIn("entry_model.py", names)
+                self.assertIn("scorecard/entry_scorecard.json", names)
                 self.assertFalse(any(".env" in n for n in names))
                 manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
                 self.assertEqual(manifest["schema_ver"], CQP.SCHEMA_BUNDLE)
@@ -483,6 +485,242 @@ class TestColabQuantPack(unittest.TestCase):
             # allow_nan=False rejects NaN
             with self.assertRaises(ValueError):
                 CQP._sanitize_json_obj({"bad": float("nan")})
+
+    def test_fetch_vision_klines_8col_zip_drop_forming_404_and_oversize(self):
+        import datetime as dt
+        import io
+        import urllib.error
+        import numpy as np
+        import entry_model as EM
+
+        # 2026-12-03 12:10 UTC (mid-candle of 12:00..12:15)
+        cur_ms = int(dt.datetime(2026, 12, 3, 12, 10, tzinfo=dt.timezone.utc).timestamp() * 1000)
+        b0 = int(dt.datetime(2026, 11, 30, 23, 45, tzinfo=dt.timezone.utc).timestamp() * 1000)
+        b1 = int(dt.datetime(2026, 12, 1, 0, 0, tzinfo=dt.timezone.utc).timestamp() * 1000)
+        b2 = int(dt.datetime(2026, 12, 2, 0, 0, tzinfo=dt.timezone.utc).timestamp() * 1000)
+        forming_ts = int(dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.timezone.utc).timestamp() * 1000)
+
+        def _mk_zip(csv_name: str, text: str) -> bytes:
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(csv_name, text)
+            return buf.getvalue()
+
+        class _Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.close()
+
+        monthly_csv = (
+            "open_time,open,high,low,close,volume,close_time,quote_volume,count,taker_buy_volume,taker_buy_quote_volume,ignore\n"
+            f"{b0},100,102,99,101,10,{b0 + 899999},1010,5,6,600,0\n"
+        )
+        daily1_csv = (
+            f"{b1},101,103,100,102,20,{b1 + 899999},2040,8,12,1224,0\n"
+            f"{b1},101,103,100,102.5,22,{b1 + 899999},2255,9,13,1332,0\n"  # duplicate ts -> keep last
+            f"{forming_ts},105,106,104,105,5,{forming_ts + 899999},525,2,3,315,0\n"  # forming -> dropped
+        )
+
+        seen_urls: list[str] = []
+
+        def _opener(url: str, timeout=30.0):
+            seen_urls.append(url)
+            if "2026-11.zip" in url:
+                return _Resp(_mk_zip("BTCUSDT-15m-2026-11.csv", monthly_csv))
+            if "2026-12-01.zip" in url:
+                return _Resp(_mk_zip("BTCUSDT-15m-2026-12-01.csv", daily1_csv))
+            if "2026-12-02.zip" in url:
+                # 404 skip cleanly
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            raise AssertionError(f"unexpected URL: {url}")
+
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            res = CQP.fetch_vision_klines_8col(
+                "BTC/USDT:USDT", interval="15m", days=4, cache_dir=cdir, now_ms=cur_ms, opener=_opener
+            )
+            self.assertEqual(tuple(res.keys()), EM.KLINE_COLS)
+            self.assertEqual(res["ts"].dtype, np.int64)
+            self.assertEqual(res["ts"].tolist(), [b0, b1])
+            self.assertAlmostEqual(float(res["close"][1]), 102.5)
+            self.assertAlmostEqual(float(res["qvol"][1]), 2255.0)
+            self.assertAlmostEqual(float(res["tbuy"][1]), 13.0)
+            # Cache file created with expected key
+            cache_file = cdir / "BTCUSDT_15m_2026-11_2026-12-02.npz"
+            self.assertTrue(cache_file.is_file())
+
+            # Second call reads from cache without network
+            res_cached = CQP.fetch_vision_klines_8col(
+                "BTC/USDT:USDT", interval="15m", days=4, cache_dir=cdir, now_ms=cur_ms,
+                opener=lambda u, timeout=30.0: (_ for _ in ()).throw(AssertionError("should hit cache")),
+            )
+            self.assertEqual(res_cached["ts"].tolist(), [b0, b1])
+
+        # Oversize zip entry (> 15_000_000 bytes) must be rejected
+        big_buf = io.BytesIO()
+        with zipfile.ZipFile(big_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("huge.csv", b"0" * 15_000_001)
+        big_bytes = big_buf.getvalue()
+        with self.assertRaises(ValueError):
+            CQP.fetch_vision_klines_8col(
+                "BTC/USDT:USDT", interval="15m", days=2, now_ms=cur_ms,
+                opener=lambda u, timeout=30.0: _Resp(big_bytes),
+            )
+
+    def test_fetch_public_klines_http_451_fallback(self):
+        import urllib.error
+        from unittest import mock
+        import numpy as np
+
+        now_ms = 1_760_003_600_000
+
+        def _err_451(url, timeout=20.0):
+            raise urllib.error.HTTPError(url, 451, "Unavailable For Legal Reasons", {}, None)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "logs").mkdir()
+            # Custom opener without allow_vision_fallback -> default False -> raises HTTPError
+            with self.assertRaises(urllib.error.HTTPError):
+                CQP.fetch_public_klines("BTC/USDT:USDT", interval="15m", days=1, opener=_err_451, root_dir=root, now_ms=now_ms)
+
+            # With allow_vision_fallback=True -> falls back to fetch_vision_klines_8col and returns 6-col DataFrame
+            fake_8col = {
+                "ts": np.array([now_ms - 1800_000, now_ms - 900_000], dtype=np.int64),
+                "open": np.array([100.0, 101.0]),
+                "high": np.array([102.0, 103.0]),
+                "low": np.array([99.0, 100.0]),
+                "close": np.array([101.0, 102.0]),
+                "volume": np.array([10.0, 12.0]),
+                "qvol": np.array([1010.0, 1224.0]),
+                "tbuy": np.array([5.0, 6.0]),
+            }
+            with mock.patch.object(CQP, "fetch_vision_klines_8col", return_value=fake_8col) as mv:
+                df = CQP.fetch_public_klines(
+                    "BTC/USDT:USDT", interval="15m", days=1, opener=_err_451,
+                    root_dir=root, now_ms=now_ms, allow_vision_fallback=True,
+                )
+                self.assertEqual(mv.call_count, 1)
+                self.assertEqual(list(df.columns), ["ts", "open", "high", "low", "close", "volume"])
+                self.assertEqual(len(df), 2)
+                self.assertEqual(float(df["close"].iloc[1]), 102.0)
+
+            # Default opener=None -> allow_vision_fallback defaults to True on HTTP 451
+            with mock.patch("urllib.request.urlopen", side_effect=_err_451), \
+                 mock.patch.object(CQP, "fetch_vision_klines_8col", return_value=fake_8col) as mv2:
+                df2 = CQP.fetch_public_klines(
+                    "BTC/USDT:USDT", interval="15m", days=1, root_dir=root, now_ms=now_ms,
+                )
+                self.assertEqual(mv2.call_count, 1)
+                self.assertEqual(len(df2), 2)
+
+    def test_fetch_vision_universe_ensures_btc_included(self):
+        from unittest import mock
+        import numpy as np
+        import entry_model as EM
+
+        def _fake(sym, **kw):
+            return {
+                c: (np.array([1_760_000_400_000], dtype=np.int64) if c == "ts" else np.array([100.0]))
+                for c in EM.KLINE_COLS
+            }
+
+        with mock.patch.object(CQP, "fetch_vision_klines_8col", side_effect=_fake):
+            uni = CQP.fetch_vision_universe(["ETH/USDT:USDT", "SOL/USDT:USDT"], days=5, max_workers=2)
+            self.assertIn("BTC/USDT:USDT", uni)
+            self.assertIn("ETH/USDT:USDT", uni)
+            self.assertIn("SOL/USDT:USDT", uni)
+
+    def test_simulate_testnet_live_ready_zero_lookahead_cap_and_schema(self):
+        import numpy as np
+        import entry_model as EM
+
+        def _mk_8col(n: int, seed: int, drift: float = 0.0005, *, ts0: int = 1_760_000_400_000) -> dict:
+            rng = np.random.default_rng(seed)
+            ts = ts0 + np.arange(n, dtype=np.int64) * EM.BAR_MS
+            rets = drift + rng.normal(0.0, 0.004, size=n)
+            close = 100.0 * np.cumprod(1.0 + rets)
+            open_ = np.r_[100.0, close[:-1]]
+            spread = np.abs(rng.normal(0.003, 0.0015, size=n))
+            high = np.maximum(open_, close) * (1.0 + spread)
+            low = np.minimum(open_, close) * (1.0 - spread)
+            vol = 1000.0 + rng.uniform(0.0, 500.0, size=n)
+            qvol = vol * close
+            tbuy = vol * rng.uniform(0.35, 0.65, size=n)
+            return {
+                "ts": ts, "open": open_, "high": high, "low": low,
+                "close": close, "volume": vol, "qvol": qvol, "tbuy": tbuy,
+            }
+
+        n_bars = 2600  # ~27 days -> passes EM.FULL_BARS=1500
+        syms = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT", "ADA/USDT:USDT", "DOGE/USDT:USDT")
+        base_uni = {s: _mk_8col(n_bars, seed=10 + idx, drift=0.0004 * (1 if idx % 2 == 0 else -1)) for idx, s in enumerate(syms)}
+
+        # Zero-lookahead: mutate bars strictly after t_cut (bar index 2100)
+        cut_idx = 2100
+        t_cut = int(base_uni["BTC/USDT:USDT"]["ts"][cut_idx])
+        mut_uni = {
+            s: {col: arr.copy() for col, arr in kd.items()}
+            for s, kd in base_uni.items()
+        }
+        for idx, s in enumerate(syms):
+            kd = mut_uni[s]
+            slc = slice(cut_idx + 1, n_bars)
+            mult = 3.5 if idx % 2 == 0 else 0.25
+            for col in ("open", "high", "low", "close"):
+                kd[col][slc] *= mult
+            kd["volume"][slc] *= 10.0
+            kd["qvol"][slc] *= 10.0
+
+        res_base = CQP.simulate_testnet_live_ready(
+            base_uni,
+            top_pct_grid=(80.0,),  # loose threshold so synthetic data generates trades
+            geom_grid=((6.0, 12.0),),
+            adx_grid=(15.0,),
+            min_alpha=0.01,
+            max_positions=2,
+            include_trades=True,
+        )
+        res_mut = CQP.simulate_testnet_live_ready(
+            mut_uni,
+            top_pct_grid=(80.0,),
+            geom_grid=((6.0, 12.0),),
+            adx_grid=(15.0,),
+            min_alpha=0.01,
+            max_positions=2,
+            include_trades=True,
+        )
+
+        # allow_nan=False check
+        raw_json = json.dumps({"schema_ver": CQP.SCHEMA_RESULT, "testnet_live_ready_replay": res_base}, allow_nan=False)
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "replay.json"
+            rp.write_text(raw_json, encoding="utf-8")
+            val = CQP.validate_import_result(rp)
+            self.assertTrue(val["ok"], val["errors"])
+            self.assertEqual(val["replay_configs_count"], 1)
+
+        # Closed trades with exit_ts <= t_cut must be identical despite huge future mutations
+        tr_base = [t for t in res_base["configs"][0]["trades"] if t["exit_ts"] <= t_cut]
+        tr_mut = [t for t in res_mut["configs"][0]["trades"] if t["exit_ts"] <= t_cut]
+        self.assertEqual(tr_base, tr_mut)
+
+        # Enforce max_positions concurrency cap across all simulated trades
+        all_tr = res_base["configs"][0]["trades"]
+        events = []
+        for t in all_tr:
+            events.append((t["entry_ts"], 1))
+            events.append((t["exit_ts"], -1))
+        # At scan t, retire exit_ts <= t before opening new -> process -1 before +1 on same timestamp
+        events.sort(key=lambda e: (e[0], e[1]))
+        cur_open = 0
+        max_open = 0
+        for _ts, delta in events:
+            cur_open += delta
+            max_open = max(max_open, cur_open)
+        self.assertLessEqual(max_open, 2)
 
 
 if __name__ == "__main__":

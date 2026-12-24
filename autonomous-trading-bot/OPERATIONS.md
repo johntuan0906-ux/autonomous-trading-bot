@@ -330,10 +330,11 @@ Muốn đúng 100% phải sửa `trade_mgmt` (partial không dời SL).
    `python tools/provider_probe.py --gemini gemini-2.5-flash`.
 - Antigravity CLI Gemini 4 (`AGENT_PROVIDER=antigravity`, `AGENTS_COUNCIL_MULTI_MODEL=true`, `AGENT_ANTIGRAVITY_TIMEOUT_SEC=60`, `AGENT_COUNCIL_COPILOT_UNTIL=2027-01-01`):
    `python tools/provider_probe.py --antigravity gemini-4-hydrogen-low,gemini-4-carbon-low,gemini-helium-low`.
-- Colab GPU quant & ML sweep (`notebooks/colab_gpu_quant_sweep.ipynb`):
+- Colab GPU quant & ML sweep (`notebooks/colab_gpu_quant_sweep.ipynb`, dùng `data.binance.vision` 0 HTTP 451):
    `python tools/colab_quant_pack.py --check`, `--export --target both`,
    `--run-learner-grid --target both`, `--run-sweep --tf 1h --days 365 --modes baseline,st_adx --variants all --alphas 0.05,0.10,0.15 --scores 0,60,65 --workers 4`,
-   `--import-result logs/colab_result_1h_365d.json`.
+   `--run-testnet-replay --days 180 --top-pcts 20,15,10 --geoms 6x12,14x69 --adx-mins 25,20 --max-positions 4 --replay-out logs/colab_testnet_replay.json --cache-dir logs/colab_kline_cache`,
+   `--import-result logs/colab_result_1h_365d.json`, `--import-result logs/colab_testnet_replay.json`.
 - Learner refit + causal edge calibration (`calibrate_min_edge_causal`, `allow_nan=False`):
    `python tools/learner_refit.py --target both [--write]`.
 - Council health: `python agents.py --council-health --hours 1`.

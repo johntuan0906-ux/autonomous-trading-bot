@@ -20,14 +20,20 @@ Ranh gioi an toan:
 from __future__ import annotations
 
 import argparse
+import csv
+import datetime as dt
 import hashlib
+import io
 import json
 import math
 import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -70,10 +76,18 @@ BUNDLE_MODULES = (
     "strategy.py",
     "trade_mgmt.py",
     "backtest.py",
+    "entry_model.py",
     "tools/learner_refit.py",
     "tools/stress_harness.py",
     "tools/colab_quant_pack.py",
 )
+
+BUNDLE_DATA_FILES = (
+    "scorecard/entry_scorecard.json",
+)
+
+VISION_BASE_URL = "https://data.binance.vision/data/futures/um"
+VISION_MAX_ENTRY_BYTES = 15_000_000
 
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b")),
@@ -185,7 +199,7 @@ def export_bundle(
     entries: list[tuple[str, bytes]] = []
 
     code_h = hashlib.sha256()
-    for rel in BUNDLE_MODULES:
+    for rel in BUNDLE_MODULES + BUNDLE_DATA_FILES:
         src = base / rel
         if not src.is_file():
             continue
@@ -194,8 +208,9 @@ def export_bundle(
         entries.append((rel, raw))
         h = _sha256_bytes(raw)
         file_hashes[rel] = h
-        code_h.update(rel.encode("utf-8"))
-        code_h.update(raw)
+        if rel in BUNDLE_MODULES:
+            code_h.update(rel.encode("utf-8"))
+            code_h.update(raw)
 
     for tgt in targets:
         tdir = base if (root_dir and tgt == "testnet") else _target_dir(tgt)
@@ -1062,11 +1077,34 @@ def validate_import_result(result_path: str | Path) -> dict:
 
     sweep = data.get("walk_forward_sweep") or {}
     passing_sweeps = list(sweep.get("passing_live_ready") or []) if isinstance(sweep, dict) else []
+
+    replay_configs_count = 0
+    if "testnet_live_ready_replay" in data:
+        rep = data.get("testnet_live_ready_replay")
+        if not isinstance(rep, dict):
+            errors.append("testnet_live_ready_replay must be object")
+        else:
+            cfgs = rep.get("configs")
+            if not isinstance(cfgs, list):
+                errors.append("testnet_live_ready_replay.configs must be list")
+            else:
+                req_keys = {
+                    "n", "trades_per_7d", "wr", "pf_r", "pf_pnl", "exp_r",
+                    "max_dd_pct", "rolling_days_evaluated", "live_ready_pass_days",
+                    "live_ready_pass_rate", "bottlenecks",
+                }
+                for idx, cfg in enumerate(cfgs):
+                    if not isinstance(cfg, dict) or not req_keys.issubset(cfg.keys()):
+                        errors.append(f"testnet_live_ready_replay.configs[{idx}] missing required keys")
+                        break
+                replay_configs_count = len(cfgs)
+
     return {
         "ok": not errors,
         "errors": errors,
         "valid_learners": valid_learners,
         "passing_sweeps": passing_sweeps,
+        "replay_configs_count": replay_configs_count,
         "data": data,
     }
 
@@ -1143,6 +1181,214 @@ def check_api_ban_clear(root_dir: Path | None = None, *, now: float | None = Non
     return True, "ok"
 
 
+def _vision_symbol(symbol: str) -> str:
+    return str(symbol).split(":")[0].replace("/", "").upper()
+
+
+def _interval_ms(interval: str) -> int:
+    s = str(interval or "15m").strip().lower()
+    m = re.match(r"^(\d+)([mhdw])$", s)
+    if not m:
+        raise ValueError(f"unsupported interval: {interval}")
+    mult = {"m": 60_000, "h": 3_600_000, "d": 86_400_000, "w": 604_800_000}[m.group(2)]
+    return int(m.group(1)) * mult
+
+
+def _vision_months(first_ym: str, last_ym: str) -> list[str]:
+    y, m = map(int, first_ym.split("-"))
+    out: list[str] = []
+    while f"{y}-{m:02d}" <= last_ym:
+        out.append(f"{y}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def _download_vision_zip(url: str, *, timeout: float = 30.0, opener=None):
+    """Download and parse 1 Binance Vision kline zip (8 cols). 404 -> None, retries 5xx/OSError up to 3x."""
+    import numpy as np
+
+    for attempt in range(4):
+        try:
+            if opener is not None:
+                with opener(url, timeout=timeout) as resp:
+                    raw = resp.read()
+            else:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    raw = resp.read()
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            if 500 <= exc.code < 600 and attempt < 3:
+                time.sleep(0.3 * (attempt + 1))
+                continue
+            raise
+        except OSError:
+            if attempt < 3:
+                time.sleep(0.3 * (attempt + 1))
+                continue
+            raise
+    else:  # pragma: no cover
+        raise RuntimeError(f"failed to fetch {url}")
+
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        names = zf.namelist()
+        if not names:
+            return np.zeros((0, 8), dtype=np.float64)
+        for nm in names:
+            info = zf.getinfo(nm)
+            if info.file_size > VISION_MAX_ENTRY_BYTES:
+                raise ValueError(f"zip entry exceeds {VISION_MAX_ENTRY_BYTES} bytes ({info.file_size}): {url}")
+        target = names[0]
+        with zf.open(target) as fh:
+            reader = csv.reader(io.TextIOWrapper(fh, encoding="ascii", errors="replace"))
+            rows = [
+                [float(r[i]) for i in (0, 1, 2, 3, 4, 5, 7, 9)]
+                for r in reader
+                if r and len(r) >= 10 and r[0].strip().isdigit()
+            ]
+    if not rows:
+        return np.zeros((0, 8), dtype=np.float64)
+    return np.asarray(rows, dtype=np.float64).reshape(-1, 8)
+
+
+def fetch_vision_klines_8col(
+    symbol: str,
+    interval: str = "15m",
+    days: int = 180,
+    *,
+    cache_dir: str | Path | None = None,
+    now_ms: int | None = None,
+    timeout: float = 30.0,
+    opener=None,
+) -> dict:
+    """Fetch 8-column closed Binance Futures klines from data.binance.vision (no API keys, 0 HTTP 451)."""
+    import numpy as np
+    import entry_model as EM
+
+    sym = _vision_symbol(symbol)
+    step_ms = _interval_ms(interval)
+    cur_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    since_ms = cur_ms - max(0, int(days)) * 86_400_000
+
+    start_dt = dt.datetime.fromtimestamp(since_ms / 1000.0, tz=dt.timezone.utc).date()
+    end_dt = dt.datetime.fromtimestamp(cur_ms / 1000.0, tz=dt.timezone.utc).date()
+    first_month = start_dt.strftime("%Y-%m")
+    cur_month = end_dt.strftime("%Y-%m")
+    last_day_dt = end_dt - dt.timedelta(days=1)
+    last_day = last_day_dt.strftime("%Y-%m-%d")
+
+    def _empty() -> dict:
+        return {
+            c: np.zeros(0, dtype=(np.int64 if c == "ts" else np.float64))
+            for c in EM.KLINE_COLS
+        }
+
+    def _finalize(arr: np.ndarray) -> dict:
+        if arr is None or len(arr) == 0:
+            return _empty()
+        ts = arr[:, 0].astype(np.int64)
+        mask = (ts >= since_ms) & (ts + step_ms <= cur_ms)
+        arr = arr[mask]
+        if len(arr) == 0:
+            return _empty()
+        ts = arr[:, 0].astype(np.int64)
+        order = np.argsort(ts, kind="stable")
+        arr = arr[order]
+        ts = arr[:, 0].astype(np.int64)
+        # Keep last occurrence per unique timestamp
+        rev_ts = ts[::-1]
+        _, rev_idx = np.unique(rev_ts, return_index=True)
+        keep_idx = np.sort(len(ts) - 1 - rev_idx)
+        arr = arr[keep_idx]
+        out = {c: np.asarray(arr[:, i], dtype=np.float64) for i, c in enumerate(EM.KLINE_COLS)}
+        out["ts"] = arr[:, 0].astype(np.int64)
+        return out
+
+    cache_path: Path | None = None
+    if cache_dir is not None:
+        cdir = Path(cache_dir)
+        cdir.mkdir(parents=True, exist_ok=True)
+        cache_path = cdir / f"{sym}_{interval}_{first_month}_{last_day}.npz"
+        if cache_path.is_file():
+            with np.load(cache_path) as zf:
+                cols = [np.asarray(zf[c], dtype=np.float64) for c in EM.KLINE_COLS]
+            if len(cols[0]) > 0:
+                return _finalize(np.column_stack(cols))
+            return _empty()
+
+    targets: list[tuple[str, str]] = [
+        ("monthly", m) for m in _vision_months(first_month, cur_month) if m < cur_month
+    ]
+    month_start = dt.date(end_dt.year, end_dt.month, 1)
+    d_cur = max(month_start, start_dt)
+    while d_cur <= last_day_dt:
+        targets.append(("daily", d_cur.strftime("%Y-%m-%d")))
+        d_cur += dt.timedelta(days=1)
+
+    parts = []
+    for kind, tag in targets:
+        url = f"{VISION_BASE_URL}/{kind}/klines/{sym}/{interval}/{sym}-{interval}-{tag}.zip"
+        arr = _download_vision_zip(url, timeout=timeout, opener=opener)
+        if arr is not None and len(arr) > 0:
+            parts.append(arr)
+
+    res = _finalize(np.concatenate(parts, axis=0) if parts else np.zeros((0, 8), dtype=np.float64))
+
+    if cache_path is not None and len(res["ts"]) > 0:
+        tmp_p = cache_path.with_suffix(".tmp.npz")
+        try:
+            with open(tmp_p, "wb") as fh:
+                np.savez(fh, **{c: res[c] for c in EM.KLINE_COLS})
+            os.replace(tmp_p, cache_path)
+        finally:
+            if tmp_p.exists():
+                try:
+                    tmp_p.unlink()
+                except OSError:
+                    pass
+
+    return res
+
+
+def fetch_vision_universe(
+    symbols,
+    interval: str = "15m",
+    days: int = 180,
+    *,
+    max_workers: int = 12,
+    cache_dir: str | Path | None = None,
+    now_ms: int | None = None,
+) -> dict:
+    """Fetch 8-column Vision klines for a symbol universe in parallel (ensures BTC/USDT:USDT)."""
+    cur_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    sym_list = list(symbols)
+    if not any(_vision_symbol(s) == "BTCUSDT" for s in sym_list):
+        sym_list.append("BTC/USDT:USDT")
+
+    out: dict = {}
+    workers = max(1, min(int(max_workers), len(sym_list)))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {
+            ex.submit(
+                fetch_vision_klines_8col,
+                sym,
+                interval=interval,
+                days=days,
+                cache_dir=cache_dir,
+                now_ms=cur_ms,
+            ): sym
+            for sym in sym_list
+        }
+        for fut in as_completed(futs):
+            sym = futs[fut]
+            k = fut.result()
+            if len(k["ts"]) > 0:
+                out[sym] = k
+    return {sym: out[sym] for sym in sym_list if sym in out}
+
+
 def fetch_public_klines(
     symbol: str,
     interval: str = "1h",
@@ -1153,36 +1399,52 @@ def fetch_public_klines(
     opener=None,
     root_dir: Path | None = None,
     now_ms: int | None = None,
+    allow_vision_fallback: bool | None = None,
 ):
     """Fetch closed Binance USDT-M public klines (0 API keys, respects B-044 api_ban)."""
-    import urllib.request
     import pandas as pd
 
     ok_ban, why_ban = check_api_ban_clear(root_dir=root_dir,
                                           now=(now_ms / 1000.0 if now_ms is not None else None))
     if not ok_ban:
         raise RuntimeError(f"api_ban active: {why_ban}")
-    sym = str(symbol).replace("/USDT:USDT", "USDT").replace("/", "").upper()
+    sym = _vision_symbol(symbol)
     cur_ms = int(now_ms if now_ms is not None else time.time() * 1000)
     since_ms = cur_ms - int(days) * 86400 * 1000
     rows: list = []
     open_fn = opener or urllib.request.urlopen
-    while since_ms < cur_ms:
-        url = (
-            f"https://fapi.binance.com/fapi/v1/klines"
-            f"?symbol={sym}&interval={interval}&startTime={since_ms}&limit=1500"
+    use_vision = (opener is None) if allow_vision_fallback is None else bool(allow_vision_fallback)
+
+    try:
+        while since_ms < cur_ms:
+            url = (
+                f"https://fapi.binance.com/fapi/v1/klines"
+                f"?symbol={sym}&interval={interval}&startTime={since_ms}&limit=1500"
+            )
+            with open_fn(url, timeout=timeout) as resp:
+                batch = json.loads(resp.read().decode("utf-8"))
+            if not batch:
+                break
+            rows.extend(batch)
+            next_ms = int(batch[-1][0]) + 1
+            if next_ms <= since_ms or len(batch) < 1500:
+                break
+            since_ms = next_ms
+            if sleep_sec > 0:
+                time.sleep(float(sleep_sec))
+    except (urllib.error.HTTPError, urllib.error.URLError) as exc:
+        if isinstance(exc, urllib.error.HTTPError) and exc.code not in (403, 418, 451):
+            raise
+        if not use_vision:
+            raise
+        k = fetch_vision_klines_8col(
+            symbol, interval=interval, days=days, now_ms=cur_ms, timeout=max(float(timeout), 30.0)
         )
-        with open_fn(url, timeout=timeout) as resp:
-            batch = json.loads(resp.read().decode("utf-8"))
-        if not batch:
-            break
-        rows.extend(batch)
-        next_ms = int(batch[-1][0]) + 1
-        if next_ms <= since_ms or len(batch) < 1500:
-            break
-        since_ms = next_ms
-        if sleep_sec > 0:
-            time.sleep(float(sleep_sec))
+        if len(k["ts"]) == 0:
+            return pd.DataFrame(columns=["ts", "open", "high", "low", "close", "volume"])
+        df = pd.DataFrame({c: k[c] for c in ("ts", "open", "high", "low", "close", "volume")})
+        return df.drop_duplicates(subset=["ts"]).sort_values("ts").reset_index(drop=True)
+
     if not rows:
         return pd.DataFrame(columns=["ts", "open", "high", "low", "close", "volume"])
     # drop_forming=True: exclude incomplete candle whose closeTime >= cur_ms
@@ -1201,6 +1463,751 @@ def fetch_public_klines(
     if df.empty:
         return df
     return df.drop_duplicates(subset=["ts"]).sort_values("ts").reset_index(drop=True)
+
+
+def _find_btc_key(klines_by_sym: dict) -> str:
+    if "BTC/USDT:USDT" in klines_by_sym:
+        return "BTC/USDT:USDT"
+    for k in klines_by_sym:
+        if _vision_symbol(k) == "BTCUSDT":
+            return k
+    raise KeyError("BTC/USDT:USDT required in klines_by_sym")
+
+
+def _build_causal_market_panel(klines_by_sym: dict, step_ms: int) -> dict:
+    """Strictly causal cross-sectional m24/m168/m336 & mkt_ok[t] across active symbols at each t."""
+    import numpy as np
+    import entry_model as EM
+
+    syms = list(klines_by_sym.keys())
+    all_ts = [np.asarray(klines_by_sym[s]["ts"], dtype=np.int64) for s in syms if len(klines_by_sym[s]["ts"]) > 0]
+    if not all_ts:
+        empty_b = np.zeros(0, dtype=bool)
+        empty_f = np.zeros(0, dtype=np.float64)
+        return {"grid_ts": np.zeros(0, dtype=np.int64), "mkt_ok": empty_b, "m24": empty_f, "m168": empty_f, "m336": empty_f}
+
+    grid_ts = np.unique(np.concatenate(all_ts))
+    t_len = len(grid_ts)
+    m_len = len(syms)
+    close_mat = np.full((t_len, m_len), np.nan, dtype=np.float64)
+    first_ts = np.full(m_len, np.iinfo(np.int64).max, dtype=np.int64)
+
+    for j, sym in enumerate(syms):
+        ts_s = np.asarray(klines_by_sym[sym]["ts"], dtype=np.int64)
+        c_s = np.asarray(klines_by_sym[sym]["close"], dtype=np.float64)
+        if len(ts_s) == 0:
+            continue
+        first_ts[j] = int(ts_s[0])
+        idx = np.searchsorted(grid_ts, ts_s)
+        close_mat[idx, j] = c_s
+
+    alive_counts = (grid_ts[:, None] >= first_ts[None, :]).sum(axis=1)
+    need_counts = np.maximum(1, np.ceil(0.60 * alive_counts).astype(np.int64))
+
+    mkt_ok = alive_counts >= 1
+    med_series: dict[str, np.ndarray] = {}
+    for name, back in zip(EM.MARKET, (96, 672, 1344)):
+        targets = grid_ts - int(back) * int(step_ms)
+        lag_idx = np.searchsorted(grid_ts, targets)
+        lag_valid = (lag_idx < t_len) & (grid_ts[np.minimum(lag_idx, t_len - 1)] == targets)
+        safe_lag = np.minimum(lag_idx, t_len - 1)
+        prev_c = np.where(lag_valid[:, None], close_mat[safe_lag, :], np.nan)
+        cur_c = close_mat
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ok_pair = np.isfinite(cur_c) & np.isfinite(prev_c) & (prev_c > 0.0) & (cur_c > 0.0)
+            rets = np.where(ok_pair, cur_c / prev_c - 1.0, np.nan)
+        valid_n = ok_pair.sum(axis=1)
+        mkt_ok &= valid_n >= need_counts
+        med = np.zeros(t_len, dtype=np.float64)
+        has_any = valid_n > 0
+        if has_any.any():
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                med[has_any] = np.nan_to_num(np.nanmedian(rets[has_any], axis=1), nan=0.0)
+        med_series[name] = med
+
+    for name in EM.MARKET:
+        med_series[name] = np.where(mkt_ok, med_series[name], 0.0)
+
+    return {
+        "grid_ts": grid_ts,
+        "mkt_ok": mkt_ok,
+        "m24": med_series["m24"],
+        "m168": med_series["m168"],
+        "m336": med_series["m336"],
+    }
+
+
+def _scorecard_series(card: dict, f_dict: dict, *, use_cuda: bool | None = None):
+    """Vectorized LONG & SHORT scorecard expected-R series (CUDA PyTorch if available, else NumPy)."""
+    import numpy as np
+    import entry_model as EM
+
+    if use_cuda is None:
+        use_cuda = detect_compute_backend()["backend"] == "torch_cuda"
+    n = len(next(iter(f_dict.values())))
+    if n == 0:
+        return np.zeros(0, dtype=np.float64), np.zeros(0, dtype=np.float64)
+
+    if use_cuda:  # pragma: no cover - GPU path
+        import torch  # type: ignore
+
+        dev = torch.device("cuda")
+        outs = []
+        for d in (1.0, -1.0):
+            tot = torch.full((n,), float(card["intercept"]), dtype=torch.float64, device=dev)
+            for feat in card["features"]:
+                x_np = np.asarray(EM.oriented(f_dict, feat["name"], d), dtype=np.float32)
+                x_t = torch.from_numpy(x_np).to(device=dev, dtype=torch.float64)
+                edges_t = torch.tensor(feat["edges"], dtype=torch.float64, device=dev)
+                pts_t = torch.tensor(feat["points"], dtype=torch.float64, device=dev)
+                idx = torch.bucketize(x_t, edges_t, right=True)
+                tot = tot + pts_t[idx]
+            outs.append(tot.cpu().numpy())
+        return outs[0], outs[1]
+
+    outs = []
+    for d in (1.0, -1.0):
+        tot = np.full(n, float(card["intercept"]), dtype=np.float64)
+        for feat in card["features"]:
+            idx = EM.bin_codes(EM.oriented(f_dict, feat["name"], d), feat["edges"])
+            pts = np.asarray(feat["points"], dtype=np.float64)
+            tot += pts[idx]
+        outs.append(tot)
+    return outs[0], outs[1]
+
+
+def _simulate_trade_outcome(
+    open_arr,
+    high_arr,
+    low_arr,
+    close_arr,
+    ts_arr,
+    sig_idx: int,
+    direction: str,
+    atr_i: float,
+    *,
+    sl_mult: float,
+    tp_mult: float,
+    fee_rate: float,
+    slip_rate: float,
+    be_offset: float,
+    max_hold_bars: int,
+) -> dict | None:
+    """Simulate 1 trade causally from open[sig_idx+1]: SL before +1R partial & TP, B-085 net."""
+    n = len(ts_arr)
+    if sig_idx + 1 >= n or atr_i <= 0.0:
+        return None
+    entry = float(open_arr[sig_idx + 1])
+    dist = float(sl_mult) * float(atr_i)
+    if not (math.isfinite(entry) and entry > 0.0 and math.isfinite(dist) and dist > 0.0):
+        return None
+    d = 1.0 if direction == "LONG" else -1.0
+    sl0 = entry - d * dist
+    tp_px = entry + d * float(tp_mult) * float(atr_i)
+    if sl0 <= 0.0 or tp_px <= 0.0:
+        return None
+    r1_px = entry + d * dist
+    be_sl = entry * (1.0 + d * float(be_offset))
+
+    cur_sl = sl0
+    partial_done = False
+    end_j = min(n, sig_idx + 1 + int(max_hold_bars))
+    exit_j = -1
+    exit_px = 0.0
+    exit_reason = ""
+
+    for j in range(sig_idx + 1, end_j):
+        hj = float(high_arr[j])
+        lj = float(low_arr[j])
+        if d > 0.0:
+            if lj <= cur_sl:
+                exit_j, exit_px = j, cur_sl
+                exit_reason = "BE" if partial_done else "SL"
+                break
+            if not partial_done:
+                if hj >= r1_px:
+                    partial_done = True
+                    cur_sl = be_sl
+                    if hj >= tp_px:
+                        exit_j, exit_px, exit_reason = j, tp_px, "TP"
+                        break
+            else:
+                if hj >= tp_px:
+                    exit_j, exit_px, exit_reason = j, tp_px, "TP"
+                    break
+        else:
+            if hj >= cur_sl:
+                exit_j, exit_px = j, cur_sl
+                exit_reason = "BE" if partial_done else "SL"
+                break
+            if not partial_done:
+                if lj <= r1_px:
+                    partial_done = True
+                    cur_sl = be_sl
+                    if lj <= tp_px:
+                        exit_j, exit_px, exit_reason = j, tp_px, "TP"
+                        break
+            else:
+                if lj <= tp_px:
+                    exit_j, exit_px, exit_reason = j, tp_px, "TP"
+                    break
+
+    if exit_j < 0:
+        if sig_idx + int(max_hold_bars) < n:
+            exit_j = sig_idx + int(max_hold_bars)
+            exit_px = float(close_arr[exit_j])
+            exit_reason = "TIME"
+        else:
+            return None
+
+    # Per 1.0 unit of risk (qty = risk_usdt / dist)
+    inv_dist = 1.0 / dist
+    if partial_done:
+        gross_r = 0.5 * 1.0 + 0.5 * (d * (exit_px - entry) * inv_dist)
+        notional_rt_per_risk = (entry + 0.5 * r1_px + 0.5 * exit_px) * inv_dist
+    else:
+        gross_r = d * (exit_px - entry) * inv_dist
+        notional_rt_per_risk = (entry + exit_px) * inv_dist
+
+    fee_per_risk = float(fee_rate) * notional_rt_per_risk
+    slip_per_risk = float(slip_rate) * notional_rt_per_risk
+    net_r = gross_r - fee_per_risk - slip_per_risk
+    return {
+        "exit_ts": int(ts_arr[exit_j]),
+        "exit_reason": exit_reason,
+        "net_r": net_r,
+        "fee_per_risk": fee_per_risk,
+        "notional_rt_per_risk": notional_rt_per_risk,
+    }
+
+
+def _pf_pair(trades: list[dict]) -> tuple[float, float]:
+    if not trades:
+        return 0.0, 0.0
+    win_r = sum(t["net_r"] for t in trades if t["net_r"] > 0.0)
+    loss_r = abs(sum(t["net_r"] for t in trades if t["net_r"] < 0.0))
+    win_p = sum(t["net_pnl"] for t in trades if t["net_pnl"] > 0.0)
+    loss_p = abs(sum(t["net_pnl"] for t in trades if t["net_pnl"] < 0.0))
+    pf_r = (win_r / loss_r) if loss_r > 1e-12 else (999.0 if win_r > 0.0 else 0.0)
+    pf_pnl = (win_p / loss_p) if loss_p > 1e-12 else (999.0 if win_p > 0.0 else 0.0)
+    return pf_r, pf_pnl
+
+
+def _breakeven_bps(trades: list[dict]) -> float | None:
+    if not trades:
+        return None
+    total_notional_rt = sum(t["notional_rt"] for t in trades)
+    if total_notional_rt <= 0.0:
+        return None
+    gross_after_slip = sum(t["net_pnl"] for t in trades) + sum(t["fee"] for t in trades)
+    return round((gross_after_slip / total_notional_rt) * 10000.0, 3)
+
+
+def _eval_rolling_live_ready(trades: list[dict], first_eligible_ts: int | None, last_ts: int | None) -> dict:
+    if first_eligible_ts is None or last_ts is None:
+        return {
+            "rolling_days_evaluated": 0,
+            "live_ready_pass_days": 0,
+            "live_ready_pass_rate": 0.0,
+            "first_pass_day_offset": None,
+            "bottlenecks": {
+                "n7_lt_20_rate": 0.0,
+                "pf7_fail_rate": 0.0,
+                "pf14_fail_rate": 0.0,
+                "pf30_fail_rate": 0.0,
+            },
+        }
+    day_ms = 86_400_000
+    t_eval = int(first_eligible_ts) + 30 * day_ms
+    t_end = int(last_ts)
+    if t_eval > t_end:
+        return {
+            "rolling_days_evaluated": 0,
+            "live_ready_pass_days": 0,
+            "live_ready_pass_rate": 0.0,
+            "first_pass_day_offset": None,
+            "bottlenecks": {
+                "n7_lt_20_rate": 0.0,
+                "pf7_fail_rate": 0.0,
+                "pf14_fail_rate": 0.0,
+                "pf30_fail_rate": 0.0,
+            },
+        }
+
+    ordered = sorted(trades, key=lambda t: t["exit_ts"])
+    eval_days = 0
+    pass_days = 0
+    first_offset: int | None = None
+    n7_lt_20 = 0
+    pf_fail = {7: 0, 14: 0, 30: 0}
+
+    idx = 0
+    n_tr = len(ordered)
+    while t_eval <= t_end:
+        while idx < n_tr and ordered[idx]["exit_ts"] <= t_eval:
+            idx += 1
+        cum = ordered[:idx]
+        eval_days += 1
+
+        n_long = sum(1 for t in cum if t["direction"] == "LONG")
+        n_short = sum(1 for t in cum if t["direction"] == "SHORT")
+        be_bps = _breakeven_bps(cum)
+        cum_ok = (n_long >= 5 and n_short >= 5 and be_bps is not None and be_bps >= 10.0)
+
+        all_win_ok = True
+        for w in (7, 14, 30):
+            cut = t_eval - w * day_ms
+            w_tr = [t for t in cum if t["exit_ts"] >= cut]
+            pf_r_w, pf_pnl_w = _pf_pair(w_tr)
+            if w == 7 and len(w_tr) < 20:
+                n7_lt_20 += 1
+            if pf_r_w < 1.20 or pf_pnl_w < 1.10:
+                pf_fail[w] += 1
+            if len(w_tr) < 20 or pf_r_w < 1.20 or pf_pnl_w < 1.10:
+                all_win_ok = False
+
+        if cum_ok and all_win_ok:
+            pass_days += 1
+            if first_offset is None:
+                first_offset = int(round((t_eval - int(first_eligible_ts)) / day_ms))
+
+        t_eval += day_ms
+
+    return {
+        "rolling_days_evaluated": eval_days,
+        "live_ready_pass_days": pass_days,
+        "live_ready_pass_rate": round(pass_days / eval_days, 4) if eval_days > 0 else 0.0,
+        "first_pass_day_offset": first_offset,
+        "bottlenecks": {
+            "n7_lt_20_rate": round(n7_lt_20 / eval_days, 4) if eval_days > 0 else 0.0,
+            "pf7_fail_rate": round(pf_fail[7] / eval_days, 4) if eval_days > 0 else 0.0,
+            "pf14_fail_rate": round(pf_fail[14] / eval_days, 4) if eval_days > 0 else 0.0,
+            "pf30_fail_rate": round(pf_fail[30] / eval_days, 4) if eval_days > 0 else 0.0,
+        },
+    }
+
+
+def simulate_testnet_live_ready(
+    klines_by_sym: dict,
+    *,
+    card_path: str | Path = ROOT / "scorecard" / "entry_scorecard.json",
+    top_pct_grid: tuple[float, ...] = (20.0, 15.0, 10.0),
+    geom_grid: tuple[tuple[float, float], ...] = ((6.0, 12.0), (14.0, 69.0)),
+    adx_grid: tuple[float, ...] = (25.0, 20.0),
+    min_alpha: float = 0.05,
+    max_positions: int = 4,
+    scan_every_bars: int = 4,
+    fee_rate: float = 0.0005,
+    slip_rate: float = 0.0002,
+    be_offset: float = 0.001,
+    max_hold_bars: int = 1344,
+    balance0: float = 5000.0,
+    risk_pct: float = 0.004,
+    include_trades: bool = False,
+) -> dict:
+    """Causal GPU/CPU Full-Stack TESTNET Replay with cross-sectional market context & daily live_ready gates."""
+    import numpy as np
+    import entry_model as EM
+
+    card = EM.load_card(card_path)
+    btc_key = _find_btc_key(klines_by_sym)
+    btc_k = klines_by_sym[btc_key]
+    btc = EM.btc_context(btc_k)
+
+    panel = _build_causal_market_panel(klines_by_sym, EM.BAR_MS)
+    grid_ts = panel["grid_ts"]
+    mkt_ok = panel["mkt_ok"]
+
+    backend_info = detect_compute_backend()
+    use_cuda = backend_info["backend"] == "torch_cuda"
+
+    # Precompute causal features & vectorized scorecard expectations once per symbol
+    sym_data: dict[str, dict] = {}
+    for sym, k in klines_by_sym.items():
+        ts_s = np.asarray(k["ts"], dtype=np.int64)
+        if len(ts_s) == 0:
+            continue
+        f_dict = EM.features(k, btc=btc, mkt=None)
+        g_idx = np.searchsorted(grid_ts, ts_s)
+        for mcol in EM.MARKET:
+            f_dict[mcol] = panel[mcol][g_idx]
+        card_l, card_s = _scorecard_series(card, f_dict, use_cuda=use_cuda)
+        sym_data[sym] = {
+            "ts": ts_s,
+            "open": np.asarray(k["open"], dtype=np.float64),
+            "high": np.asarray(k["high"], dtype=np.float64),
+            "low": np.asarray(k["low"], dtype=np.float64),
+            "close": np.asarray(k["close"], dtype=np.float64),
+            "score": np.asarray(f_dict["score"], dtype=np.float64),
+            "st": np.asarray(f_dict["st"], dtype=np.float64),
+            "adx": np.asarray(f_dict["adx"], dtype=np.float64),
+            "atrp": np.asarray(f_dict["atrp"], dtype=np.float64),
+            "card_l": card_l,
+            "card_s": card_s,
+            "ts_to_i": {int(t_v): idx for idx, t_v in enumerate(ts_s)},
+        }
+
+    # Align btc["btca"] onto grid_ts causally
+    btc_ts = np.asarray(btc["ts"], dtype=np.int64)
+    if len(btc_ts) > 0 and len(grid_ts) > 0:
+        b_pos = np.searchsorted(btc_ts, grid_ts, side="right") - 1
+        near_btc = (b_pos >= 0) & (grid_ts - btc_ts[np.maximum(b_pos, 0)] <= EM.HOUR_MS)
+        btca_grid = np.where(near_btc, btc["btca"][np.maximum(b_pos, 0)], 0.0)
+    else:
+        btca_grid = np.zeros(len(grid_ts), dtype=np.float64)
+
+    scan_step = max(1, int(scan_every_bars))
+    scan_indices = list(range(EM.FULL_BARS, max(EM.FULL_BARS, len(grid_ts) - 1), scan_step))
+
+    first_eligible_ts: int | None = None
+    for gi in scan_indices:
+        t_ms = int(grid_ts[gi])
+        if not bool(mkt_ok[gi]):
+            continue
+        if any(
+            (t_ms in sd["ts_to_i"]) and sd["ts_to_i"][t_ms] >= EM.FULL_BARS and sd["ts_to_i"][t_ms] + 1 < len(sd["ts"])
+            for sd in sym_data.values()
+        ):
+            first_eligible_ts = t_ms
+            break
+
+    last_ts = int(grid_ts[-1]) if len(grid_ts) > 0 else None
+    eligible_days = (
+        max(1.0, (last_ts - first_eligible_ts) / 86_400_000.0)
+        if (first_eligible_ts is not None and last_ts is not None and last_ts > first_eligible_ts)
+        else 1.0
+    )
+
+    outcome_cache: dict[tuple, dict | None] = {}
+
+    def _get_outcome(sym: str, sig_idx: int, direction: str, sl_mult: float, tp_mult: float) -> dict | None:
+        key = (sym, sig_idx, direction, sl_mult, tp_mult)
+        if key not in outcome_cache:
+            sd = sym_data[sym]
+            atr_i = float(sd["atrp"][sig_idx] * sd["close"][sig_idx])
+            outcome_cache[key] = _simulate_trade_outcome(
+                sd["open"], sd["high"], sd["low"], sd["close"], sd["ts"],
+                sig_idx, direction, atr_i,
+                sl_mult=sl_mult, tp_mult=tp_mult,
+                fee_rate=fee_rate, slip_rate=slip_rate,
+                be_offset=be_offset, max_hold_bars=max_hold_bars,
+            )
+        return outcome_cache[key]
+
+    configs: list[dict] = []
+    symbols_sorted = sorted(sym_data.keys())
+
+    for top_pct in top_pct_grid:
+        pct = min(max(float(top_pct), 1.0), 100.0)
+        thr = float(card["quantiles"][int(round(100.0 - pct))])
+        for sl_mult, tp_mult in geom_grid:
+            sl_f, tp_f = float(sl_mult), float(tp_mult)
+            geom_tag = f"{sl_f:g}x{tp_f:g}"
+            for adx_min in adx_grid:
+                adx_f = float(adx_min)
+                balance = float(balance0)
+                equity = [balance]
+                active: list[dict] = []
+                closed: list[dict] = []
+
+                def _retire_up_to(t_limit: int) -> None:
+                    nonlocal balance, active
+                    still: list[dict] = []
+                    exiting: list[dict] = []
+                    for pos in active:
+                        if pos["exit_ts"] <= t_limit:
+                            exiting.append(pos)
+                        else:
+                            still.append(pos)
+                    exiting.sort(key=lambda p: (p["exit_ts"], p["sym"]))
+                    for pos in exiting:
+                        balance += pos["net_pnl"]
+                        equity.append(balance)
+                        closed.append(pos)
+                    active = still
+
+                for gi in scan_indices:
+                    t_ms = int(grid_ts[gi])
+                    _retire_up_to(t_ms)
+                    if float(btca_grid[gi]) >= 0.02 or not bool(mkt_ok[gi]):
+                        continue
+                    slots = int(max_positions) - len(active)
+                    if slots <= 0 or balance <= 0.0:
+                        continue
+                    open_syms = {p["sym"] for p in active}
+                    cands: list[dict] = []
+                    for sym in symbols_sorted:
+                        if sym in open_syms:
+                            continue
+                        sd = sym_data[sym]
+                        si = sd["ts_to_i"].get(t_ms)
+                        if si is None or si < EM.FULL_BARS or si + 1 >= len(sd["ts"]):
+                            continue
+                        sc = float(sd["score"][si])
+                        if abs(sc) < float(min_alpha):
+                            continue
+                        direction = "LONG" if sc > 0.0 else "SHORT"
+                        d = 1.0 if direction == "LONG" else -1.0
+                        if float(sd["st"][si]) * d <= 0.0:
+                            continue
+                        if float(sd["adx"][si]) < adx_f:
+                            continue
+                        if direction == "LONG":
+                            own_card, opp_card = float(sd["card_l"][si]), float(sd["card_s"][si])
+                        else:
+                            own_card, opp_card = float(sd["card_s"][si]), float(sd["card_l"][si])
+                        if own_card <= opp_card or own_card <= thr:
+                            continue
+                        cands.append({
+                            "sym": sym,
+                            "si": si,
+                            "direction": direction,
+                            "own_card": own_card,
+                        })
+
+                    if not cands:
+                        continue
+                    cands.sort(key=lambda c: (-c["own_card"], c["sym"]))
+                    risk_usdt = balance * float(risk_pct)
+                    for c in cands[:slots]:
+                        out = _get_outcome(c["sym"], c["si"], c["direction"], sl_f, tp_f)
+                        if out is None:
+                            # Still open past dataset end -> occupies slot without closing
+                            active.append({
+                                "sym": c["sym"],
+                                "direction": c["direction"],
+                                "entry_ts": int(sym_data[c["sym"]]["ts"][c["si"] + 1]),
+                                "exit_ts": 10 ** 18,
+                                "net_pnl": 0.0,
+                                "net_r": 0.0,
+                                "fee": 0.0,
+                                "notional_rt": 0.0,
+                            })
+                        else:
+                            active.append({
+                                "sym": c["sym"],
+                                "direction": c["direction"],
+                                "entry_ts": int(sym_data[c["sym"]]["ts"][c["si"] + 1]),
+                                "exit_ts": int(out["exit_ts"]),
+                                "exit_reason": out["exit_reason"],
+                                "net_pnl": float(out["net_r"]) * risk_usdt,
+                                "net_r": float(out["net_r"]),
+                                "fee": float(out["fee_per_risk"]) * risk_usdt,
+                                "notional_rt": float(out["notional_rt_per_risk"]) * risk_usdt,
+                            })
+
+                if last_ts is not None:
+                    _retire_up_to(last_ts)
+
+                n_tr = len(closed)
+                wins = sum(1 for t in closed if t["net_pnl"] > 0.0)
+                pf_r, pf_pnl = _pf_pair(closed)
+                exp_r = (sum(t["net_r"] for t in closed) / n_tr) if n_tr > 0 else 0.0
+                net_pnl = sum(t["net_pnl"] for t in closed)
+                peak = equity[0]
+                max_dd_pct = 0.0
+                for eq_v in equity:
+                    if eq_v > peak:
+                        peak = eq_v
+                    if peak > 0.0:
+                        max_dd_pct = max(max_dd_pct, (peak - eq_v) / peak * 100.0)
+                be_bps = _breakeven_bps(closed)
+                roll = _eval_rolling_live_ready(closed, first_eligible_ts, last_ts)
+
+                cfg_row = {
+                    "top_pct": pct,
+                    "sl_mult": sl_f,
+                    "tp_mult": tp_f,
+                    "geom": geom_tag,
+                    "adx_min": adx_f,
+                    "n": n_tr,
+                    "n_long": sum(1 for t in closed if t["direction"] == "LONG"),
+                    "n_short": sum(1 for t in closed if t["direction"] == "SHORT"),
+                    "trades_per_7d": round(n_tr / (eligible_days / 7.0), 2),
+                    "wr": round(wins / n_tr, 4) if n_tr > 0 else 0.0,
+                    "pf_r": round(pf_r, 3),
+                    "pf_pnl": round(pf_pnl, 3),
+                    "exp_r": round(exp_r, 4),
+                    "net_pnl": round(net_pnl, 2),
+                    "max_dd_pct": round(max_dd_pct, 2),
+                    "breakeven_fee_bps": be_bps,
+                    **roll,
+                }
+                if include_trades:
+                    cfg_row["trades"] = [
+                        {
+                            "sym": t["sym"],
+                            "direction": t["direction"],
+                            "entry_ts": int(t["entry_ts"]),
+                            "exit_ts": int(t["exit_ts"]),
+                            "exit_reason": t.get("exit_reason", ""),
+                            "net_pnl": round(float(t["net_pnl"]), 6),
+                            "net_r": round(float(t["net_r"]), 6),
+                        }
+                        for t in closed
+                    ]
+                configs.append(cfg_row)
+
+    configs.sort(
+        key=lambda c: (c["live_ready_pass_rate"], c["pf_pnl"], c["exp_r"]),
+        reverse=True,
+    )
+
+    # Ablation: 6x12 vs 14x69 across matched (top_pct, adx_min)
+    by_key = {(c["top_pct"], c["adx_min"], c["geom"]): c for c in configs}
+    matched_pairs: list[dict] = []
+    for top_pct in top_pct_grid:
+        pct = min(max(float(top_pct), 1.0), 100.0)
+        for adx_min in adx_grid:
+            adx_f = float(adx_min)
+            c6 = by_key.get((pct, adx_f, "6x12"))
+            c14 = by_key.get((pct, adx_f, "14x69"))
+            if c6 is not None and c14 is not None:
+                matched_pairs.append({
+                    "top_pct": pct,
+                    "adx_min": adx_f,
+                    "6x12": {
+                        "n": c6["n"], "pf_r": c6["pf_r"], "pf_pnl": c6["pf_pnl"],
+                        "exp_r": c6["exp_r"], "max_dd_pct": c6["max_dd_pct"],
+                        "breakeven_fee_bps": c6["breakeven_fee_bps"],
+                        "live_ready_pass_rate": c6["live_ready_pass_rate"],
+                    },
+                    "14x69": {
+                        "n": c14["n"], "pf_r": c14["pf_r"], "pf_pnl": c14["pf_pnl"],
+                        "exp_r": c14["exp_r"], "max_dd_pct": c14["max_dd_pct"],
+                        "breakeven_fee_bps": c14["breakeven_fee_bps"],
+                        "live_ready_pass_rate": c14["live_ready_pass_rate"],
+                    },
+                    "delta_pf_pnl": round(c6["pf_pnl"] - c14["pf_pnl"], 3),
+                    "delta_pf_r": round(c6["pf_r"] - c14["pf_r"], 3),
+                    "delta_exp_r": round(c6["exp_r"] - c14["exp_r"], 4),
+                    "delta_pass_rate": round(c6["live_ready_pass_rate"] - c14["live_ready_pass_rate"], 4),
+                })
+
+    def _agg(sub: list[dict]) -> dict:
+        if not sub:
+            return {"count": 0, "avg_pf_pnl": 0.0, "avg_pf_r": 0.0, "avg_exp_r": 0.0, "avg_pass_rate": 0.0, "best_pf_pnl": 0.0}
+        return {
+            "count": len(sub),
+            "avg_pf_pnl": round(sum(x["pf_pnl"] for x in sub) / len(sub), 3),
+            "avg_pf_r": round(sum(x["pf_r"] for x in sub) / len(sub), 3),
+            "avg_exp_r": round(sum(x["exp_r"] for x in sub) / len(sub), 4),
+            "avg_pass_rate": round(sum(x["live_ready_pass_rate"] for x in sub) / len(sub), 4),
+            "best_pf_pnl": round(max(x["pf_pnl"] for x in sub), 3),
+        }
+
+    s6 = _agg([c for c in configs if c["geom"] == "6x12"])
+    s14 = _agg([c for c in configs if c["geom"] == "14x69"])
+    ablation = {
+        "pairs": matched_pairs,
+        "summary": {
+            "6x12": s6,
+            "14x69": s14,
+            "winner_by_avg_pf_pnl": (
+                "6x12" if s6["avg_pf_pnl"] > s14["avg_pf_pnl"]
+                else ("14x69" if s14["avg_pf_pnl"] > s6["avg_pf_pnl"] else "tie")
+            ),
+            "winner_by_avg_pass_rate": (
+                "6x12" if s6["avg_pass_rate"] > s14["avg_pass_rate"]
+                else ("14x69" if s14["avg_pass_rate"] > s6["avg_pass_rate"] else "tie")
+            ),
+        },
+    }
+
+    return _sanitize_json_obj({
+        "backend": backend_info["backend"],
+        "n_symbols": len(sym_data),
+        "bars_total": int(len(grid_ts)),
+        "first_eligible_ts": first_eligible_ts,
+        "last_ts": last_ts,
+        "params": {
+            "min_alpha": float(min_alpha),
+            "max_positions": int(max_positions),
+            "scan_every_bars": int(scan_every_bars),
+            "fee_rate": float(fee_rate),
+            "slip_rate": float(slip_rate),
+            "be_offset": float(be_offset),
+            "max_hold_bars": int(max_hold_bars),
+            "balance0": float(balance0),
+            "risk_pct": float(risk_pct),
+        },
+        "n_configs": len(configs),
+        "configs": configs,
+        "best_config": configs[0] if configs else None,
+        "ablation_6_12_vs_14_69": ablation,
+    })
+
+
+def run_testnet_replay(
+    *,
+    symbols: tuple[str, ...] = DEFAULT_SWEEP_SYMBOLS,
+    days: int = 180,
+    top_pct_grid: tuple[float, ...] = (20.0, 15.0, 10.0),
+    geom_grid: tuple[tuple[float, float], ...] = ((6.0, 12.0), (14.0, 69.0)),
+    adx_grid: tuple[float, ...] = (25.0, 20.0),
+    max_positions: int = 4,
+    out_result: str | Path = ROOT / "logs" / "colab_testnet_replay.json",
+    cache_dir: str | Path | None = ROOT / "logs" / "colab_kline_cache",
+    klines_override: dict | None = None,
+    card_path: str | Path = ROOT / "scorecard" / "entry_scorecard.json",
+) -> dict:
+    """Fetch 15m Vision 8-col universe + run simulate_testnet_live_ready and write atomic JSON."""
+    if klines_override is not None:
+        klines_by_sym = dict(klines_override)
+    else:
+        klines_by_sym = fetch_vision_universe(
+            symbols, interval="15m", days=days, cache_dir=cache_dir
+        )
+    if not klines_by_sym:
+        raise RuntimeError("no Vision klines available for TESTNET replay")
+
+    replay_res = simulate_testnet_live_ready(
+        klines_by_sym,
+        card_path=card_path,
+        top_pct_grid=top_pct_grid,
+        geom_grid=geom_grid,
+        adx_grid=adx_grid,
+        max_positions=max_positions,
+    )
+    payload = _sanitize_json_obj({
+        "schema_ver": SCHEMA_RESULT,
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "backend": detect_compute_backend(),
+        "timeframe": "15m",
+        "days": int(days),
+        "symbols": list(klines_by_sym.keys()),
+        "candle_counts": {k: int(len(v["ts"])) for k, v in klines_by_sym.items()},
+        "testnet_live_ready_replay": replay_res,
+    })
+    out_p = Path(out_result)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+    _assert_no_secrets(str(out_p), raw)
+    tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
+    try:
+        tmp_p.write_text(raw, encoding="utf-8")
+        os.replace(tmp_p, out_p)
+    finally:
+        if tmp_p.exists():
+            try:
+                tmp_p.unlink()
+            except OSError:
+                pass
+    best = replay_res.get("best_config") or {}
+    return {
+        "out_result": str(out_p),
+        "bytes": out_p.stat().st_size,
+        "days": int(days),
+        "n_symbols": replay_res["n_symbols"],
+        "n_configs": replay_res["n_configs"],
+        "best_geom": best.get("geom"),
+        "best_top_pct": best.get("top_pct"),
+        "best_adx_min": best.get("adx_min"),
+        "best_pass_rate": best.get("live_ready_pass_rate"),
+        "best_pf_pnl": best.get("pf_pnl"),
+    }
 
 
 def run_end_to_end_sweep(
@@ -1297,13 +2304,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--export", action="store_true", help="export logs/colab_bundle.zip")
     ap.add_argument("--run-learner-grid", action="store_true", help="run 48-config learner grid")
     ap.add_argument("--run-sweep", action="store_true", help="run public-kline Walk-Forward sweep + learner grid")
+    ap.add_argument("--run-testnet-replay", action="store_true", help="run causal 15m TESTNET live_ready replay via Vision 8-col loader")
     ap.add_argument("--tf", default="1h", help="timeframe for --run-sweep (default: 1h)")
-    ap.add_argument("--days", type=int, default=120, help="history days for --run-sweep (default: 120)")
+    ap.add_argument("--days", type=int, default=None, help="history days (default: 180 for replay, 120 for sweep)")
     ap.add_argument("--symbols", default=",".join(DEFAULT_SWEEP_SYMBOLS), help="comma-separated symbols")
     ap.add_argument("--modes", default=",".join(DEFAULT_SWEEP_MODES), help="comma-separated signal modes")
     ap.add_argument("--variants", default="", help="comma-separated variant names (default: all)")
     ap.add_argument("--alphas", default=",".join(str(x) for x in DEFAULT_SWEEP_ALPHAS), help="comma-separated min_alpha grid")
     ap.add_argument("--scores", default=",".join(str(x) for x in DEFAULT_SWEEP_SCORES), help="comma-separated min_score100 grid")
+    ap.add_argument("--top-pcts", default="20,15,10", help="comma-separated scorecard top_pct grid")
+    ap.add_argument("--geoms", default="6x12,14x69", help="comma-separated SLxTP ATR geometry pairs")
+    ap.add_argument("--adx-mins", default="25,20", help="comma-separated ADX min grid")
+    ap.add_argument("--max-positions", type=int, default=4, help="max concurrent positions for replay (default: 4)")
+    ap.add_argument("--replay-out", default=str(ROOT / "logs" / "colab_testnet_replay.json"))
+    ap.add_argument("--cache-dir", default=str(ROOT / "logs" / "colab_kline_cache"))
     ap.add_argument("--workers", type=int, default=4, help="ProcessPoolExecutor worker count (default: 4)")
     ap.add_argument("--result-out", default=str(ROOT / "logs" / "colab_result.json"))
     ap.add_argument("--top-k", type=int, default=8)
@@ -1317,7 +2331,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         be = detect_compute_backend()
-        missing = [m for m in BUNDLE_MODULES if not (ROOT / m).is_file()]
+        missing = [m for m in BUNDLE_MODULES + BUNDLE_DATA_FILES if not (ROOT / m).is_file()]
         nb = ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb"
         rep = {
             "ok": not missing and nb.is_file(),
@@ -1359,6 +2373,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.run_sweep:
+        days = int(args.days if args.days is not None else 120)
         syms = tuple(s.strip() for s in str(args.symbols).split(",") if s.strip())
         modes = tuple(s.strip() for s in str(args.modes).split(",") if s.strip()) or DEFAULT_SWEEP_MODES
         variants = tuple(s.strip() for s in str(args.variants).split(",") if s.strip()) or None
@@ -1367,7 +2382,7 @@ def main(argv: list[str] | None = None) -> int:
         rep = run_end_to_end_sweep(
             symbols=syms,
             timeframe=str(args.tf),
-            days=int(args.days),
+            days=days,
             out_result=args.result_out,
             top_k=int(args.top_k),
             modes=modes,
@@ -1382,6 +2397,35 @@ def main(argv: list[str] | None = None) -> int:
               f"passing={rep['passing_live_ready']}, learners={rep['learners_passed']})")
         return 0
 
+    if args.run_testnet_replay:
+        days = int(args.days if args.days is not None else 180)
+        syms = tuple(s.strip() for s in str(args.symbols).split(",") if s.strip())
+        top_pcts = tuple(float(x.strip()) for x in str(args.top_pcts).split(",") if x.strip()) or (20.0, 15.0, 10.0)
+        geoms = tuple(
+            (float(a), float(b))
+            for item in str(args.geoms).split(",")
+            if item.strip()
+            for a, b in [item.strip().lower().split("x", 1)]
+        ) or ((6.0, 12.0), (14.0, 69.0))
+        adx_mins = tuple(float(x.strip()) for x in str(args.adx_mins).split(",") if x.strip()) or (25.0, 20.0)
+        cache_dir = str(args.cache_dir).strip() or None
+        rep = run_testnet_replay(
+            symbols=syms,
+            days=days,
+            top_pct_grid=top_pcts,
+            geom_grid=geoms,
+            adx_grid=adx_mins,
+            max_positions=int(args.max_positions),
+            out_result=args.replay_out,
+            cache_dir=cache_dir,
+        )
+        print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
+              f"[OK] testnet_replay {rep['days']}d -> {rep['out_result']} "
+              f"({rep['n_symbols']} symbols, {rep['n_configs']} configs, "
+              f"best={rep['best_geom']} top={rep['best_top_pct']}% adx>={rep['best_adx_min']} "
+              f"pass_rate={rep['best_pass_rate']} pf_pnl={rep['best_pf_pnl']})")
+        return 0
+
     if args.import_result:
         v = validate_import_result(args.import_result)
         applied = None
@@ -1392,12 +2436,13 @@ def main(argv: list[str] | None = None) -> int:
             "errors": v["errors"],
             "valid_learners": v.get("valid_learners", []),
             "passing_sweeps": v.get("passing_sweeps", []),
+            "replay_configs_count": v.get("replay_configs_count", 0),
             "applied": applied,
         }
         print(json.dumps(_sanitize_json_obj(out), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
               f"import_result: ok={out['ok']} learners={out['valid_learners']} "
-              f"passing_sweeps={len(out['passing_sweeps'])} errors={out['errors']} "
-              f"applied={applied}")
+              f"passing_sweeps={len(out['passing_sweeps'])} replay_configs={out['replay_configs_count']} "
+              f"errors={out['errors']} applied={applied}")
         return 0 if v["ok"] else 1
 
     ap.print_help()

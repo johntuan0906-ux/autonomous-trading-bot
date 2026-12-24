@@ -7,13 +7,14 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
-**Bộ lọc tin tức đọc thiếu nguồn nên đổi hướng chặn liên tục — B-096 / B-097 (24/12/2026 — TESTNET only, `atb-live/` 0 sửa đổi; chỉ có hiệu lực sau khi restart TESTNET)**:
-- **`B-096` (`sentiment.py`)**: 15 nguồn RSS được đọc lần lượt trong một ngân sách chung 15s; news.un.org lúc nhanh lúc treo ~15s nên mỗi lần bot đọc được một tập nguồn khác nhau và điểm nhảy theo. Đêm 23–24/12 bộ lọc **đổi hướng chặn 21 lần trong 8 giờ** (LONG 362 lượt, SHORT 147 lượt). Nay đọc song song, chờ tối đa 8s (`SENTIMENT_BUDGET_SEC`); nguồn vừa lỗi dùng tạm tin cũ tối đa 6 giờ và nghỉ 10–60 phút; mỗi lần đọc ghi 1 dòng log `TIN TUC: diem … X/Y nguon … | hong: …`.
+**Bộ lọc tin tức đọc thiếu nguồn nên đổi hướng chặn liên tục — B-096 / B-097 / B-098 (24/12/2026 — TESTNET only, `atb-live/` 0 sửa đổi; chỉ có hiệu lực sau khi restart TESTNET)**:
+- **`B-096` (`sentiment.py`)**: 15 nguồn RSS được đọc lần lượt trong một ngân sách chung 15s; news.un.org lúc nhanh lúc treo ~15s nên mỗi lần bot đọc được một tập nguồn khác nhau và điểm nhảy theo. Đêm 23–24/12 bộ lọc **đổi hướng chặn 21 lần trong 8 giờ** (LONG 362 lượt, SHORT 147 lượt). Nay đọc song song, chờ tối đa 8s (`SENTIMENT_BUDGET_SEC`); nguồn vừa lỗi dùng tạm tin cũ tối đa 6 giờ, được hỏi lại ngay vòng sau, vẫn lỗi thì nghỉ 10–60 phút; mỗi lần đọc ghi 1 dòng log `TIN TUC: diem … X/Y nguon … | hong: …`.
 - **`B-097`**: từ khoá khẩn cấp khớp theo chuỗi con nên "war" khớp cả "Warsh" (chủ tịch FED), "toward", "rewards"… (29/94 tin "khẩn cấp" ngày 24/12 là gán nhầm, bị ép điểm ≤ −0,3). Nay khớp theo từ.
+- **`B-098` (`learner.py`)**: cửa `ECON_EVENT_GATE` chỉ nhìn 10 tiêu đề đầu và khớp "fed" theo chuỗi con, nên hễ CoinDesk (nguồn đầu danh sách) hỏng thì thông báo hành chính "Federal Reserve Board…" bật cửa dù không có sự kiện nào (restart 24/12 09:19: 3 vòng chặn 34 lượt). Nay khớp theo từ; "Federal Reserve" không kèm Board/Bank vẫn tính như "Fed".
 - **Danh sách nguồn 15 → 11**: bỏ IMF, Coinglass, Glassnode, ForexFactory (403/404/không phải RSS) và GDELT (truy vấn sai cú pháp nên chưa từng trả tin; sửa đúng cú pháp thì 429 sau 18–35s). TradingView đổi sang địa chỉ còn sống `feed/?stream=crypto`.
 - **Ngưỡng ±0,08 giữ nguyên.** Điểm rất nhạy với danh sách nguồn: cùng bộ tin 24/12, 8 nguồn báo chí cho −0,10 (chặn LONG), thêm TradingView + Investing thì ~0 (không chặn). Thêm/bớt nguồn phải đo lại trước.
 - **Đọc số liệu**: `news_score` / `sentiment_n` trước 24/12 không so được với sau (nay ~80–88 tin); cảnh báo PSI `news_score` sẽ còn kêu đến khi đủ mẫu mới.
-- Kiểm chứng: `python -m unittest tests.test_sentiment_feeds` (22 test) · log: tìm `TIN TUC` trong `logs/turbo_err.log`.
+- Kiểm chứng: `python -m unittest tests.test_sentiment_feeds` (26 test) · log: tìm `TIN TUC` trong `logs/turbo_err.log`.
 
 **Tích hợp hệ sinh thái Google Developer Program & GPU Colab (24/12/2026 — TESTNET & `atb-live/` đồng bộ code, giữ `MONITOR-ONLY` trên LIVE)**:
 - **Hội đồng Gemini 4 LIVE trên TESTNET (`antigravity_cli`, `0` RAM local)**: chuyển `TESTNET/.env` (backup `.env.bak-gemini-20261224`, giữ nguyên toàn bộ secret) từ `copilot_cli` (hết quota tháng → `48/48` treo) sang `AGENT_PROVIDER=antigravity` (`gemini-4-hydrogen-low`, arbiter `gemini-4-carbon-low`, `AGENT_ANTIGRAVITY_TIMEOUT_SEC=60`). Đã probe live `2/2 OK` (`6.1s`/`7.0s`) và `agents.py --selftest` (`VETO`/`VETO`/`ALLOW`, `cache_hit=True`, `errors=0`).

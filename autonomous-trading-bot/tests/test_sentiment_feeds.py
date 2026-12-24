@@ -23,6 +23,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import sentiment as sm
+from learner import news_features
 
 A, B, C = "https://a.test/rss", "https://b.test/rss", "https://c.test/rss"
 logging.getLogger("sentiment").addHandler(logging.NullHandler())   # khong in log ra man hinh test
@@ -197,20 +198,33 @@ class TestNguonTrucTrac(Base):
                 hoi_b.append(clk.now)
             clk.now += 60
         nghi = [round((y - x) / 60) for x, y in zip(hoi_b, hoi_b[1:])]
-        self.assertEqual(nghi[:7], [10, 20, 30, 40, 50, 60, 60])
+        self.assertEqual(nghi[:8], [1, 10, 20, 30, 40, 50, 60, 60],
+                         "loi lan dau: hoi lai ngay vong sau, van loi moi nghi")
         net.pages[B] = rss(BAD)
         clk.now += 3600
         self.assertEqual(c.get().n_articles, 2, "nguon song lai thi phai dung lai ngay")
         self.assertEqual(c._feeds[B].fails, 0)
+
+    def test_nguon_loi_dung_luc_khoi_dong_duoc_thu_lai_vong_sau(self):
+        """24/12 09:20: CoinDesk bao 429 dung luc restart, chua co tin cu de dung tam ma lai bi
+        nghi 10 phut => 3 vong quet lien thieu nguon dau danh sach."""
+        clk = self.clock()
+        net = self.use(Net(a=429, b=rss("tin B")))
+        c = sm.SentimentCache(ttl_sec=120, feeds=[A, B])
+        self.assertEqual([h[:5] for h in c.get().headlines], ["tin B"])
+        net.pages[A] = rss("tin A")
+        clk.now += 121
+        self.assertEqual([h[:5] for h in c.get().headlines], ["tin A", "tin B"])
 
     def test_mat_mang_toan_bo_thi_thu_lai_ngay_luot_sau(self):
         """Loi o phia MINH (khong nguon nao doc duoc) thi khong phat nguon nao nghi 10 phut."""
         clk = self.clock()
         net = self.use(Net(a=requests.ConnectionError("x"), b=requests.ConnectionError("x")))
         c = sm.SentimentCache(ttl_sec=120, feeds=[A, B])
-        c.get()
+        for _ in range(3):                                 # mat mang keo dai 3 chu ky
+            c.get()
+            clk.now += 121
         net.pages = {A: rss(GOOD), B: rss(BAD)}
-        clk.now += 121
         self.assertEqual(c.get().n_articles, 2)
 
     def test_mat_mang_khong_doc_lai_cho_tung_vi_the(self):
@@ -296,6 +310,43 @@ class TestTinKhanCap(unittest.TestCase):
             s, urgent = sm.score_text(h)
             self.assertTrue(urgent, h)
             self.assertLessEqual(s, -0.3, h)
+
+
+class TestCuaSuKienKinhTe(Base):
+    """(B-098) `ECON_EVENT_GATE` chan lenh moi khi 10 tieu de DAU noi ve su kien vi mo nong."""
+
+    HANH_CHINH = (     # tieu de that cua federalreserve.gov ngay 24/12
+        "Federal Reserve Board announces that its additional capital requirement for the largest "
+        "and most complex banks will be maintained at 2026 levels through December 31, 2027",
+        "Federal Reserve Board invites comment on proposal to update more than 20 fixed-dollar "
+        "thresholds across its banking regulations to reflect changes in the economy",
+        "Federal Reserve Board announces pricing, effective January 1, 2027, for payment services "
+        "the Federal Reserve Banks provide to banks and credit unions")
+
+    def test_tin_khong_phai_su_kien_thi_khong_bat_cua(self):
+        for h in (*self.HANH_CHINH, "Exchange beefed up security after the hack",
+                  "FedEx starts accepting stablecoins", "Feds seize $10M in bitcoin"):
+            self.assertFalse(news_features([h])["econ_event"], h)
+
+    def test_su_kien_that_van_bat_cua(self):
+        for h in ("Ask Beth: What is an FOMC meeting like?",
+                  "Minutes of the Federal Open Market Committee, October 27-28, 2026",
+                  "Federal Reserve raises interest rates by a quarter point - CBS News",
+                  "Here's how the Federal Reserve's latest rate hike could affect you - PBS",
+                  "Fed\u2019s inflation gauge rises to three-year high - CFO Dive",
+                  "Two Tokyo CPI numbers to watch on Christmas Day",
+                  "Where Could Oil Price Go Without OPEC+?", "NFP preview: what to expect",
+                  "Nonfarm payrolls beat forecasts", "Central banks line up rate decisions"):
+            self.assertTrue(news_features([h])["econ_event"], h)
+
+    def test_nguon_dau_danh_sach_hong_khong_tu_bat_cua(self):
+        """Dung su co 24/12 09:22-09:28 (34 luot chan): CoinDesk hong thi thong bao cua Fed lot
+        vao 10 tieu de dau."""
+        self.clock()
+        self.use(Net(a=429, b=rss(*[f"tin crypto {i}" for i in range(8)]), c=rss(*self.HANH_CHINH)))
+        r = sm.SentimentCache(ttl_sec=1, feeds=[A, B, C]).get()
+        self.assertEqual([h[:15] for h in r.headlines[8:]], ["Federal Reserve"] * 2)
+        self.assertFalse(news_features(r.headlines)["econ_event"])
 
 
 class TestDanhSachNguon(unittest.TestCase):

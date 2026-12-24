@@ -570,8 +570,8 @@ cũ (thoát hẳn + để supervisor restart).
 nguồn treo chỉ mất phần của chính nó. (Bản 02/10 đọc lần lượt trong một ngân sách chung 15s, nên một
 nguồn treo làm mọi nguồn đứng sau nó không bao giờ được đọc.)
 
-- Nguồn vừa lỗi: dùng tạm tin đã đọc gần nhất (tối đa 6 giờ), hỏi lại sau 10 phút × số lần lỗi liên
-  tiếp (tối đa 1 giờ). Mất mạng toàn bộ: giữ điểm cũ, thử lại ở chu kỳ sau.
+- Nguồn vừa lỗi: dùng tạm tin đã đọc gần nhất (tối đa 6 giờ) và hỏi lại ngay chu kỳ sau; vẫn lỗi thì
+  nghỉ 10 phút, 20 phút… (tối đa 1 giờ). Mất mạng toàn bộ: giữ điểm cũ, thử lại ở chu kỳ sau.
 - Mỗi lần đọc tin ghi 1 dòng log `TIN TUC: diem … tu N tin cua X/Y nguon … | hong: …`; dòng này là
   `WARNING` khi danh sách nguồn hỏng thay đổi.
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import time
 
 # 10 nhom tin macro/crypto can theo doi (muc 2B/3 tai lieu)
@@ -24,6 +25,12 @@ MACRO_KEYS = ["fed", "fomc", "rate", "cpi", "ppi", "nfp", "nonfarm",
 CRYPTO_KEYS = ["etf", "sec", "hack", "exploit", "stablecoin", "unlock",
                "upgrade", "listing", "delist", "whale", "stimulus",
                "regulation", "lawsuit"]
+# (24/12, B-098) Su kien vi mo nong cho `ECON_EVENT_GATE`, khop theo TU: truoc day "fed" khop ca
+# "Federal Reserve Board announces..." (thong bao hanh chinh) nen cua chan lenh bat du khong co
+# su kien nao. Bao chi dua tin lai suat thi viet "Federal Reserve" khong kem Board/Bank.
+_ECON_EVENT = re.compile(
+    r"\b(?:fomc|federal open market committee|cpi|nfp|nonfarm|opec|rate decisions?|fed"
+    r"|federal reserve(?!\s+(?:board|bank)))\b")
 
 FEATURES = ["tech", "sent", "rsi_bias", "trend", "macd", "vol_norm",
             "vol_conf", "candle", "sr", "bb",
@@ -48,8 +55,7 @@ def news_features(headlines: list | None) -> dict:
     crypto_n = cnt(CRYPTO_KEYS)
     etf_bull = ("inflow" in txt or "etf approval" in txt) and "etf" in txt
     etf_bear = ("outflow" in txt) and "etf" in txt
-    econ_event = any(k in txt for k in ("fomc", "cpi", "nfp", "nonfarm",
-                                        "rate decision", "opec", "fed"))
+    econ_event = _ECON_EVENT.search(txt)
     macro_risk = max(-1.0, min(0.0, -0.25 * macro_n))
     crypto_risk = max(-1.0, min(0.0, -0.25 * crypto_n))
     etf_flow = 0.5 if etf_bull else (-0.5 if etf_bear else 0.0)

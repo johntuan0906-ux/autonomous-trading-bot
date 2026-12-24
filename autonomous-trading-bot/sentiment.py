@@ -53,7 +53,8 @@ DEFAULT_RSS = [
 DEFAULT_BUDGET_SEC = float(os.getenv("SENTIMENT_BUDGET_SEC", "8") or 8)
 
 # (24/12, B-096) Nguon vua loi: dung tam tin da doc gan nhat (toi da KEEP_SEC) de diem khong
-# nhay chi vi mot nguon truc trac; hoi lai sau 10 phut x so lan loi lien tiep, toi da 1 gio.
+# nhay chi vi mot nguon truc trac. Hoi lai ngay vong sau, vi luc moi khoi dong chua co tin cu de
+# dung tam; van loi thi nghi 10 phut, 20 phut... toi da 1 gio.
 KEEP_SEC = 6 * 3600
 RETRY_SEC = 600
 RETRY_MAX_SEC = 3600
@@ -225,7 +226,7 @@ class SentimentCache:
             f.err = why
             if ok:              # mat mang (khong nguon nao doc duoc) thi khong phat rieng nguon nao
                 f.fails += 1
-                f.retry_at = now + min(RETRY_MAX_SEC, RETRY_SEC * f.fails)
+                f.retry_at = now + min(RETRY_MAX_SEC, RETRY_SEC * (f.fails - 1))
         return [(h, _weight(pub, now)) for f in self._feeds.values()
                 if now - f.ok_ts <= KEEP_SEC for h, pub in f.items]
 

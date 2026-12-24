@@ -770,6 +770,112 @@ class TestColabQuantPack(unittest.TestCase):
                     self.assertIn("entry_model.py", names)
                     self.assertIn("scorecard/entry_scorecard.json", names)
                     self.assertIn("tools/colab_quant_pack.py", names)
+                    self.assertIn("tools/atr_quality_probe.py", names)
+
+                # Simulate stale bundle already on Colab -> must overwrite on SHA mismatch
+                mat_zip.write_bytes(b"stale-bundle-bytes")
+                try:
+                    os.chdir(remote_dir)
+                    ns2: dict = {}
+                    exec("".join(emb_cell["source"]), ns2)
+                finally:
+                    os.chdir(old_cwd)
+                with zipfile.ZipFile(mat_zip, "r") as zf:
+                    self.assertIn("tools/atr_quality_probe.py", set(zf.namelist()))
+
+    def test_isolated_subprocess_runs_all_notebook_stages_without_repo_syspath(self):
+        import os
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td) / "extracted"
+            work.mkdir()
+            bpath = Path(td) / "colab_bundle.zip"
+            CQP.export_bundle(bpath, target="testnet")
+            with zipfile.ZipFile(bpath, "r") as zf:
+                zf.extractall(work)
+
+            script = r"""
+import json, sys, tempfile
+from pathlib import Path
+import numpy as np
+import pandas as pd
+
+work = Path.cwd()
+sys.path = [str(work), str(work / "tools")] + [p for p in sys.path if "autonomous-trading-bot" not in p]
+import colab_quant_pack as CQP
+import entry_model as EM
+
+assert "autonomous-trading-bot" not in Path(CQP.__file__).as_posix()
+be = CQP.detect_compute_backend()
+assert be["backend"]
+
+def mk_df(n, seed, drift=0.0006):
+    rng = np.random.default_rng(seed)
+    ts0 = 1_760_000_000_000
+    rets = drift + rng.normal(0.0, 0.006, size=n)
+    c = 100.0 * np.cumprod(1.0 + rets)
+    o = np.r_[100.0, c[:-1]]
+    h = np.maximum(o, c) * (1.0 + np.abs(rng.normal(0.003, 0.001, size=n)))
+    l = np.minimum(o, c) * (1.0 - np.abs(rng.normal(0.003, 0.001, size=n)))
+    v = 1000.0 + rng.uniform(0.0, 500.0, size=n)
+    return pd.DataFrame({"ts": ts0 + np.arange(n, dtype=np.int64) * 3600_000, "open": o, "high": h, "low": l, "close": c, "volume": v})
+
+# total_bars >= 4000 and >= 4 tasks -> exercises ProcessPoolExecutor(spawn) + initializer
+frames = {
+    "BTC/USDT:USDT": mk_df(1200, 1),
+    "ETH/USDT:USDT": mk_df(1200, 2),
+    "SOL/USDT:USDT": mk_df(1200, 3),
+    "XRP/USDT:USDT": mk_df(1200, 4),
+}
+sw = CQP.walk_forward_sweep(
+    frames, train_frac=0.70, modes=("baseline",), alpha_grid=(0.05,), score_grid=(0.0,),
+    variants={"V0_baseline_1.5_3": {"sl_mult": 1.5, "tp_mult": 3.0, "partial_at_r": 0.0, "partial_pct": 0.5, "be_at_r": 0.0, "trail_atr_mult": 0.0}},
+    top_k=1, bootstrap_paths=100, workers=2,
+)
+assert sw["n_symbols"] == 4 and sw["n_evaluated"] == 1 and len(sw["top_oos"]) == 1
+
+st = CQP.gpu_or_cpu_bootstrap_stress([1.2, -1.0, 0.8, -0.5] * 10, n_paths=100, n_trades=20)
+assert st["n_rs"] == 40
+
+trades = json.loads((work / "data" / "testnet_trades.json").read_text(encoding="utf-8"))
+lr = CQP.fit_learner_grid_gpu_or_cpu(trades[:120], l2_grid=(0.5,), half_life_grid=(0.0,), r_weight_grid=(False,), iters=40)
+assert "passed_gate" in lr
+
+def mk_8col(n, seed):
+    rng = np.random.default_rng(seed)
+    ts = 1_760_000_400_000 + np.arange(n, dtype=np.int64) * EM.BAR_MS
+    rets = 0.0003 + rng.normal(0.0, 0.004, size=n)
+    c = 100.0 * np.cumprod(1.0 + rets)
+    o = np.r_[100.0, c[:-1]]
+    sp = np.abs(rng.normal(0.003, 0.001, size=n))
+    v = 1000.0 + rng.uniform(0.0, 500.0, size=n)
+    return {"ts": ts, "open": o, "high": np.maximum(o, c) * (1 + sp), "low": np.minimum(o, c) * (1 - sp),
+            "close": c, "volume": v, "qvol": v * c, "tbuy": v * rng.uniform(0.4, 0.6, size=n)}
+
+uni = {s: mk_8col(1700, idx + 10) for idx, s in enumerate(("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT"))}
+rep = CQP.simulate_testnet_live_ready(uni, card_path=work / "scorecard" / "entry_scorecard.json",
+                                      top_pct_grid=(80.0,), geom_grid=((6.0, 12.0),), adx_grid=(15.0,), max_positions=2)
+assert rep["n_configs"] == 1
+
+out_f = work / "result.json"
+out_f.write_text(json.dumps({"schema_ver": CQP.SCHEMA_RESULT, "walk_forward_sweep": sw, "learners": {"testnet": lr}, "testnet_live_ready_replay": rep}, allow_nan=False), encoding="utf-8")
+val = CQP.validate_import_result(out_f)
+assert val["ok"], val["errors"]
+print("ISOLATED_ALL_OK")
+"""
+            env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            env["PYTHONPATH"] = os.pathsep.join([str(work), str(work / "tools")])
+            proc = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=str(work),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+            self.assertIn("ISOLATED_ALL_OK", proc.stdout)
 
 
 if __name__ == "__main__":

@@ -77,6 +77,7 @@ BUNDLE_MODULES = (
     "trade_mgmt.py",
     "backtest.py",
     "entry_model.py",
+    "tools/atr_quality_probe.py",
     "tools/learner_refit.py",
     "tools/stress_harness.py",
     "tools/colab_quant_pack.py",
@@ -320,16 +321,22 @@ def embed_bundle_in_notebook(
         "_atb_target = _ATBPath('/content/colab_bundle.zip') if _ATBPath('/content').exists() else (\n",
         "    _ATBPath.cwd() / 'colab_work' / 'colab_bundle.zip'\n",
         ")\n",
-        "if not _atb_target.is_file() and (\n",
-        "    _ATBPath('/content').exists() or not (_ATBPath('logs/colab_bundle.zip').is_file() or _ATBPath('../logs/colab_bundle.zip').is_file())\n",
-        "):\n",
+        "_atb_standalone = _ATBPath('/content').exists() or not (\n",
+        "    _ATBPath('logs/colab_bundle.zip').is_file() or _ATBPath('../logs/colab_bundle.zip').is_file()\n",
+        ")\n",
+        "_atb_cur_sha16 = (\n",
+        "    _atb_hashlib.sha256(_atb_target.read_bytes()).hexdigest()[:16]\n",
+        "    if _atb_target.is_file() else ''\n",
+        ")\n",
+        "if _atb_standalone and _atb_cur_sha16 != EMBEDDED_BUNDLE_SHA16:\n",
         "    _atb_raw = bytes.fromhex(EMBEDDED_BUNDLE_HEX)\n",
         "    assert _atb_hashlib.sha256(_atb_raw).hexdigest()[:16] == EMBEDDED_BUNDLE_SHA16, 'embedded bundle sha mismatch'\n",
         "    _atb_target.parent.mkdir(parents=True, exist_ok=True)\n",
         "    _atb_target.write_bytes(_atb_raw)\n",
-        "    print(f'[OK] Materialized embedded bundle -> {_atb_target} ({len(_atb_raw)} bytes, sha16={EMBEDDED_BUNDLE_SHA16})')\n",
-        "elif _atb_target.is_file():\n",
-        "    print(f'[OK] Bundle already present at {_atb_target}')\n",
+        "    _verb = 'Updated' if _atb_cur_sha16 else 'Materialized'\n",
+        "    print(f'[OK] {_verb} embedded bundle -> {_atb_target} ({len(_atb_raw)} bytes, sha16={EMBEDDED_BUNDLE_SHA16})')\n",
+        "elif _atb_standalone:\n",
+        "    print(f'[OK] Bundle already up to date at {_atb_target} (sha16={_atb_cur_sha16})')\n",
         "else:\n",
         "    print('[OK] Using local workspace bundle/repo directly')\n",
     ])
@@ -903,6 +910,13 @@ def _filter_sigs(sigs: list[dict], *, mode: str, min_alpha: float, min_score100:
     return out
 
 
+def _init_pool_paths(root_str: str, tools_str: str) -> None:
+    """Ensure spawned worker interpreters can import bundled modules outside cwd."""
+    for p in (tools_str, root_str):
+        if p and p not in sys.path:
+            sys.path.insert(0, p)
+
+
 def _compute_symbol_signals(task: tuple) -> tuple[str, str, list[dict]]:
     sym, df, mode, base_alpha, warmup = task
     import backtest as BT
@@ -997,8 +1011,15 @@ def walk_forward_sweep(
     use_pool = n_workers > 1 and total_bars >= 4000 and len(tasks) >= 4
     sig_raw: dict[tuple[str, str], list[dict]] = {}
     if use_pool:
+        import multiprocessing
         try:
-            with ProcessPoolExecutor(max_workers=n_workers) as ex:
+            ctx = multiprocessing.get_context("spawn")
+            with ProcessPoolExecutor(
+                max_workers=n_workers,
+                mp_context=ctx,
+                initializer=_init_pool_paths,
+                initargs=(str(ROOT), str(ROOT / "tools")),
+            ) as ex:
                 for sym, mode, sigs in ex.map(_compute_symbol_signals, tasks):
                     sig_raw[(sym, mode)] = sigs
         except Exception:  # noqa: BLE001  (fallback sequential if spawn fails in embedded host)

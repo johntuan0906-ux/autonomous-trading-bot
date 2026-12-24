@@ -1297,6 +1297,19 @@ CLASSES = [
         "tests": ["test_zz_khong_ghi_that.py::TestKhongGhiThat::test_bay_bat_duoc_moi_kieu_ghi_va_bo_qua_viec_doc",
                   "test_zz_khong_ghi_that.py::TestKhongGhiThat::test_khong_test_nao_ghi_vao_thu_muc_bot"],
     },
+    {
+        "code": "B-108", "kind": "van-hanh", "seen": "24/12/2026",
+        "title": "Hàng đợi câu hỏi đầy cảnh báo cũ: 167 mục trên LIVE, 132 mục là cùng một cảnh báo nhịp tim",
+        "symptom": "Chữ ký chống trùng chỉ che thời lượng nên số đếm, pid, phần trăm đổi là thành câu mới, và nó tin `sig` cũ đã lưu. Cảnh báo chỉ tự đóng khi sổ `notified` còn dòng của nó, mà bộ test từng xoá sổ này (B-107). Hai vấn đề cùng loại \"khac\" (provider bị tắt, hết quota) che nhau trong 1 giờ",
+        "guard": "`hermes_guards.incident_signature` che cả con số đứng riêng (không đụng `H-20261026-007`, `14/69`, `1000CAT`); `ops_queue.add` tính lại chữ ký từ câu hỏi và gộp câu trùng vào câu cũ nhất (`merged_ids`, trả lời bằng số cũ vẫn được); `watch_regress.notify` đóng theo chính hàng đợi, chưa đọc được lệnh/pid thì giữ câu hỏi; câu gõ tay giữ nguyên con số; không cấp lại số của câu vừa đóng vì Telegram sẽ tưởng đã gửi",
+        "files": ["hermes_guards.py", "tools/ops_queue.py", "tools/watch_regress.py", "tests/test_hermes_upgrades.py", "tests/test_watch_regress.py"],
+        "tests": ["test_hermes_upgrades.py::TestSafetyAndCronSC::test_sc04_chi_khac_con_so_thi_la_mot_canh_bao",
+                  "test_hermes_upgrades.py::TestSafetyAndCronSC::test_sc04_hang_doi_cu_duoc_gop_va_id_khong_bi_cap_lai",
+                  "test_hermes_upgrades.py::TestSafetyAndCronSC::test_sc04_cau_go_tay_giu_nguyen_con_so",
+                  "test_watch_regress.py::TestCanhBaoAgentHetQuota::test_notify_tu_don_canh_bao_cu_khi_orders_checked_va_sach",
+                  "test_watch_regress.py::TestCanhBaoAgentHetQuota::test_lan_quet_sach_va_so_rong_van_don_hang_doi",
+                  "test_watch_regress.py::TestCanhBaoAgentHetQuota::test_hai_van_de_loai_khac_khong_che_nhau"],
+    },
 ]
 
 

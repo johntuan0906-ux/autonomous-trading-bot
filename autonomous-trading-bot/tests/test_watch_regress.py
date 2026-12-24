@@ -14,12 +14,14 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (str(ROOT), str(ROOT / "tools")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import ops_queue as OQ            # noqa: E402
 import watch_regress as WR        # noqa: E402
 
 
@@ -591,20 +593,49 @@ class TestCanhBaoAgentHetQuota(unittest.TestCase):
         self.assertEqual(WR.health("TESTNET", rep, pids={1, 2}), [])
 
     def test_notify_tu_don_canh_bao_cu_khi_orders_checked_va_sach(self):
-        path = Path(tempfile.mkdtemp()) / "regress_watch.json"      # (B-107) khong dung so THAT
-        calls = []
-        rep = {"instances": [{"name": "TESTNET", "dir": "C:/tmp/atb", "orders_checked": True,
-                              "problems": [], "sightings": {}}]}
-        WR.notify(rep, state={}, path=path, auto_resolve_fn=lambda msg, **kw: calls.append(msg) or [])
-        self.assertIn("TESTNET: 1 vi the TRAN", calls)
-        self.assertIn("TESTNET: hoi dong NEN im lang", calls)
+        """(B-108) Dong theo CHINH hang doi, ke ca khi so `notified` da mat; chua biet thi giu lai."""
+        base = Path(tempfile.mkdtemp()) / "bot"
+        (base / "logs").mkdir(parents=True)
+        q = base / "logs" / "ops_questions.json"
+        van_de = {"tran": "2 vi the TRAN (khong SL/TP): X, Y", "pid": "supervisor pid 12 KHONG chay",
+                  "council": "hoi dong NEN im lang 999s > 300s", "tim": "nhip tim cu 640s > 300s",
+                  "ai": "provider AI 'a' bi cau dao TAT (loi)", "kill": "KILL-SWITCH dang ngung (lo)"}
+        ids = {k: OQ.add(WR.PROBLEM_HEAD % "TESTNET" + "TESTNET: " + t, open_path=q)["id"]
+               for k, t in van_de.items()}
+        ids["nguoi"] = OQ.add("Co nen doi san?", open_path=q)["id"]
+        ids["live"] = OQ.add(WR.PROBLEM_HEAD % "LIVE" + "LIVE: nhip tim cu 9s > 3s", open_path=q)["id"]
 
-        calls2 = []
-        rep2 = {"instances": [{"name": "TESTNET", "dir": "C:/tmp/atb", "orders_checked": False,
-                               "problems": [], "sightings": {}}]}
-        WR.notify(rep2, state={}, path=path, auto_resolve_fn=lambda msg, **kw: calls2.append(msg) or [])
-        self.assertNotIn("TESTNET: 1 vi the TRAN", calls2)
-        self.assertIn("TESTNET: hoi dong NEN im lang", calls2)
+        def con_lai(orders_checked, pids_known):
+            inst = {"name": "TESTNET", "dir": str(base), "sightings": {}, "orders_checked": orders_checked,
+                    "problems": ["TESTNET: KILL-SWITCH dang ngung (lo)", "TESTNET: provider AI 'b' HOLD (x)"]}
+            WR.notify({"instances": [inst], "pids_known": pids_known}, state={},
+                      path=base / "regress_watch.json", auto_resolve_fn=OQ.auto_resolve)
+            con = {x["id"] for x in OQ.open_items(open_path=q)}
+            return {k for k, i in ids.items() if i in con}
+
+        self.assertEqual(con_lai(False, False), {"kill", "tran", "pid", "nguoi", "live"})
+        self.assertEqual(con_lai(True, True), {"kill", "nguoi", "live"})
+        self.assertEqual(len(OQ.done_items(done_path=base / "logs" / "ops_queue.json")), 5)
+
+    def test_lan_quet_sach_va_so_rong_van_don_hang_doi(self):
+        """(B-108) Truoc day chi don khi dang co van de hoac so `notified` con dong."""
+        rep = {"instances": [], "problems": [], "regressions": [], "ok": True}
+        with mock.patch.multiple(WR, build_report=mock.DEFAULT, load_state=mock.DEFAULT, touch_state=mock.DEFAULT,
+                                 notify=mock.DEFAULT) as m:
+            m["build_report"].return_value, m["load_state"].return_value, m["touch_state"].return_value = rep, {}, {}
+            self.assertEqual(WR.main(["--target", "testnet", "--quiet"]), 0)
+        m["notify"].assert_called_once()
+
+    def test_hai_van_de_loai_khac_khong_che_nhau(self):
+        """(B-108) "Provider bi tat" va "het quota" cung loai "khac": truoc day cau thu hai bi nuot."""
+        problems = ["LIVE: provider AI 'a' bi cau dao TAT (x)", "LIVE: 3 dong 'exceeded your monthly quota'"]
+        rep = {"instances": [{"name": "LIVE", "sightings": {}, "problems": problems}]}
+        kw = {"path": Path(tempfile.mkdtemp()) / "s.json", "enqueue": lambda q, **k: {"ok": True}}
+        r = WR.notify(rep, state={}, now=lambda: 1000.0, **kw)
+        self.assertEqual(len(r["sent"]), 2)
+        problems[1] = "LIVE: 8 dong 'exceeded your monthly quota'"
+        self.assertEqual(WR.notify(rep, state=r["state"], now=lambda: 1060.0, **kw)["sent"], [],
+                         "chi doi so dong thi van dang trong cooldown")
 
 
 

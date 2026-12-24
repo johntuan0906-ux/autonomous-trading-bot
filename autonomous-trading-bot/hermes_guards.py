@@ -62,6 +62,9 @@ _HMS_RE = re.compile(r"\b\d{2}:\d{2}:\d{2}\b")
 _DUR_SEC_RE = re.compile(r"(?<!\w)\d+(?:\.\d+)?\s*(?:giay|sec|secs|s)\b", re.IGNORECASE)
 _DUR_MIN_RE = re.compile(r"(?<!\w)\d+(?:\.\d+)?\s*(?:phut|min|mins)\b", re.IGNORECASE)
 _DUR_HR_RE = re.compile(r"(?<!\w)\d+(?:\.\d+)?\s*(?:gio|hrs|hr|h)\b", re.IGNORECASE)
+# (24/12, B-108) So DUNG RIENG (so dong, pid, %, rc=1). Khong dung toi so nam trong ma: `H-20261026-007`,
+# `14/69`, `1000CAT/USDT`.
+_NUM_RE = re.compile(r"(?<![\w./\-#])\d+(?:[.,]\d+)?(?=%|[\s):;,]|$)")
 
 
 def clamp_loop_interval(seconds: float, *, min_sec: float = MIN_LOOP_INTERVAL_SEC) -> float:
@@ -149,9 +152,11 @@ def check_monitor_gate(
     }
 
 
-def incident_signature(target: str, text: str) -> str:
-    """Chu ky dedup cho incident co duration/timestamp thay doi moi vong."""
-    norm = f"{str(target or '').strip().lower()}::{mask_durations(text).strip().lower()}"
+def incident_signature(target: str, text: str, *, numbers: bool = True) -> str:
+    """Chu ky dedup cho incident co duration/timestamp (va con so, neu `numbers`) doi moi vong."""
+    body = mask_durations(text)
+    body = _NUM_RE.sub("#", body) if numbers else body
+    norm = f"{str(target or '').strip().lower()}::{body.strip().lower()}"
     return hashlib.sha256(norm.encode("utf-8", errors="replace")).hexdigest()[:16]
 
 

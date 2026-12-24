@@ -478,6 +478,32 @@ def problem_kind(text: str) -> str:
     return "khac"
 
 
+PROBLEM_HEAD = "Van de tien trinh/an toan tai %s: "
+
+
+def problem_id(name: str, text: str) -> str:
+    """`problem_kind`, rieng loai "khac" kem chu ky: provider AI bi tat va het quota la HAI van de."""
+    kind = problem_kind(text)
+    return kind if kind != "khac" else "khac-" + HG.incident_signature(name, text)
+
+
+def problem_gone(inst: dict, question: str, *, pids_known: bool = True) -> bool:
+    """(24/12, B-108) Canh bao `question` cua instance nay da het chua?
+
+    Chua doc duoc lenh/pid thi KHONG biet => False, giu cau hoi lai.
+    """
+    name = str(inst.get("name") or "")
+    head = PROBLEM_HEAD % name
+    if not str(question or "").startswith(head):
+        return False
+    pid = problem_id(name, str(question)[len(head):])
+    if pid in ("naked", "dupes") and not inst.get("orders_checked"):
+        return False
+    if pid in ("supervisor", "child") and not pids_known:
+        return False
+    return pid not in {problem_id(name, p) for p in (inst.get("problems") or [])}
+
+
 def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
            cooldown_s: float = 3600.0, auto_resolve_fn=None) -> dict:
     """Bao DONG khi co tai phat: ghi vet + cau hoi van hanh + auto-resolve khi xanh (`SC-04`)."""
@@ -488,41 +514,18 @@ def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
     resolved: list = []
     for i in rep.get("instances") or []:
         iname = str(i.get("name") or "")
-        active_kinds = {problem_kind(p) for p in (i.get("problems") or [])}
+        active = {problem_id(iname, p) for p in (i.get("problems") or [])}
         prefix = f"{iname}/PROBLEM/"
-        for k in list(done.keys()):
-            if not k.startswith(prefix):
-                continue
-            old_kind = k[len(prefix):]
-            if old_kind not in active_kinds:
-                prev_entry = done.pop(k, {}) or {}
-                if auto_resolve_fn is not None and i.get("dir"):
-                    q_dir = Path(str(i["dir"])) / "logs" / "ops_questions.json"
-                    d_dir = Path(str(i["dir"])) / "logs" / "ops_queue.json"
-                    res_list = auto_resolve_fn(
-                        str(prev_entry.get("text") or f"Van de tien trinh/an toan tai {iname}"),
-                        sig=str(prev_entry.get("sig") or ""),
-                        reason=f"van de '{old_kind}' tai {iname} da tu hoi phuc",
-                        open_path=q_dir, done_path=d_dir, now=now_t,
-                    )
-                    resolved.extend(res_list or [])
+        for k in [k for k in done if k.startswith(prefix) and k[len(prefix):] not in active]:
+            done.pop(k)
+        # (24/12, B-108) Dong theo CHINH HANG DOI, khong theo so `notified`: so do bi mat (test cu ghi de)
+        # thi canh bao da het nam lai mai.
         if auto_resolve_fn is not None and i.get("dir"):
-            q_dir = Path(str(i["dir"])) / "logs" / "ops_questions.json"
-            d_dir = Path(str(i["dir"])) / "logs" / "ops_queue.json"
-            if "naked" not in active_kinds and i.get("orders_checked"):
-                res_list = auto_resolve_fn(
-                    f"{iname}: 1 vi the TRAN",
-                    reason=f"orders_audit xac nhan {iname} 0 vi the tran",
-                    open_path=q_dir, done_path=d_dir, now=now_t,
-                )
-                resolved.extend(res_list or [])
-            if "council" not in active_kinds:
-                res_list = auto_resolve_fn(
-                    f"{iname}: hoi dong NEN im lang",
-                    reason=f"hoi dong nen {iname} da hoat dong lai",
-                    open_path=q_dir, done_path=d_dir, now=now_t,
-                )
-                resolved.extend(res_list or [])
+            logs = Path(str(i["dir"])) / "logs"
+            resolved.extend(auto_resolve_fn(
+                pick=lambda q, i=i: problem_gone(i, q, pids_known=rep.get("pids_known") is not False),
+                reason=f"watch_regress: {iname} khong con van de nay",
+                open_path=logs / "ops_questions.json", done_path=logs / "ops_queue.json", now=now_t) or [])
     for i in rep.get("instances") or []:
         for code, s in (i.get("sightings") or {}).items():
             if int((s or {}).get("n") or 0) <= 0:
@@ -553,7 +556,7 @@ def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
     for i in rep.get("instances") or []:
         for p in (i.get("problems") or []):
             kind = problem_kind(p)
-            key = "%s/PROBLEM/%s" % (i.get("name"), kind)
+            key = "%s/PROBLEM/%s" % (i.get("name"), problem_id(str(i.get("name") or ""), p))
             prev = done.get(key) or {}
             if isinstance(prev, dict) and prev:
                 if (now_t - float(prev.get("ts") or 0.0)) < float(cooldown_s):
@@ -570,8 +573,7 @@ def notify(rep: dict, *, state=None, enqueue=None, now=None, path=None,
                       "priority": "high"}
                 if i.get("dir"):
                     kw["open_path"] = Path(str(i["dir"])) / "logs" / "ops_questions.json"
-                rec = enqueue("Van de tien trinh/an toan tai %s: %s" % (i.get("name"), p),
-                              **kw)
+                rec = enqueue(PROBLEM_HEAD % i.get("name") + p, **kw)
                 sig = str(rec.get("sig") or sig) if isinstance(rec, dict) else sig
                 if isinstance(rec, dict) and rec.get("ok") is False:
                     append_log("%s KHONG GHI DUOC HANG DOI cho %s: %s"
@@ -772,11 +774,7 @@ def main(argv=None) -> int:
         # supervisor chet, vi the TRAN, lenh bao ve TRUNG) cung phai vao `ops_queue`.
         if not args.no_notify:
             import ops_queue as OQ
-            if rep["regressions"] or rep["problems"] or (st.get("notified") or {}):
-                rep["notify"] = notify(rep, state=st, enqueue=OQ.add,
-                                       auto_resolve_fn=OQ.auto_resolve)
-            else:
-                rep["state_saved"] = st.get("saved")
+            rep["notify"] = notify(rep, state=st, enqueue=OQ.add, auto_resolve_fn=OQ.auto_resolve)
         else:
             rep["state_saved"] = st.get("saved")
         if args.monitor_gate:

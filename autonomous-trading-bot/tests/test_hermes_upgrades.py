@@ -147,6 +147,50 @@ class TestSafetyAndCronSC(unittest.TestCase):
             self.assertEqual(OQ.open_items(open_path=qp), [])
             self.assertEqual(OQ.done_items(done_path=dp)[0]["status"], "AUTO_RESOLVED")
 
+    def test_sc04_chi_khac_con_so_thi_la_mot_canh_bao(self):
+        """(24/12, B-108) LIVE co 132 dong "nhip tim cu" va 3 dong "het quota" chi khac con so."""
+        same = [("x: 5 dong 'quota' (1 provider)", "x: 12 dong 'quota' (1 provider)"),
+                ("KILL-SWITCH (daily loss 6.02% >= 6.0%)", "KILL-SWITCH (daily loss 7.1% >= 6.0%)"),
+                ("supervisor pid 91852 KHONG chay", "supervisor pid 7 KHONG chay"),
+                ("Ra soat H-20261026-007: KHONG RO (n=12)", "Ra soat H-20261026-007: KHONG RO (n=40)")]
+        diff = [("Ra soat H-20261026-007: x", "Ra soat H-20261106-004: x"), ("ve 14/69?", "ve 6/12?"),
+                ("1 vi the TRAN: 1000CAT/USDT", "1 vi the TRAN: 1000SHIB/USDT")]
+        sig = lambda t, **k: HG.incident_signature("a", t, **k)      # noqa: E731
+        for a, b in same:
+            self.assertEqual(sig(a), sig(b), a)
+            self.assertNotEqual(sig(a, numbers=False), sig(b, numbers=False), a)
+        for a, b in diff:
+            self.assertNotEqual(sig(a), sig(b), a)
+        self.assertNotEqual(HG.hash_monitor_output("3 loi"), HG.hash_monitor_output("4 loi"),
+                            "cong SHA-256 van phai thay so loi thay doi")
+
+    def test_sc04_hang_doi_cu_duoc_gop_va_id_khong_bi_cap_lai(self):
+        with tempfile.TemporaryDirectory() as d:
+            qp, dp = Path(d) / "a" / "logs" / "ops_questions.json", Path(d) / "a" / "logs" / "ops_queue.json"
+            qp.parent.mkdir(parents=True)
+            cu = [{"id": i, "ts": float(i), "sig": "cu-%d" % i, "question": "nhip tim cu %ds > 3s" % (i * 7),
+                   "why": "lan %d" % i, "status": "OPEN", "by": "agent", "n_repeat": 2} for i in (1, 2, 3)]
+            qp.write_text(json.dumps(cu + [{"id": 4, "ts": 4.0, "question": "khac han", "status": "OPEN"}]))
+            r = OQ.add("nhip tim cu 99s > 3s", open_path=qp)
+            self.assertEqual((r["id"], r["n_repeat"], r["merged_ids"]), (1, 7, [2, 3]))
+            self.assertEqual([x["id"] for x in OQ.open_items(open_path=qp)], [1, 4])
+            # so cu nguoi van hanh da thay tren Telegram van tra loi duoc
+            self.assertTrue(OQ.answer(3, "xong", open_path=qp, done_path=dp)["ok"])
+            self.assertEqual([x["id"] for x in OQ.open_items(open_path=qp)], [4])
+            OQ.auto_resolve("khac han", open_path=qp, done_path=dp)
+            self.assertEqual(OQ.add("canh bao moi", open_path=qp)["id"], 5,
+                             "cap lai id vua dong thi Telegram tuong da gui roi va nuot canh bao moi")
+
+    def test_sc04_cau_go_tay_giu_nguyen_con_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            qp = Path(d) / "a" / "logs" / "ops_questions.json"
+            for q in ("Nang len 3.6% hay giu 2.0%?", "Nang len 4% hay giu 3%?"):
+                OQ.add(q, open_path=qp, by="cli")
+            self.assertEqual(len(OQ.open_items(open_path=qp)), 2)
+            with mock.patch.object(OQ, "add", return_value={"ok": True}) as add:
+                OQ.main(["--json", "add", "x"])
+            self.assertEqual(add.call_args.kwargs["by"], "cli")
+
     def test_sc05_telegram_admin_authz_va_single_use_confirm(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d) / "testnet"

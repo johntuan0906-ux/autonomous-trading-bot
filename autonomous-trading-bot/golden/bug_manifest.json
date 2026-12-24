@@ -1,7 +1,7 @@
 {
- "n_classes": 107,
- "n_tests": 480,
- "digest": "c41cce30cfb40733b0de5cdd8a6770f1c5534b095c52f2384b96e07089dc966c",
+ "n_classes": 108,
+ "n_tests": 486,
+ "digest": "d2c2b11ca973e1b9a30ccc807e330f829ad3d999ba7ac2cd9ebcf13cb544606c",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -23,6 +23,7 @@
   "test_fee_and_halt.py",
   "test_foreign_activity.py",
   "test_golden_set.py",
+  "test_hermes_upgrades.py",
   "test_journal_void.py",
   "test_learner_label.py",
   "test_learner_persist.py",

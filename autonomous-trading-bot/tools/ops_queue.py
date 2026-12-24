@@ -94,30 +94,59 @@ def _write_list(p: Path, items: list) -> bool:
         return False
 
 
+def _sig(scope: str, question: str, by: str) -> str:
+    """Chu ky chong trung. Cau GO TAY (`by="cli"`) giu nguyen con so: "nang len 3.6%" khac "len 4%"."""
+    return HG.incident_signature(scope, question, numbers=str(by) != "cli")
+
+
+def _fold(items: list, scope: str) -> list:
+    """(24/12, B-108) Gop cac cau OPEN cung chu ky vao cau CU NHAT (id nam trong `merged_ids`).
+
+    Chu ky tinh lai tu cau hoi, khong dung `sig` da luu: `sig` cu theo luat cu nen 132 canh bao nhip
+    tim chi khac so giay cua LIVE nam mai trong hang doi.
+    """
+    first, out = {}, []
+    for x in items:
+        if not isinstance(x, dict) or str(x.get("status") or "OPEN") != "OPEN":
+            out.append(x)
+            continue
+        x["sig"] = _sig(scope, str(x.get("question") or ""), str(x.get("by") or ""))
+        top = first.setdefault(x["sig"], x)
+        if top is x:
+            out.append(x)
+            continue
+        top["n_repeat"] = int(top.get("n_repeat") or 1) + int(x.get("n_repeat") or 1)
+        top["last_ts"] = max(float(y.get("last_ts") or y.get("ts") or 0) for y in (top, x))
+        top["merged_ids"] = [*(top.get("merged_ids") or []), x.get("id"), *(x.get("merged_ids") or [])]
+        top["question"], top["why"] = x.get("question"), x.get("why")      # noi dung moi nhat
+    return out
+
+
 def add(question: str, *, why: str = "", options=(), priority: str = "normal",
         cfg=None, open_path=None, now=None, by: str = "agent") -> dict:
-    """Them 1 cau hoi DANG CHO. Dedup ca chuoi Y NGUYEN lan chu ky mask-duration (`SC-04`)."""
+    """Them 1 cau hoi DANG CHO. Cau cung chu ky (`SC-04`) dang OPEN thi chi tang `n_repeat`."""
     o, _ = _paths(cfg, open_path, None)
-    items = _read_list(o)
+    scope = str(Path(o).parent.parent.name or "root")
+    items = _fold(_read_list(o), scope)
     ts = float(now() if callable(now) else time.time())
     q = str(question)[:400]
-    scope = str(Path(o).parent.parent.name or "root")
-    sig = HG.incident_signature(scope, q)
+    sig = _sig(scope, q, by)
     for x in items:
         if not isinstance(x, dict) or str(x.get("status") or "OPEN") != "OPEN":
             continue
-        x_q = str(x.get("question") or "")
-        x_sig = str(x.get("sig") or "") or HG.incident_signature(scope, x_q)
-        if x_q == q or x_sig == sig:
+        if x["sig"] == sig:
             x["n_repeat"] = int(x.get("n_repeat") or 1) + 1
             x["last_ts"] = ts
             x["question"] = q
-            x["sig"] = sig
             if why:
                 x["why"] = str(why)[:600]
             ok = _write_list(o, items)
             return {"ok": ok, "path": str(o), "duplicate": True, **x}
-    ids = [int(x.get("id") or 0) for x in items if isinstance(x, dict)]
+    # Khong cap lai id cua cau vua DONG: Telegram nho "da gui" theo id trong nhieu gio, nen canh bao moi
+    # mang id cu se khong toi nguoi van hanh.
+    hist = _read_list(Path(o).with_name(Path(DONE_PATH).name))
+    ids = [int(n or 0) for x in items + hist if isinstance(x, dict)
+           for n in (x.get("id"), *(x.get("merged_ids") or []))]
     rec = {"id": (max(ids) + 1) if ids else 1,
            "ts": ts, "sig": sig,
            "question": q, "why": str(why)[:600],
@@ -129,10 +158,13 @@ def add(question: str, *, why: str = "", options=(), priority: str = "normal",
     return {"ok": ok, "path": str(o), **rec}
 
 
-def auto_resolve(match_text: str = "", *, sig: str = "", by: str = "auto_resolve",
+def auto_resolve(match_text: str = "", *, sig: str = "", pick=None, by: str = "auto_resolve",
                  reason: str = "van de da tu hoi phuc", cfg=None,
                  open_path=None, done_path=None, now=None) -> list:
-    """Tu dong dong cau hoi OPEN khi incident da xanh tro lai (`SC-04`)."""
+    """Tu dong dong cau hoi OPEN khi incident da xanh tro lai (`SC-04`).
+
+    `pick(cau_hoi) -> bool`: cach chon thu ba, cho noi goi biet ro cau nao da het hieu luc.
+    """
     o, d = _paths(cfg, open_path, done_path)
     items = _read_list(o)
     if not items:
@@ -147,7 +179,7 @@ def auto_resolve(match_text: str = "", *, sig: str = "", by: str = "auto_resolve
         q_low = str(x.get("question") or "").lower()
         hit = bool(want_sig and str(x.get("sig") or "") == want_sig) or bool(
             want_prefix and want_prefix in q_low
-        )
+        ) or bool(pick is not None and pick(str(x.get("question") or "")))
         if hit and str(x.get("status") or "OPEN") == "OPEN":
             closed = dict(x)
             closed.update({
@@ -191,7 +223,7 @@ def answer(qid: int, answer_text: str, *, by: str = "nguoi van hanh", cfg=None,
     items = _read_list(o)
     found = None
     for x in items:
-        if isinstance(x, dict) and int(x.get("id") or 0) == int(qid):
+        if isinstance(x, dict) and int(qid) in (int(x.get("id") or 0), *(x.get("merged_ids") or [])):
             found = x
             break
     if found is None:
@@ -297,7 +329,7 @@ def main(argv: list | None = None) -> int:
         return 1 if old else 0
 
     if cmd == "add":
-        r = add(args.question, why=args.why, options=args.option, priority=args.priority)
+        r = add(args.question, why=args.why, options=args.option, priority=args.priority, by="cli")
         print(json.dumps(r, ensure_ascii=False) if args.json else
               "da them cau hoi #%s [%s] -> %s" % (r.get("id"), r.get("priority"), r.get("path")))
         return 0 if r.get("ok") else 2

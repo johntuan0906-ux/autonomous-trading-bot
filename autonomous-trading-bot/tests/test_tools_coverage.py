@@ -11,12 +11,14 @@ Tat ca deu chay OFFLINE (khong goi mang): dung stub provider / thu muc tam / mon
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -274,8 +276,19 @@ class TestDiagReview(unittest.TestCase):
     """`tools/diag_review.py` — chan doan 'vi sao review van goi provider da chet'."""
 
     def test_chay_duoc_va_in_ket_qua_guard(self):
+        """(25/12) Chay voi file ngan sach TAM: `AgentBudget` thay ngay cu la ghi lai file ngay luc
+        khoi tao, nen lan chay test dau tien trong ngay tung ghi de `logs/agent_state.json` that."""
         import diag_review as DR
-        rc, out = _silent(DR.main)
+        import turbo_demo as TD
+        with tempfile.TemporaryDirectory() as d:
+            st = Path(d) / "agent_state.json"
+            st.write_text('{"day": "2000-01-01", "calls": 7}', encoding="utf-8")
+            tam = functools.partial(TD.AgentLayer, state_path=str(st))
+            with mock.patch.object(TD, "AgentLayer", tam), \
+                    mock.patch.dict(TD._AGENTS, {"layer": None, "failed": False}):
+                rc, out = _silent(DR.main)
+            self.assertNotEqual(json.loads(st.read_text(encoding="utf-8"))["day"], "2000-01-01",
+                                "cong cu phai dung file tam, khong phai file that")
         self.assertIn(rc, (0, 1))
         self.assertIn("CHAN DOAN REVIEW AGENT", out)
         self.assertIn("_provider_blocked(", out)       # phai kiem tra CA ten co/khong _cli

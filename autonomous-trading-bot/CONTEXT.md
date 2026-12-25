@@ -22,11 +22,11 @@
   - **Sweep B (`15m · 120 ngày · 12 cặp`, `54` cấu hình)**: chỉ `3/12` top OOS qua cổng (`baseline sc>=65.0 V6_hep_4_8` `n=84..85`, `PF(R)=1.217..1.283`, `BE_bps=17.82..21.26`, `wc=3/4` — cửa sổ 4 vẫn âm `pf=0.737`); `st_adx` (`PF(R)=0.944..0.976`, `wc=2/4`) và `V4` (`PF(R)=0.706..0.756`, `wc=1/4`) đều trượt ⇒ khung `15m` chưa đạt chuẩn LIVE.
   - **Hiệu chuẩn `calibrate_min_edge_causal`**: cả `testnet` (`n=777`: `465/156/156`, `logloss=0.7032/0.8389`) và `live` (`n=458`: `274/92/92`, `logloss=0.6713/0.6825`) đều fallback sạch về `-0.30` (`edge_calibrated=False`, `no separating cutoff found on validation slice`).
 
-**Lệnh có lãi không còn bị ghi là thua — B-113 (25/12/2026 — chạy trên TESTNET từ lần khởi động lại tối 25/12; `atb-live/` chưa có)**:
-- Trước đây `won` gán theo lý do đóng nên lệnh `DUST`/`FLATTEN` có lãi bị ghi là thua (266/3.611 lệnh đóng của TESTNET, không có chiều ngược lại). Ở ví nhỏ như LIVE (43 USDT, ngưỡng 0,086 USDT) chúng còn bị cộng vào chuỗi 5 lệnh thua; ở TESTNET thì chưa, vì ngưỡng là 0,5 USDT.
+**Lệnh có lãi không còn bị ghi là thua — B-113 (25/12/2026 — TESTNET chạy từ 17:54; LIVE nạp từ lần khởi động lại đêm 25/12, kill-switch vẫn ngắt)**:
+- Trước đây `won` gán theo lý do đóng nên lệnh `DUST`/`FLATTEN` có lãi bị ghi là thua (TESTNET 266/3.611 lệnh đóng; LIVE 86/827, tổng lãi 35,95 USDT). Ở ví nhỏ như LIVE (43 USDT, ngưỡng 0,086 USDT) chúng còn bị cộng vào chuỗi 5 lệnh thua; ở TESTNET thì chưa, vì ngưỡng là 0,5 USDT.
 - Nay xét theo tiền sau phí. **Nhãn trong nhật ký**: có lãi là thắng. **Chuỗi thua của kill-switch** (`risk.streak_effect`): lãi từ ngưỡng `B-094` trở lên xoá chuỗi, lãi hay lỗ nhỏ hơn ngưỡng không đổi chuỗi, lỗ từ ngưỡng trở lên mới tính là thua. Lãi vài xu vì vậy KHÔNG xoá được chuỗi thua thật. Ngưỡng và số 5 lệnh giữ nguyên.
 - Cặp vừa đóng có lãi không còn phải chờ 60 phút như cặp vừa thua.
-- Nhật ký cũ không sửa: 266 bản ghi vẫn mang `won=false`. Đọc thẳng file thì dùng `journal.close_sign`, đọc để báo cáo thì dùng `monitor_report.load_journal`. `lessons.py` chưa đổi: tỷ lệ thắng (WR) của các nhóm cũ thấp hơn thật, nhưng lessons gate xét R trung bình nên không ảnh hưởng.
+- Nhật ký cũ không sửa: 266 bản ghi của TESTNET và 86 của LIVE vẫn mang `won=false`. Đọc thẳng file thì dùng `journal.close_sign`, đọc để báo cáo thì dùng `monitor_report.load_journal`. `lessons.py` chưa đổi: tỷ lệ thắng (WR) của các nhóm cũ thấp hơn thật, nhưng lessons gate xét R trung bình nên không ảnh hưởng.
 - Kiểm chứng: `python -m unittest tests.test_won_by_money`.
 
 **Tắt lessons gate, nhật ký ghi giá khớp thật, bộ test thôi ghi vào thư mục thật, dọn hàng đợi câu hỏi, cứu hội đồng nền, sửa bộ đo lệch — B-106 … B-112 (24/12/2026 tối — TESTNET)**:

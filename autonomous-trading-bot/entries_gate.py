@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 import atomic
+from journal import close_sign
 
 DEFAULT_PATH = "logs/entries_pause.json"
 
@@ -173,13 +174,12 @@ def journal_path(cfg=None, journal=None) -> Path:
 
 
 def _loss_of(rec: dict) -> bool:
-    """True neu ban ghi CLOSE nay la THUA (r<0 hoac won=False)."""
-    try:
-        if float(rec.get("r")) < 0:
-            return True
-    except (TypeError, ValueError):
-        pass
-    return rec.get("won") is False
+    """True neu ban ghi CLOSE nay la THUA theo tien.
+
+    (25/12, B-113) Truoc day `won=False` la du ⇒ cap vua dong CO LAI (CAKE +0,38R, S +6,46R)
+    van phai cho 60 phut nhu cap vua thua.
+    """
+    return close_sign(rec) < 0
 
 
 def _parse_loss(ln: str):

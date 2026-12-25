@@ -55,7 +55,7 @@ from ranking import Candidate, composite_alpha, econ_event_veto, sentiment_veto
 from reconcile import journal_records, reconcile as reconcile_journal
 from risk import atr_levels, effective_min_loss
 from risk import load_state as load_risk_state, position_size
-from risk import save_state as save_risk_state, utc_day
+from risk import save_state as save_risk_state, streak_effect, utc_day
 
 SYMBOLS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
 FEE_ROUNDTRIP_PCT = 0.001  # 0.05% x 2 chieu x leverage buffer
@@ -1934,17 +1934,17 @@ def count_recovered(bot, cfg, log, rows) -> list:
              and str(c.get("reason")) != "FLATTEN"]         # FLATTEN khong vao chuoi thua
     before, trip = bot.kill.consec_losses, False
     thr = effective_min_loss(bot.equity or bot.balance)     # B-094: nguong theo equity
+    effect = lambda c: streak_effect(float(c.get("pnl") or 0), thr)  # noqa: E731  (B-113: theo TIEN)
     for r in rows:
         t, pnl = float(r.get("ts") or 0), float(r.get("pnl") or 0)
         if utc_day(t) != bot.kill.day:
             continue
         after = [c for c in today if float(c.get("ts") or 0) > t]
-        if r.get("won") or pnl >= thr:            # lan thua ghi bu SAU no: vong lap se cong
-            n = sum(1 for c in after if key(c) not in mine and not c.get("won")
-                    and abs(float(c.get("pnl") or 0)) >= thr)
+        if effect(r) < 0:                         # lan thua ghi bu SAU no: vong lap se cong
+            n = sum(1 for c in after if key(c) not in mine and effect(c) > 0)
             bot.kill.consec_losses = min(bot.kill.consec_losses, n)
             bot.kill.note_bot_pnl(pnl)                 # B-095: van tinh vao PnL bot hom nay
-        elif not any(c.get("won") for c in after):
+        elif not any(effect(c) < 0 for c in after):
             trip = bot.kill.register_close(False, bot.equity or bot.balance, pnl=pnl) or trip
         else:
             bot.kill.note_bot_pnl(pnl)                 # lo TRUOC mot lenh thang: khong vao chuoi

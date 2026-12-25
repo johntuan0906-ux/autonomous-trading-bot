@@ -71,7 +71,7 @@ def net_close(rec: dict) -> dict:
     - Thieu `fee` (ban ghi cu) ⇒ tru `FEE x entry x qty`; `r` co gian theo cung ti le
       (`risk = pnl / r`). Khong du so lieu ⇒ giu nguyen, khong doan.
     - `won` cu gan theo LY DO thoat ⇒ 86 (LIVE) + 266 (TESTNET) lenh LAI bi ghi la thua.
-      Chi sua o LOP BAO CAO: nhan `won` cap cho kill-switch KHONG doi.
+      Tu 25/12 ban ghi moi da dung nhan (B-113); ham nay van can cho ban ghi cu.
     """
     c = dict(rec or {})
     try:

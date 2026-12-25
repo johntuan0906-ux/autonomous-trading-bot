@@ -26,6 +26,23 @@ ADOPT_ENTRY_TOL_PCT = 0.005
 CLOSE_MAX_LAG_SEC = 30 * 86400.0
 
 
+def close_sign(rec: dict) -> int:
+    """Ban ghi CLOSE nay lai (1), lo (-1) hay khong ro (0): xet TIEN, roi R, cuoi cung moi toi `won`.
+
+    (25/12, B-113) Dung cho noi doc THANG file nhat ky: ban ghi truoc 25/12 gan `won` theo ly do
+    dong nen 266 lenh LAI cua TESTNET mang `won=false`. Bao cao thi di qua `monitor_report.net_close`.
+    """
+    for k in ("pnl", "r"):
+        try:
+            v = float(rec.get(k))
+        except (TypeError, ValueError):
+            continue
+        if v:
+            return 1 if v > 0 else -1
+    won = rec.get("won")
+    return 0 if won is None else (1 if won else -1)
+
+
 def _load(path: str) -> tuple:
     """Doc journal -> (opens, closes), bo qua ban ghi `void` (nhe, khong phu thuoc module)."""
     opens: list = []

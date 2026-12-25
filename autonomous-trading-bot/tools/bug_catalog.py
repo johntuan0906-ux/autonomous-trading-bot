@@ -1348,6 +1348,24 @@ CLASSES = [
         "tests": ["test_drift_probe.py::TestRun::test_khong_tinh_vi_the_nhan_lai_va_ban_ghi_huy",
                   "test_drift_probe.py::TestPSI::test_psi_vai_chuc_mau_thi_khong_ket_luan"],
     },
+    {
+        "code": "B-113", "kind": "rui-ro", "seen": "24/12/2026",
+        "title": "Lệnh CÓ LÃI bị ghi là thua, và ở ví nhỏ bị cộng vào chuỗi 5 lệnh thua của kill-switch",
+        "symptom": "`trade_result` gán `won` theo LÝ DO đóng (chỉ TP/TRAIL/BE là thắng) ⇒ **266/3611** `CLOSE` của TESTNET có lãi mà `won=false` (205 FLATTEN, 55 DUST, 5 CLOSE, 1 SL). `register_close` xét `abs(pnl)` ⇒ từ khi `B-094` hạ ngưỡng theo vốn, 3 lệnh DUST lãi 0,17-0,24 USDT ở ví 43 USDT cho chuỗi thua = 3. `entries_gate` coi `won=false` là thua ⇒ 7 lượt từ 26/11 bắt cặp vừa có lãi chờ 60 phút (CAKE +0,38R)",
+        "guard": "`trade_result` đặt `won` = `pnl > 0` sau phí (đúng cho mọi nơi ghi). `risk.streak_effect(pnl, ngưỡng)` là luật duy nhất của chuỗi thua, `register_close` và `count_recovered` cùng dùng: lãi từ ngưỡng trở lên xoá chuỗi, lãi hay lỗ nhỏ hơn ngưỡng không đổi chuỗi, lỗ từ ngưỡng trở lên mới đếm. Nơi đọc thẳng file nhật ký (`entries_gate`, `council_evals`, `dashboard_server`) dùng `journal.close_sign`: xét tiền trước vì bản ghi cũ giữ nguyên nhãn sai",
+        "files": ["trade_mgmt.py", "risk.py", "journal.py", "bot.py", "position_sync.py", "turbo_demo.py", "entries_gate.py",
+                  "council_evals.py", "dashboard_server.py", "tests/test_won_by_money.py"],
+        "tests": ["test_won_by_money.py::TestNhanTheoTien::test_dong_co_lai_thi_thang_du_ly_do_la_gi",
+                  "test_won_by_money.py::TestNhanTheoTien::test_ghi_bu_tu_san_co_lai_la_thang",
+                  "test_won_by_money.py::TestChuoiThua::test_nam_lenh_dust_lai_o_43_usdt_khong_trip",
+                  "test_won_by_money.py::TestChuoiThua::test_lai_vai_xu_khong_xoa_chuoi_thua_that",
+                  "test_won_by_money.py::TestCaDuongDong::test_dust_co_lai_ghi_thang_va_khong_vao_chuoi_thua",
+                  "test_won_by_money.py::TestCaDuongDong::test_kill_switch_dong_het_ghi_dung_lenh_lai_lenh_lo",
+                  "test_won_by_money.py::TestCaDuongDong::test_ghi_bu_doc_ban_ghi_cu_theo_tien",
+                  "test_won_by_money.py::TestNoiDocNhatKyCu::test_cap_vua_dong_co_lai_khong_phai_cho_60_phut",
+                  "test_won_by_money.py::TestNoiDocNhatKyCu::test_bang_diem_hoi_dong_xet_theo_tien",
+                  "test_won_by_money.py::TestNoiDocNhatKyCu::test_bang_dieu_khien_xet_theo_tien"],
+    },
 ]
 
 

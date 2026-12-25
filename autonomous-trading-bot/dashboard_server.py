@@ -95,6 +95,7 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import monitor_report as MR  # noqa: E402
+from journal import close_sign  # noqa: E402
 import perf_report as PR  # noqa: E402
 
 
@@ -1205,7 +1206,7 @@ class DataStore:
             if strat_q and strat_q != "ALL" and strat_q != strat_name.upper():
                 continue
             pnl = _safe_float(c.get("pnl"), 0.0) or 0.0
-            won = bool(c.get("won")) if "won" in c else (pnl > 0)
+            won = close_sign(c) > 0             # B-113: theo TIEN, dung ca voi ban ghi cu
             if out_q == "win" and not won:
                 continue
             if out_q == "loss" and won:

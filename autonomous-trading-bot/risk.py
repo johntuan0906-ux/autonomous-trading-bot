@@ -26,6 +26,17 @@ def effective_min_loss(balance: float = 0.0, min_loss_usdt: float | None = None)
     return min(float(MIN_LOSS_USDT), max(MIN_LOSS_FLOOR_USDT, bal * MIN_LOSS_EQUITY_RATIO))
 
 
+def streak_effect(pnl: float, min_loss: float) -> int:
+    """Lenh da dong doi chuoi "thua lien tiep" the nao: 1 = thua, -1 = thang (xoa chuoi), 0 = khong doi.
+
+    (25/12, B-113) Xet theo TIEN: lenh lai khong bao gio la mot lan thua; lai/lo nho hon
+    `min_loss` (B-094) khong doi chuoi, ke ca lai — vai xu DUST khong duoc xoa chuoi thua that.
+    """
+    if pnl > 0:
+        return -1 if pnl >= min_loss else 0
+    return 0 if -pnl < min_loss else 1          # NaN roi vao day ⇒ van tinh la thua
+
+
 def utc_day(ts: float | None = None) -> str:
     """Ngay UTC 'YYYY-MM-DD' — moc reset DD ngay (khop gio san)."""
     return time.strftime("%Y-%m-%d", time.gmtime(time.time() if ts is None else ts))
@@ -131,15 +142,20 @@ class KillSwitch:
         bi tinh la lan thua thu 5 -> TRIP kill-switch, bot dung trade du lenh do khong lo.
         Nguong: `min_loss_usdt` (mac dinh `MIN_LOSS_USDT`, 0.5 USDT). Truyen pnl=None thi
         giu nguyen hanh vi cu (moi lenh khong thang = 1 lan thua).
+
+        (25/12, B-113) Biet `pnl` thi xet theo TIEN (`streak_effect`), bo qua `won`: truoc day
+        xet `abs(pnl)` nen lenh DUST LAI 0,24 USDT o vi 43 USDT cung la mot lan thua.
         """
         self.peak_balance = max(self.peak_balance or balance, balance)
         self.note_bot_pnl(pnl)                # B-095: MOI lan dong that deu vao DD cua bot
-        if won:
+        if pnl is None:
+            effect = -1 if won else 1
+        else:                                 # B-094: nguong theo equity
+            effect = streak_effect(float(pnl), effective_min_loss(balance, min_loss_usdt))
+        if effect < 0:
             self.consec_losses = 0
+        if effect <= 0:
             return False
-        thr = effective_min_loss(balance, min_loss_usdt)     # B-094: nguong theo equity
-        if pnl is not None and abs(float(pnl)) < thr:
-            return False                      # trung tinh: khong tinh la thua
         self.consec_losses += 1
         if self.consec_losses >= self.max_consec_losses:
             return self.trip(f"{self.consec_losses} consecutive losses (muc 12)")

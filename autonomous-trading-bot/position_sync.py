@@ -18,7 +18,7 @@ import time
 
 from managed_state import load_trade
 from portfolio import Position
-from risk import atr_levels, effective_min_loss
+from risk import atr_levels
 from trade_mgmt import new_trade, record_protection, trade_result
 
 #: (27/11, B-075) Duong vao THAT tren san lech duong vao KE HOACH bao nhieu (tuong doi)
@@ -238,9 +238,7 @@ def settle_vanished(bot, cfg, log) -> dict:
             mt.qty = fill["qty"]
             reason = exit_reason(mt, fill["price"])
             res = trade_result(mt, reason, fill["price"])
-            thr = effective_min_loss(getattr(bot, "equity", 0.0) or getattr(bot, "balance", 0.0))
-            won = bool(res["won"]) or float(res["pnl"]) >= thr  # lai that != thua (B-094)
-            err = bot._record_exit(sym, mt, fill["price"], reason, won=won, ts=ts) or err
+            err = bot._record_exit(sym, mt, fill["price"], reason, ts=ts) or err
         except Exception as e:  # noqa: BLE001  (vong ADOPT ke tiep se ghi bu + dem)
             mt.qty = prev_qty
             pos, seen_ts = popped.get(sym, (None, None))
@@ -254,7 +252,7 @@ def settle_vanished(bot, cfg, log) -> dict:
                     "chuoi thua=%s", sym, mt.direction, fill["price"],
                     time.strftime("%H:%M:%S", time.localtime(ts)), reason, res["pnl"],
                     bot.kill.consec_losses)
-        out[sym] = "TP" if won else reason
+        out[sym] = "TP" if res["won"] else reason
     return err or out
 
 

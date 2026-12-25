@@ -254,9 +254,10 @@ def manage_trade(trade: ManagedTrade, price: float, atr: float = 0.0,
 
 def trade_result(trade: ManagedTrade, exit_reason: str, exit_price: float, *,
                  slippage_pct: float = 0.0) -> dict:
-    """Ket qua cuoi cung: PnL (USDT), R, va 'won' cho learner.
+    """Ket qua cuoi cung: PnL (USDT), R, va `won` = CO LAI sau phi.
 
-    Won = TP/TRAIL, hoac BE sau khi da chot partial (thuc te khong lo).
+    (25/12, B-113) `won` xet theo TIEN, khong theo ly do dong: truoc day chi TP/TRAIL/BE moi la
+    thang ⇒ 266/3611 CLOSE cua TESTNET co lai ma ghi `won=false` (205 FLATTEN, 55 DUST).
 
     `slippage_pct` (26/10): chi phi TRUOT GIA gia dinh cho **mo phong** = 2 chieu x
     slippage_pct x notional. Mac dinh 0.0 ⇒ **khong doi hanh vi that** (so that da bao gom
@@ -281,11 +282,9 @@ def trade_result(trade: ManagedTrade, exit_reason: str, exit_price: float, *,
     full_qty = trade.init_qty or trade.qty
     risk_usdt = dist * full_qty
     r = (pnl / risk_usdt) if (valid and risk_usdt > 0) else 0.0
-    reason = exit_reason.upper()
-    won = reason in ("TP", "TRAIL") or (reason == "BE" and trade.partial_done)
     return {"pnl": round(pnl, 6), "r": round(r, 4), "r_valid": bool(valid),
-            "won": bool(won or (trade.partial_done and pnl > 0)),
-            "exit_reason": reason, "partial_done": trade.partial_done,
+            "won": round(pnl, 6) > 0,           # khop voi `pnl` ghi trong nhat ky
+            "exit_reason": exit_reason.upper(), "partial_done": trade.partial_done,
             "mfe_r": round(trade.mfe_r, 3) if valid else 0.0,
             "slippage": round(slip, 6),
             # Tong phi da tru trong `pnl` (ca phan chot som). Co truong nay trong journal =

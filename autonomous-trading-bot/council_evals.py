@@ -20,6 +20,8 @@ from __future__ import annotations
 import json
 import os
 
+from journal import close_sign
+
 FEAT_KEYS = ("alpha", "rsi", "atr_pct", "news_score", "urgent_bearish", "vol_ratio",
              "ema_diff", "regime", "difficulty", "start_tier")
 
@@ -127,11 +129,7 @@ def pair_cases(journal_path: str, window_sec: float = 3600.0) -> list:
         feats = {fk: r.get(fk) for fk in FEAT_KEYS if r.get(fk) is not None}
         outcome = None
         if matched is not None:
-            if matched.get("won") is not None:
-                won = bool(matched.get("won"))
-            else:
-                won = float(matched.get("r") or 0) > 0
-            outcome = {"won": won, "r": float(matched.get("r") or 0),
+            outcome = {"won": close_sign(matched) > 0, "r": float(matched.get("r") or 0),
                        "pnl": float(matched.get("pnl") or 0)}
         cases.append({
             "ts": float(r.get("ts") or 0), "symbol": r.get("symbol"),

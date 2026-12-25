@@ -1,7 +1,7 @@
 {
- "n_classes": 112,
- "n_tests": 496,
- "digest": "dbf27005d7e40fa8cfa91b8d39ff58a9f05384d44c43a2e92363b425aa63e963",
+ "n_classes": 113,
+ "n_tests": 506,
+ "digest": "a01212d9899547e630fa84d343de0f68a160674671c55481ca911fa089928583",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -58,6 +58,7 @@
   "test_terminal_hygiene.py",
   "test_turbo_gate.py",
   "test_watch_regress.py",
+  "test_won_by_money.py",
   "test_zz_khong_ghi_that.py"
  ]
 }

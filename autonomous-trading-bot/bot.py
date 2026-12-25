@@ -11,7 +11,7 @@ from journal import log_trade
 from portfolio import PortfolioManager, Position
 from position_sync import add_dust_skip, entry_fill
 from ranking import Candidate, rank_markets, sentiment_veto
-from risk import KillSwitch, atr_levels, effective_min_loss, position_size
+from risk import KillSwitch, atr_levels, position_size
 from sentiment import SentimentCache
 from trade_mgmt import (ManagedTrade, new_trade, manage_trade, trade_result,
                         record_protection)
@@ -163,16 +163,14 @@ class TradingBot:
                     # (B-094/095) PnL THAT cua lenh dong vi dao chieu sentiment (truoc day ghi
                     # cung 0.0 => lo that bien mat khoi kill-switch + journal).
                     res_s = trade_result(mt, "SENT", price)
-                    thr_s = effective_min_loss(getattr(self, "equity", 0.0) or self.balance)
-                    won_s = bool(res_s["won"]) or float(res_s["pnl"]) >= thr_s
                     self.last_exits[sym] = {"reason": "SENT", "r": res_s["r"],
-                                            "won": won_s, "pnl": res_s["pnl"],
+                                            "won": res_s["won"], "pnl": res_s["pnl"],
                                             "direction": pos.direction, "ts": time.time()}
                     self._close(sym, f"sentiment reversal {s}")
                     log_trade(event="CLOSE", pair=sym, direction=pos.direction,
                               timeframe=self.cfg.timeframe, entry=pos.entry,
                               qty=pos.qty, exit_price=price, r=res_s["r"],
-                              won=won_s, pnl=res_s["pnl"], reason="SENT",
+                              won=res_s["won"], pnl=res_s["pnl"], reason="SENT",
                               r_valid=res_s.get("r_valid", True), fee=res_s.get("fee"))
                     closed[sym] = "SENT"
             except Exception as e:  # noqa: BLE001
@@ -183,7 +181,7 @@ class TradingBot:
         return closed
 
     def _record_exit(self, sym: str, mt: ManagedTrade, price: float, reason: str, *,
-                     won: bool | None = None, ts: float | None = None) -> dict | None:
+                     ts: float | None = None) -> dict | None:
         """Ghi nhan MOT lan dong vi the THAT: last_exits + kill-switch + dong tren san
         + journal CLOSE (muc 17: R/won/pnl -> monitor_report tinh WR/PF).
 
@@ -195,11 +193,9 @@ class TradingBot:
 
         (23/12, B-092) `ts` = luc SAN khop that (lenh do san tu dong, xem
         `position_sync.settle_vanished`): ghi CLOSE dung gio khop de `reconcile` nhan ra va
-        khong ghi bu lan 2. `won` = ket qua theo TIEN khi nguoi goi da biet.
+        khong ghi bu lan 2.
         """
         res = trade_result(mt, reason, price)
-        if won is not None:
-            res["won"] = bool(won)
         at_exchange = {"ts": float(ts), "exit_src": "exchange"} if ts else {}
         # Ghi lai ket qua (R thuc) cho journal + thong ke strategy + kill-switch
         self.last_exits[sym] = {"reason": reason, "r": res["r"],

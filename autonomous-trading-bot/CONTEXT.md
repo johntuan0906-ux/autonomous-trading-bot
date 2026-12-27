@@ -7,13 +7,13 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
-**SL/TP của TESTNET chạy theo giá mark thay cho giá khớp — B-114 (27/12/2026 — có hiệu lực từ lần restart TESTNET kế tiếp; LIVE giữ nguyên)**:
+**SL/TP của TESTNET chạy theo giá mark thay cho giá khớp — B-114 (27/12/2026 — đang chạy trên TESTNET từ 18:56 ngày 27/12; LIVE giữ nguyên)**:
 - **Đã xảy ra**: giá khớp trên testnet thỉnh thoảng giật rất xa rồi về ngay trong một phút. Ngày 26/12 (16:51 và 17:03) hai cú giật như vậy làm SL của ADA chạy oan. Sàn từ chối lệnh đóng (bộ lọc `PERCENT_PRICE`) nên vị thế còn nguyên, nhưng không có SL trên sàn 2–3 phút, tới khi bot đặt lại.
 - **Đo 22–27/12 trên 150 cặp**: 188 nến 15m có giá khớp lệch giá mark hơn 5%, không cú nào có trên sàn thật. Giá mark của testnet chỉ lệch sàn thật tối đa 0,27%.
 - **Nay**: `PROTECT_TRIGGER=auto` (mặc định trong code, không cần sửa `.env`): TESTNET theo giá mark, LIVE theo giá khớp như cũ. Lệnh trên sàn và monitor của bot (SL, TP, chốt một phần, lỗ ngày của kill-switch) nhìn cùng một loại giá. Không đọc được giá mark thì monitor tạm dùng giá khớp.
 - **Số liệu cũ vẫn dùng được**: cả 129 lệnh TESTNET đóng vì SL/TP trong 60 ngày tới 27/12 đều có giá sàn thật chạm tới, chưa lệnh nào bị đóng oan.
 - **Khi so với mô phỏng**: mô phỏng xét SL/TP theo giá khớp của sàn thật, nên ở những râu nến ngắn kết quả TESTNET có thể khác một chút.
-- Kiểm chứng: `python -m unittest tests.test_protect_trigger`. Sau restart: `python arm_protection.py` phải báo đủ SL/TP, và lệnh trên sàn có `workingType` = `MARK_PRICE`.
+- Đã kiểm chứng sau restart: sàn demo nhận cả 6 lệnh SL/TP của ADA, ALT, ALGO với `workingType` = `MARK_PRICE`, giữ nguyên mức giá; dòng `TURBO DEMO start` ghi `SL/TP chay theo gia mark`. Test: `python -m unittest tests.test_protect_trigger`.
 
 **Nạp lại Colab bundle (`17` entries), vá vệ sinh dữ liệu & đồng bộ replay `partial_pct=0.3` (`27/12/2026` — tools/tests/notebook/docs, `atb-live/` 0 sửa đổi)**:
 - **4 lỗ hổng đã vá**:

@@ -113,11 +113,22 @@ def download(data: Path, symbols: list, first: str, today: dt.date) -> int:
     return bad
 
 
+DEFAULT_BOT_SYMBOLS = (
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT",
+    "ADAUSDT", "AVAXUSDT", "LINKUSDT", "DOTUSDT", "LTCUSDT", "NEARUSDT",
+    "UNIUSDT", "ATOMUSDT", "APTUSDT", "ARBUSDT", "OPUSDT", "SUIUSDT",
+    "INJUSDT", "FILUSDT", "ETCUSDT", "AAVEUSDT", "TIAUSDT", "WLDUSDT",
+)
+
+
 def bot_symbols() -> list:
-    from config import Settings
-    cfg = Settings()
-    names = {s.split(":")[0].replace("/", "") for s in tuple(cfg.symbols) + tuple(cfg.extra_symbols)}
-    return sorted(names | {"BTCUSDT"})
+    try:
+        from config import Settings
+        cfg = Settings()
+        names = {s.split(":")[0].replace("/", "") for s in tuple(cfg.symbols) + tuple(cfg.extra_symbols)}
+        return sorted(names | {"BTCUSDT"})
+    except Exception:  # noqa: BLE001
+        return list(DEFAULT_BOT_SYMBOLS)
 
 
 # ---------------------------------------------------------------- ket qua lenh mo phong

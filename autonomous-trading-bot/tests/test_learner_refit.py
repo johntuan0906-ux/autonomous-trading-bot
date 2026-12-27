@@ -483,6 +483,61 @@ class TestTimeDecayVaRWeight(unittest.TestCase):
             self.assertEqual(payload[0]["half_life_days"], 7.0)
             self.assertTrue(payload[0]["r_weight"])
 
+    def test_pair_trades_rich_journal_hygiene_filters_and_legacy_fee(self):
+        with tempfile.TemporaryDirectory() as t:
+            base = Path(t)
+            logs = base / "logs"
+            logs.mkdir(parents=True, exist_ok=True)
+            (logs / ".split_ts").write_text("1000.0\n", encoding="utf-8")
+            feats = {k: 0.25 for k in L.FEATURES}
+            rows = [
+                # Pre-split DEMO trade (0 < ts < 1000.0) -> skipped
+                {"ts": 500.0, "event": "OPEN", "pair": "PRE/USDT:USDT", "direction": "LONG", "feats": feats},
+                {"ts": 600.0, "event": "CLOSE", "pair": "PRE/USDT:USDT", "direction": "LONG", "pnl": 5.0, "r": 1.0, "reason": "TP"},
+                # Void OPEN + valid OPEN + void CLOSE -> void rows skipped
+                {"ts": 1100.0, "event": "OPEN", "pair": "VOID/USDT:USDT", "direction": "LONG", "feats": feats, "void": True},
+                {"ts": 1105.0, "event": "OPEN", "pair": "VOID/USDT:USDT", "direction": "LONG", "feats": feats},
+                {"ts": 1150.0, "event": "CLOSE", "pair": "VOID/USDT:USDT", "direction": "LONG", "pnl": 2.0, "r": 1.0, "reason": "TP", "void": True},
+                # Adopted OPEN (both adopted=True and reason="ADOPT") -> skipped
+                {"ts": 1200.0, "event": "OPEN", "pair": "ADP1/USDT:USDT", "direction": "LONG", "feats": feats, "adopted": True},
+                {"ts": 1210.0, "event": "CLOSE", "pair": "ADP1/USDT:USDT", "direction": "LONG", "pnl": 1.0, "r": 1.0, "reason": "TP"},
+                {"ts": 1220.0, "event": "OPEN", "pair": "ADP2/USDT:USDT", "direction": "SHORT", "feats": feats, "reason": "ADOPT"},
+                {"ts": 1230.0, "event": "CLOSE", "pair": "ADP2/USDT:USDT", "direction": "SHORT", "pnl": 1.0, "r": 1.0, "reason": "TP"},
+                # Legacy CLOSE without `fee` -> deducts 0.001 * entry * qty = 0.001 * 100 * 10 = 1.0
+                {"ts": 1300.0, "event": "OPEN", "pair": "LEG/USDT:USDT", "direction": "LONG", "feats": feats, "entry": 100.0, "qty": 10.0},
+                {"ts": 1350.0, "event": "CLOSE", "pair": "LEG/USDT:USDT", "direction": "LONG", "pnl": 5.0, "r": 2.0, "reason": "TP"},
+                # New CLOSE with explicit `fee` -> NOT deducted again
+                {"ts": 1400.0, "event": "OPEN", "pair": "NEW/USDT:USDT", "direction": "LONG", "feats": feats, "entry": 100.0, "qty": 10.0},
+                {"ts": 1450.0, "event": "CLOSE", "pair": "NEW/USDT:USDT", "direction": "LONG", "pnl": 4.0, "r": 1.6, "fee": 1.0, "reason": "TP"},
+            ]
+            jp = logs / "journal.jsonl"
+            jp.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+            st: dict = {}
+            rich = LR.pair_trades_rich(jp, stats=st)
+            self.assertEqual([x["pair"] for x in rich], ["LEG/USDT:USDT", "NEW/USDT:USDT"])
+            self.assertEqual(st["pre_split_skipped"], 2)
+            self.assertEqual(st["void_skipped"], 2)
+            self.assertEqual(st["adopted_skipped"], 2)
+            self.assertEqual(st["fee_adjusted"], 1)
+
+            leg = rich[0]
+            self.assertAlmostEqual(leg["pnl"], 4.0, places=6)
+            self.assertAlmostEqual(leg["r_mult"], 2.0 * (4.0 / 5.0), places=6)
+            new = rich[1]
+            self.assertAlmostEqual(new["pnl"], 4.0, places=6)
+            self.assertAlmostEqual(new["r_mult"], 1.6, places=6)
+
+            # Turning off flags restores legacy behavior (void still always skipped)
+            st_raw: dict = {}
+            raw = LR.pair_trades_rich(
+                jp, stats=st_raw, respect_split=False, skip_adopted=False, deduct_legacy_fee=False
+            )
+            self.assertEqual(len(raw), 5)
+            self.assertEqual(st_raw["pre_split_skipped"], 0)
+            self.assertEqual(st_raw["adopted_skipped"], 0)
+            self.assertEqual(st_raw["fee_adjusted"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

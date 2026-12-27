@@ -805,8 +805,16 @@ work = Path.cwd()
 sys.path = [str(work), str(work / "tools")] + [p for p in sys.path if "autonomous-trading-bot" not in p]
 import colab_quant_pack as CQP
 import entry_model as EM
+import journal as J
+import monitor_report as MR
+import scorecard_train as ST
 
 assert "autonomous-trading-bot" not in Path(CQP.__file__).as_posix()
+assert "autonomous-trading-bot" not in Path(J.__file__).as_posix()
+assert "autonomous-trading-bot" not in Path(MR.__file__).as_posix()
+assert "autonomous-trading-bot" not in Path(ST.__file__).as_posix()
+syms_standalone = ST.bot_symbols()
+assert isinstance(syms_standalone, list) and len(syms_standalone) == 24 and "BTCUSDT" in syms_standalone
 be = CQP.detect_compute_backend()
 assert be["backend"]
 
@@ -876,6 +884,113 @@ print("ISOLATED_ALL_OK")
             )
             self.assertEqual(proc.returncode, 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
             self.assertIn("ISOLATED_ALL_OK", proc.stdout)
+
+    def test_check_bundle_freshness_detects_stale_and_passes_fresh(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "logs").mkdir()
+            (root / "logs" / "journal.jsonl").write_text("", encoding="utf-8")
+            for rel in CQP.BUNDLE_MODULES + CQP.BUNDLE_DATA_FILES:
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes((ROOT / rel).read_bytes())
+
+            bpath = root / "logs" / "colab_bundle.zip"
+            nb_copy = root / "colab_gpu_quant_sweep.ipynb"
+            nb_copy.write_bytes((ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb").read_bytes())
+
+            # Before export -> bundle missing -> stale
+            f0 = CQP.check_bundle_freshness(bpath, nb_copy, root_dir=root)
+            self.assertFalse(f0["bundle_exists"])
+            self.assertFalse(f0["bundle_fresh"])
+            self.assertFalse(f0["notebook_bundle_fresh"])
+
+            # Export + embed -> both fresh
+            CQP.export_bundle(bpath, target="testnet", root_dir=root)
+            CQP.embed_bundle_in_notebook(bpath, nb_copy)
+            f1 = CQP.check_bundle_freshness(bpath, nb_copy, root_dir=root)
+            self.assertTrue(f1["bundle_exists"])
+            self.assertTrue(f1["bundle_fresh"])
+            self.assertTrue(f1["notebook_bundle_fresh"])
+            self.assertEqual(f1["bundle_code_sha256"], f1["expected_code_sha256"])
+            self.assertEqual(f1["embedded_sha16"], f1["bundle_sha16"])
+
+            # Mismatch EMBEDDED_BUNDLE_SHA16 -> bundle_fresh=True, notebook_bundle_fresh=False
+            nb_obj = json.loads(nb_copy.read_text(encoding="utf-8"))
+            emb = next(c for c in nb_obj["cells"] if c.get("id") == CQP.EMBEDDED_BUNDLE_TAG)
+            emb["source"] = [ln.replace(f1["embedded_sha16"], "0000000000000000") for ln in emb["source"]]
+            nb_copy.write_text(json.dumps(nb_obj), encoding="utf-8")
+            f2 = CQP.check_bundle_freshness(bpath, nb_copy, root_dir=root)
+            self.assertTrue(f2["bundle_fresh"])
+            self.assertFalse(f2["notebook_bundle_fresh"])
+
+            # Modify a bundled module -> code_sha256 stale
+            (root / "journal.py").write_text("# modified\n", encoding="utf-8")
+            f3 = CQP.check_bundle_freshness(bpath, nb_copy, root_dir=root)
+            self.assertFalse(f3["bundle_fresh"])
+            self.assertFalse(f3["notebook_bundle_fresh"])
+
+    def test_replay_partial_pct_and_min_tp_pct_fidelity(self):
+        import numpy as np
+        import entry_model as EM
+
+        # Craft deterministic bar sequence: sig_idx=0, entry=open[1]=100.0, atr=0.01 (sl_mult=1 -> dist=0.01, tp_mult=2 -> 0.02 < min_tp_pct*100=0.4)
+        ts = np.array([0, 900_000, 1_800_000, 2_700_000, 3_600_000], dtype=np.int64)
+        op = np.array([100.0, 100.0, 100.0, 100.0, 100.0])
+        hi = np.array([100.0, 100.10, 100.05, 100.50, 100.50])
+        lo = np.array([100.0, 99.995, 100.005, 100.005, 100.005])
+        cl = np.array([100.0, 100.05, 100.02, 100.40, 100.40])
+        # Bar 1: hit +1R (100.01) -> partial_done, SL -> 100.00. Does NOT hit min_tp_pct=0.004 (100.40) on bar 1 (hi=100.10).
+        # Bar 3: hi=100.50 >= 100.40 -> TP at 100.40 (40R!)
+        out_30 = CQP._simulate_trade_outcome(
+            op, hi, lo, cl, ts, 0, "LONG", 0.01,
+            sl_mult=1.0, tp_mult=2.0, fee_rate=0.0, slip_rate=0.0,
+            be_offset=0.0, max_hold_bars=10, partial_pct=0.3, min_tp_pct=0.004,
+        )
+        self.assertIsNotNone(out_30)
+        self.assertEqual(out_30["exit_reason"], "TP")
+        self.assertEqual(out_30["exit_ts"], int(ts[3]))
+        # 0.3 * 1.0 + 0.7 * 40.0 = 28.3
+        self.assertAlmostEqual(out_30["net_r"], 0.3 * 1.0 + 0.7 * 40.0, places=6)
+
+        # Without min_tp_pct floor (0.0), TP=100.02 is hit on bar 1 (2R)
+        out_floor0 = CQP._simulate_trade_outcome(
+            op, hi, lo, cl, ts, 0, "LONG", 0.01,
+            sl_mult=1.0, tp_mult=2.0, fee_rate=0.0, slip_rate=0.0,
+            be_offset=0.0, max_hold_bars=10, partial_pct=0.3, min_tp_pct=0.0,
+        )
+        self.assertEqual(out_floor0["exit_ts"], int(ts[1]))
+        self.assertAlmostEqual(out_floor0["net_r"], 0.3 * 1.0 + 0.7 * 2.0, places=6)
+
+        # With partial_pct=0.5 -> 0.5 * 1.0 + 0.5 * 40.0 = 20.5
+        out_50 = CQP._simulate_trade_outcome(
+            op, hi, lo, cl, ts, 0, "LONG", 0.01,
+            sl_mult=1.0, tp_mult=2.0, fee_rate=0.0, slip_rate=0.0,
+            be_offset=0.0, max_hold_bars=10, partial_pct=0.5, min_tp_pct=0.004,
+        )
+        self.assertAlmostEqual(out_50["net_r"], 0.5 * 1.0 + 0.5 * 40.0, places=6)
+
+        # simulate_testnet_live_ready records partial_pct=0.3 (from card) and min_tp_pct=0.004
+        n_bars = 1700
+        rng = np.random.default_rng(21)
+        ts_u = 1_760_000_400_000 + np.arange(n_bars, dtype=np.int64) * EM.BAR_MS
+        c_u = 100.0 * np.cumprod(1.0 + 0.0002 + rng.normal(0.0, 0.003, size=n_bars))
+        o_u = np.r_[100.0, c_u[:-1]]
+        sp = np.abs(rng.normal(0.002, 0.001, size=n_bars))
+        v_u = 1000.0 + rng.uniform(0.0, 200.0, size=n_bars)
+        uni = {
+            s: {
+                "ts": ts_u, "open": o_u, "high": np.maximum(o_u, c_u) * (1 + sp),
+                "low": np.minimum(o_u, c_u) * (1 - sp), "close": c_u,
+                "volume": v_u, "qvol": v_u * c_u, "tbuy": v_u * 0.5,
+            }
+            for s in ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "XRP/USDT:USDT")
+        }
+        rep = CQP.simulate_testnet_live_ready(
+            uni, top_pct_grid=(80.0,), geom_grid=((6.0, 12.0),), adx_grid=(15.0,), max_positions=2
+        )
+        self.assertAlmostEqual(rep["params"]["partial_pct"], 0.3, places=6)
+        self.assertAlmostEqual(rep["params"]["min_tp_pct"], 0.004, places=6)
 
 
 if __name__ == "__main__":

@@ -77,8 +77,11 @@ BUNDLE_MODULES = (
     "trade_mgmt.py",
     "backtest.py",
     "entry_model.py",
+    "journal.py",
+    "monitor_report.py",
     "tools/atr_quality_probe.py",
     "tools/learner_refit.py",
+    "tools/scorecard_train.py",
     "tools/stress_harness.py",
     "tools/colab_quant_pack.py",
 )
@@ -281,6 +284,74 @@ def export_bundle(
 
 
 EMBEDDED_BUNDLE_TAG = "atb-embedded-bundle"
+_EMBEDDED_SHA16_RE = re.compile(r"EMBEDDED_BUNDLE_SHA16\s*=\s*['\"]([0-9a-fA-F]+)['\"]")
+
+
+def compute_bundle_code_sha256(root_dir: Path = ROOT) -> str:
+    """Compute truncated 16-char SHA256 over BUNDLE_MODULES in exact export_bundle order."""
+    base = Path(root_dir)
+    code_h = hashlib.sha256()
+    for rel in BUNDLE_MODULES:
+        src = base / rel
+        if not src.is_file():
+            continue
+        code_h.update(rel.encode("utf-8"))
+        code_h.update(src.read_bytes())
+    return code_h.hexdigest()[:16]
+
+
+def check_bundle_freshness(
+    bundle_zip: str | Path = ROOT / "logs" / "colab_bundle.zip",
+    notebook_path: str | Path = ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb",
+    root_dir: Path = ROOT,
+) -> dict:
+    """Verify bundle zip code_sha256 and notebook EMBEDDED_BUNDLE_SHA16 match current repo modules."""
+    expected_code_sha256 = compute_bundle_code_sha256(root_dir)
+    bpath = Path(bundle_zip)
+    npath = Path(notebook_path)
+    bundle_exists = bpath.is_file()
+    bundle_code_sha256: str | None = None
+    bundle_sha16: str | None = None
+    if bundle_exists:
+        try:
+            raw_zip = bpath.read_bytes()
+            bundle_sha16 = _sha256_bytes(raw_zip)[:16]
+            with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
+                manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+                if isinstance(manifest, dict) and manifest.get("code_sha256") is not None:
+                    bundle_code_sha256 = str(manifest.get("code_sha256"))
+        except Exception:  # noqa: BLE001
+            bundle_code_sha256 = None
+
+    embedded_sha16: str | None = None
+    if npath.is_file():
+        try:
+            nb = json.loads(npath.read_text(encoding="utf-8"))
+            for cell in nb.get("cells") or []:
+                if cell.get("id") == EMBEDDED_BUNDLE_TAG or EMBEDDED_BUNDLE_TAG in (
+                    (cell.get("metadata") or {}).get("tags") or []
+                ):
+                    src = "".join(cell.get("source") or [])
+                    m = _EMBEDDED_SHA16_RE.search(src)
+                    if m:
+                        embedded_sha16 = m.group(1)
+                    break
+        except Exception:  # noqa: BLE001
+            embedded_sha16 = None
+
+    bundle_fresh = bool(bundle_exists and bundle_code_sha256 == expected_code_sha256)
+    notebook_bundle_fresh = bool(
+        bundle_fresh and bundle_sha16 is not None and embedded_sha16 == bundle_sha16
+    )
+    return {
+        "expected_code_sha256": expected_code_sha256,
+        "bundle_exists": bundle_exists,
+        "bundle_code_sha256": bundle_code_sha256,
+        "bundle_sha16": bundle_sha16,
+        "embedded_sha16": embedded_sha16,
+        "bundle_fresh": bundle_fresh,
+        "notebook_bundle_fresh": notebook_bundle_fresh,
+    }
 
 
 def embed_bundle_in_notebook(
@@ -1727,6 +1798,8 @@ def _simulate_trade_outcome(
     slip_rate: float,
     be_offset: float,
     max_hold_bars: int,
+    partial_pct: float = 0.3,
+    min_tp_pct: float = 0.004,
 ) -> dict | None:
     """Simulate 1 trade causally from open[sig_idx+1]: SL before +1R partial & TP, B-085 net."""
     n = len(ts_arr)
@@ -1738,7 +1811,8 @@ def _simulate_trade_outcome(
         return None
     d = 1.0 if direction == "LONG" else -1.0
     sl0 = entry - d * dist
-    tp_px = entry + d * float(tp_mult) * float(atr_i)
+    tp_dist = max(float(tp_mult) * float(atr_i), entry * float(min_tp_pct))
+    tp_px = entry + d * tp_dist
     if sl0 <= 0.0 or tp_px <= 0.0:
         return None
     r1_px = entry + d * dist
@@ -1798,8 +1872,10 @@ def _simulate_trade_outcome(
     # Per 1.0 unit of risk (qty = risk_usdt / dist)
     inv_dist = 1.0 / dist
     if partial_done:
-        gross_r = 0.5 * 1.0 + 0.5 * (d * (exit_px - entry) * inv_dist)
-        notional_rt_per_risk = (entry + 0.5 * r1_px + 0.5 * exit_px) * inv_dist
+        p_pct = min(max(float(partial_pct), 0.0), 1.0)
+        rem = 1.0 - p_pct
+        gross_r = p_pct * 1.0 + rem * (d * (exit_px - entry) * inv_dist)
+        notional_rt_per_risk = (entry + p_pct * r1_px + rem * exit_px) * inv_dist
     else:
         gross_r = d * (exit_px - entry) * inv_dist
         notional_rt_per_risk = (entry + exit_px) * inv_dist
@@ -1938,6 +2014,8 @@ def simulate_testnet_live_ready(
     max_hold_bars: int = 1344,
     balance0: float = 5000.0,
     risk_pct: float = 0.004,
+    partial_pct: float | None = None,
+    min_tp_pct: float = 0.004,
     include_trades: bool = False,
 ) -> dict:
     """Causal GPU/CPU Full-Stack TESTNET Replay with cross-sectional market context & daily live_ready gates."""
@@ -1945,6 +2023,14 @@ def simulate_testnet_live_ready(
     import entry_model as EM
 
     card = EM.load_card(card_path)
+    partial_pct_val = min(
+        max(
+            float((card.get("outcome") or {}).get("partial_pct", 0.3) if partial_pct is None else partial_pct),
+            0.0,
+        ),
+        1.0,
+    )
+    min_tp_pct_val = max(0.0, float(min_tp_pct))
     btc_key = _find_btc_key(klines_by_sym)
     btc_k = klines_by_sym[btc_key]
     btc = EM.btc_context(btc_k)
@@ -2026,6 +2112,7 @@ def simulate_testnet_live_ready(
                 sl_mult=sl_mult, tp_mult=tp_mult,
                 fee_rate=fee_rate, slip_rate=slip_rate,
                 be_offset=be_offset, max_hold_bars=max_hold_bars,
+                partial_pct=partial_pct_val, min_tp_pct=min_tp_pct_val,
             )
         return outcome_cache[key]
 
@@ -2265,6 +2352,8 @@ def simulate_testnet_live_ready(
             "max_hold_bars": int(max_hold_bars),
             "balance0": float(balance0),
             "risk_pct": float(risk_pct),
+            "partial_pct": float(partial_pct_val),
+            "min_tp_pct": float(min_tp_pct_val),
         },
         "n_configs": len(configs),
         "configs": configs,
@@ -2281,17 +2370,20 @@ def run_testnet_replay(
     geom_grid: tuple[tuple[float, float], ...] = ((6.0, 12.0), (14.0, 69.0)),
     adx_grid: tuple[float, ...] = (25.0, 20.0),
     max_positions: int = 4,
+    partial_pct: float | None = None,
+    min_tp_pct: float = 0.004,
     out_result: str | Path = ROOT / "logs" / "colab_testnet_replay.json",
     cache_dir: str | Path | None = ROOT / "logs" / "colab_kline_cache",
     klines_override: dict | None = None,
     card_path: str | Path = ROOT / "scorecard" / "entry_scorecard.json",
+    now_ms: int | None = None,
 ) -> dict:
     """Fetch 15m Vision 8-col universe + run simulate_testnet_live_ready and write atomic JSON."""
     if klines_override is not None:
         klines_by_sym = dict(klines_override)
     else:
         klines_by_sym = fetch_vision_universe(
-            symbols, interval="15m", days=days, cache_dir=cache_dir
+            symbols, interval="15m", days=days, cache_dir=cache_dir, now_ms=now_ms
         )
     if not klines_by_sym:
         raise RuntimeError("no Vision klines available for TESTNET replay")
@@ -2303,6 +2395,8 @@ def run_testnet_replay(
         geom_grid=geom_grid,
         adx_grid=adx_grid,
         max_positions=max_positions,
+        partial_pct=partial_pct,
+        min_tp_pct=min_tp_pct,
     )
     payload = _sanitize_json_obj({
         "schema_ver": SCHEMA_RESULT,
@@ -2310,6 +2404,8 @@ def run_testnet_replay(
         "backend": detect_compute_backend(),
         "timeframe": "15m",
         "days": int(days),
+        "partial_pct": replay_res["params"]["partial_pct"],
+        "min_tp_pct": replay_res["params"]["min_tp_pct"],
         "symbols": list(klines_by_sym.keys()),
         "candle_counts": {k: int(len(v["ts"])) for k, v in klines_by_sym.items()},
         "testnet_live_ready_replay": replay_res,
@@ -2335,6 +2431,8 @@ def run_testnet_replay(
         "days": int(days),
         "n_symbols": replay_res["n_symbols"],
         "n_configs": replay_res["n_configs"],
+        "partial_pct": replay_res["params"]["partial_pct"],
+        "min_tp_pct": replay_res["params"]["min_tp_pct"],
         "best_geom": best.get("geom"),
         "best_top_pct": best.get("top_pct"),
         "best_adx_min": best.get("adx_min"),
@@ -2434,6 +2532,7 @@ def main(argv: list[str] | None = None) -> int:
             pass
     ap = argparse.ArgumentParser(description="Colab GPU quant bundle & OOS validator")
     ap.add_argument("--check", action="store_true", help="self-check backend + modules + secrets")
+    ap.add_argument("--strict-fresh", action="store_true", help="require fresh bundle zip and notebook embedded bundle on --check")
     ap.add_argument("--export", action="store_true", help="export logs/colab_bundle.zip")
     ap.add_argument("--embed-notebook", action="store_true", help="embed clean hex bundle into colab_gpu_quant_sweep.ipynb (zero-upload Run All)")
     ap.add_argument("--run-learner-grid", action="store_true", help="run 48-config learner grid")
@@ -2450,6 +2549,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--geoms", default="6x12,14x69", help="comma-separated SLxTP ATR geometry pairs")
     ap.add_argument("--adx-mins", default="25,20", help="comma-separated ADX min grid")
     ap.add_argument("--max-positions", type=int, default=4, help="max concurrent positions for replay (default: 4)")
+    ap.add_argument("--partial-pct", type=float, default=None, help="override +1R partial exit fraction for replay (default: scorecard outcome.partial_pct)")
+    ap.add_argument("--min-tp-pct", type=float, default=0.004, help="minimum TP distance fraction of entry (default: 0.004)")
     ap.add_argument("--replay-out", default=str(ROOT / "logs" / "colab_testnet_replay.json"))
     ap.add_argument("--cache-dir", default=str(ROOT / "logs" / "colab_kline_cache"))
     ap.add_argument("--workers", type=int, default=4, help="ProcessPoolExecutor worker count (default: 4)")
@@ -2467,16 +2568,24 @@ def main(argv: list[str] | None = None) -> int:
         be = detect_compute_backend()
         missing = [m for m in BUNDLE_MODULES + BUNDLE_DATA_FILES if not (ROOT / m).is_file()]
         nb = ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb"
+        fresh = check_bundle_freshness(
+            bundle_zip=args.out,
+            notebook_path=nb,
+            root_dir=ROOT,
+        )
+        fresh_ok = bool(fresh["bundle_fresh"] and fresh["notebook_bundle_fresh"])
         rep = {
-            "ok": not missing and nb.is_file(),
+            "ok": not missing and nb.is_file() and (fresh_ok if args.strict_fresh else True),
             "backend": be,
             "missing_modules": missing,
             "notebook_exists": nb.is_file(),
             "notebook_path": str(nb),
+            **fresh,
         }
         print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
               f"colab_quant_pack check: ok={rep['ok']} backend={be['backend']} "
-              f"missing={missing} notebook={rep['notebook_exists']}")
+              f"missing={missing} notebook={rep['notebook_exists']} "
+              f"bundle_fresh={rep['bundle_fresh']} notebook_bundle_fresh={rep['notebook_bundle_fresh']}")
         return 0 if rep["ok"] else 1
 
     if args.export:
@@ -2560,6 +2669,8 @@ def main(argv: list[str] | None = None) -> int:
             geom_grid=geoms,
             adx_grid=adx_mins,
             max_positions=int(args.max_positions),
+            partial_pct=args.partial_pct,
+            min_tp_pct=float(args.min_tp_pct),
             out_result=args.replay_out,
             cache_dir=cache_dir,
         )

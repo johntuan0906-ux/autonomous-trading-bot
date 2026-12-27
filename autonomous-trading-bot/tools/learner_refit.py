@@ -108,38 +108,84 @@ def sigmoid(z: float) -> float:
     return 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, z))))
 
 
-def pair_trades_rich(journal: Path, *, exclude_reasons=EXCLUDE_EXIT_REASONS,
-                     stats: dict | None = None) -> list[dict]:
+def pair_trades_rich(
+    journal: Path,
+    *,
+    exclude_reasons=EXCLUDE_EXIT_REASONS,
+    stats: dict | None = None,
+    respect_split: bool = True,
+    skip_adopted: bool = True,
+    deduct_legacy_fee: bool = True,
+) -> list[dict]:
     """Ghep OPEN→CLOSE theo (pair, direction); tra list dict giau thong tin theo thoi gian.
 
     Moi phan tu gom: `feats`, `direction`, `pnl`, `exit_ts` (epoch giay), `entry_ts`,
-    `r_mult`, `pair`, `reason`. Van ap dung bo loc `exclude_reasons` (B-079).
+    `r_mult`, `pair`, `reason`. Van ap dung bo loc `exclude_reasons` (B-079), bo `void`,
+    bo pre-`.split_ts` (B-087), bo `ADOPT` va tru phi uoc luong B-085 cho ban ghi cu.
     """
     try:
         text = Path(journal).read_text(encoding="utf-8", errors="replace")
     except OSError:
+        if stats is not None:
+            stats["excluded"] = 0
+            stats["void_skipped"] = 0
+            stats["pre_split_skipped"] = 0
+            stats["adopted_skipped"] = 0
+            stats["fee_adjusted"] = 0
         return []
+
+    split_ts = 0.0
+    if respect_split:
+        try:
+            split_path = Path(journal).resolve().parent / ".split_ts"
+            if split_path.is_file():
+                split_ts = max(0.0, float(split_path.read_text(encoding="utf-8", errors="replace").strip()))
+        except (OSError, ValueError):
+            split_ts = 0.0
+
     drop = {str(r or "").upper() for r in (exclude_reasons or ())} - {""}
     n_drop = 0
-    rows = []
+    n_void_skipped = 0
+    n_pre_split_skipped = 0
+    n_adopted_skipped = 0
+    n_fee_adjusted = 0
+
+    opens = []
+    closes = []
     for ln in text.splitlines():
         ln = ln.strip()
         if not ln:
             continue
         try:
-            d = json.loads(ln)
+            r = json.loads(ln)
         except Exception:  # noqa: BLE001
             continue
-        if isinstance(d, dict):
-            rows.append(d)
-    opens = [r for r in rows if r.get("event") == "OPEN"]
-    closes = [r for r in rows if r.get("event") == "CLOSE"]
+        if not isinstance(r, dict):
+            continue
+        if bool(r.get("void")):
+            n_void_skipped += 1
+            continue
+        ev = r.get("event")
+        if ev not in ("OPEN", "CLOSE"):
+            continue
+        ts_val = _safe_float(r.get("ts"))
+        if split_ts > 0.0 and ts_val is not None and 0.0 < ts_val < split_ts:
+            n_pre_split_skipped += 1
+            continue
+        if ev == "OPEN":
+            if skip_adopted and (bool(r.get("adopted")) or str(r.get("reason") or "").upper() == "ADOPT"):
+                n_adopted_skipped += 1
+                continue
+            opens.append(r)
+        else:
+            closes.append(r)
+
     by: dict = {}
-    for o in sorted(opens, key=lambda r: float(r.get("ts") or 0.0)):
+    for o in sorted(opens, key=lambda r: float(_safe_float(r.get("ts"), 0.0) or 0.0)):
         by.setdefault((str(o.get("pair")), str(o.get("direction"))), []).append(o)
     used: set = set()
     out: list[dict] = []
-    for c in sorted(closes, key=lambda r: float(r.get("ts") or 0.0)):
+    for c in sorted(closes, key=lambda r: float(_safe_float(r.get("ts"), 0.0) or 0.0)):
         k = (str(c.get("pair")), str(c.get("direction")))
         try:
             ts = float(c.get("ts"))
@@ -147,14 +193,27 @@ def pair_trades_rich(journal: Path, *, exclude_reasons=EXCLUDE_EXIT_REASONS,
             continue
         cand = by.get(k) or []
         for i in range(len(cand) - 1, -1, -1):
-            if float(cand[i].get("ts") or 0.0) <= ts and (k, i) not in used:
+            if float(_safe_float(cand[i].get("ts"), 0.0) or 0.0) <= ts and (k, i) not in used:
                 used.add((k, i))
                 o = cand[i]
                 feats = o.get("feats")
                 if str(c.get("reason") or "").upper() in drop:
                     n_drop += 1
                 elif isinstance(feats, dict) and feats:
-                    pnl = float(c.get("pnl") or 0.0)
+                    pnl = float(_safe_float(c.get("pnl"), 0.0) or 0.0)
+                    c_adj = c
+                    if deduct_legacy_fee and c.get("fee") is None and pnl != 0.0:
+                        entry_px = _safe_float(c.get("entry")) or _safe_float(o.get("entry"))
+                        qty_v = _safe_float(c.get("qty")) or _safe_float(o.get("qty"))
+                        if entry_px is not None and qty_v is not None and entry_px > 0.0 and qty_v > 0.0:
+                            fee_est = 0.001 * abs(entry_px * qty_v)
+                            net_pnl = round(pnl - fee_est, 6)
+                            c_adj = dict(c)
+                            cr_val = _safe_float(c.get("r"))
+                            if cr_val is not None:
+                                c_adj["r"] = cr_val * (net_pnl / pnl)
+                            pnl = net_pnl
+                            n_fee_adjusted += 1
                     ets = _safe_float(o.get("ts"), ts)
                     out.append({
                         "feats": feats,
@@ -162,13 +221,17 @@ def pair_trades_rich(journal: Path, *, exclude_reasons=EXCLUDE_EXIT_REASONS,
                         "pnl": pnl,
                         "exit_ts": ts,
                         "entry_ts": float(ets if ets is not None else ts),
-                        "r_mult": _resolve_r_mult(o, c, pnl),
+                        "r_mult": _resolve_r_mult(o, c_adj, pnl),
                         "pair": str(o.get("pair") or c.get("pair") or ""),
                         "reason": str(c.get("reason") or ""),
                     })
                 break
     if stats is not None:
         stats["excluded"] = n_drop
+        stats["void_skipped"] = n_void_skipped
+        stats["pre_split_skipped"] = n_pre_split_skipped
+        stats["adopted_skipped"] = n_adopted_skipped
+        stats["fee_adjusted"] = n_fee_adjusted
     return out
 
 

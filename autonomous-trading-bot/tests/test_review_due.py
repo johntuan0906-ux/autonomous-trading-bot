@@ -11,6 +11,7 @@ Vì sao (26/10, yêu cầu người vận hành: *"theo dõi tiếp, vài ngày 
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -243,7 +244,9 @@ class TestRun(unittest.TestCase):
         kw.setdefault("log_path", self.log)
         kw.setdefault("enqueue", self._enqueue)
         kw.setdefault("notify", False)
-        return RD.run(**kw)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AUTO_REVIEW_DECIDE", None)
+            return RD.run(**kw)
 
     def _nen(self, r=0.5, n=40):
         self.b_open, self.b_close = self._trades(n, r, self.applied - 13 * DAY)
@@ -457,8 +460,7 @@ class TestAutoDecide(unittest.TestCase):
 
     def test_default_false_still_asks_human(self):
         self._seed(0.0, 0.4)
-        with mock.patch.dict("os.environ", {}, clear=False):
-            import os
+        with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AUTO_REVIEW_DECIDE", None)
             res = RD.run(dirs={"TESTNET": self.base / "tn"}, now=self.now,
                          ledger_path=self.ledger, state_path=self.state,

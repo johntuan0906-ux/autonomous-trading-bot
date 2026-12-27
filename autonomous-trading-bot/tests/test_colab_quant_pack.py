@@ -992,6 +992,77 @@ print("ISOLATED_ALL_OK")
         self.assertAlmostEqual(rep["params"]["partial_pct"], 0.3, places=6)
         self.assertAlmostEqual(rep["params"]["min_tp_pct"], 0.004, places=6)
 
+    def test_run_notebook_headless_populates_outputs_and_preserves_freshness(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            nb_path = root / "mini.ipynb"
+            wroot = root / "runner"
+            cdir = root / "kline_cache"
+            cdir.mkdir()
+            (cdir / "sample.npz").write_bytes(b"npz-cache-test")
+
+            src1 = [
+                "from pathlib import Path\n",
+                "x = 21 * 2\n",
+                "print('cwd=', Path.cwd())\n",
+                f"print('root=', {str(ROOT)!r})\n",
+            ]
+            src2 = [
+                "import json\n",
+                "print('x_next=', x + 1)\n",
+                "out = Path.cwd() / 'colab_work' / 'colab_result.json'\n",
+                "out.parent.mkdir(parents=True, exist_ok=True)\n",
+                "out.write_text(json.dumps({'ok': True}), encoding='utf-8')\n",
+            ]
+            nb_orig = {
+                "nbformat": 4,
+                "nbformat_minor": 5,
+                "metadata": {},
+                "cells": [
+                    {"cell_type": "markdown", "id": "md1", "metadata": {}, "source": ["# Header\n"]},
+                    {"cell_type": "code", "id": "c1", "execution_count": None, "metadata": {}, "outputs": [], "source": src1},
+                    {"cell_type": "code", "id": "c2", "execution_count": None, "metadata": {}, "outputs": [], "source": src2},
+                ],
+            }
+            nb_path.write_text(json.dumps(nb_orig, indent=1), encoding="utf-8")
+
+            res_out = root / "out_result.json"
+            rep_out = root / "out_replay.json"
+            rep = CQP.run_notebook_headless(
+                nb_path,
+                work_root=wroot,
+                cache_dir=cdir,
+                write_outputs=True,
+                result_out=res_out,
+                replay_out=rep_out,
+            )
+            self.assertTrue(rep["ok"])
+            self.assertEqual(rep["cells_executed"], 2)
+            self.assertTrue(rep["outputs_written"])
+            self.assertEqual(rep["result_out"], str(res_out))
+            self.assertIsNone(rep["replay_out"])
+            self.assertTrue(res_out.is_file())
+            self.assertTrue((wroot / "colab_work" / "kline_cache" / "sample.npz").is_file())
+
+            nb_after_raw = nb_path.read_text(encoding="utf-8")
+            self.assertEqual(CQP.scan_text_for_secrets(nb_after_raw), [])
+            nb_after = json.loads(nb_after_raw)
+            code_cells = [c for c in nb_after["cells"] if c.get("cell_type") == "code"]
+            self.assertEqual(len(code_cells), 2)
+            self.assertEqual(code_cells[0]["execution_count"], 1)
+            self.assertEqual(code_cells[1]["execution_count"], 2)
+            self.assertEqual(code_cells[0]["source"], src1)
+            self.assertEqual(code_cells[1]["source"], src2)
+            self.assertEqual(code_cells[0]["outputs"][0]["output_type"], "stream")
+            self.assertEqual(code_cells[0]["outputs"][0]["name"], "stdout")
+            out0_txt = "".join(code_cells[0]["outputs"][0]["text"])
+            self.assertIn("<WORK>", out0_txt)
+            self.assertNotIn(str(wroot), out0_txt)
+            self.assertNotIn(str(ROOT), out0_txt)
+            self.assertNotIn(str(ROOT).replace("\\", "/"), out0_txt)
+            out1_txt = "".join(code_cells[1]["outputs"][0]["text"])
+            self.assertIn("x_next= 43", out1_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

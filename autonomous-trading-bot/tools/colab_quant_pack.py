@@ -20,6 +20,8 @@ Ranh gioi an toan:
 from __future__ import annotations
 
 import argparse
+import code
+import contextlib
 import csv
 import datetime as dt
 import hashlib
@@ -28,6 +30,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import time
 import urllib.error
@@ -2524,6 +2527,177 @@ def run_end_to_end_sweep(
     }
 
 
+class _NotebookCellRunner(code.InteractiveInterpreter):
+    """Run compiled notebook code objects in a shared namespace and re-raise errors."""
+
+    def showtraceback(self) -> None:
+        raise
+
+
+def _sanitize_work_paths(text: str, *paths: Path) -> str:
+    variants: set[str] = set()
+    for p in paths:
+        for cand in (p, p.resolve()):
+            s = str(cand)
+            if s:
+                variants.add(s)
+                variants.add(s.replace("\\", "/"))
+                variants.add(s.replace("/", "\\"))
+            posix = cand.as_posix()
+            if posix:
+                variants.add(posix)
+    out = str(text or "")
+    for v in sorted(variants, key=len, reverse=True):
+        out = re.sub(re.escape(v), "<WORK>", out, flags=re.IGNORECASE)
+    return out
+
+
+def _atomic_copy_sanitized_file(src: Path, dst: Path) -> str:
+    raw = src.read_text(encoding="utf-8")
+    _assert_no_secrets(str(dst), raw)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = dst.with_suffix(dst.suffix + ".tmp")
+    try:
+        tmp_p.write_text(raw, encoding="utf-8")
+        os.replace(tmp_p, dst)
+    finally:
+        if tmp_p.exists():
+            try:
+                tmp_p.unlink()
+            except OSError:
+                pass
+    return str(dst)
+
+
+def run_notebook_headless(
+    notebook_path: str | Path = ROOT / "notebooks" / "colab_gpu_quant_sweep.ipynb",
+    *,
+    work_root: str | Path = ROOT / "logs" / "colab_nb_runner",
+    cache_dir: str | Path | None = ROOT / "logs" / "colab_kline_cache",
+    write_outputs: bool = False,
+    result_out: str | Path | None = ROOT / "logs" / "colab_result.json",
+    replay_out: str | Path | None = ROOT / "logs" / "colab_testnet_replay.json",
+) -> dict:
+    """Execute all code cells of a notebook sequentially in an isolated work_root."""
+    nb_path = Path(notebook_path)
+    if not nb_path.is_file():
+        raise FileNotFoundError(f"notebook not found: {nb_path}")
+
+    wroot = Path(work_root)
+    colab_work = wroot / "colab_work"
+    kcache = colab_work / "kline_cache"
+    kcache.mkdir(parents=True, exist_ok=True)
+
+    for stale_name in ("colab_bundle.zip", "colab_result.json", "colab_testnet_replay.json"):
+        stale = colab_work / stale_name
+        if stale.is_file():
+            stale.unlink()
+
+    cdir = Path(cache_dir) if cache_dir else None
+    if cdir is not None and cdir.is_dir():
+        for npz in sorted(cdir.glob("*.npz")):
+            dst = kcache / npz.name
+            if not dst.is_file() or npz.stat().st_size != dst.stat().st_size:
+                shutil.copy2(npz, dst)
+
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    cells = list(nb.get("cells") or [])
+
+    t_total = time.monotonic()
+    ns: dict[str, Any] = {"__name__": "__main__"}
+    runner = _NotebookCellRunner(ns)
+    cell_previews: list[dict[str, Any]] = []
+    exec_count = 0
+
+    orig_cwd = os.getcwd()
+    orig_sys_path = list(sys.path)
+    orig_pythonpath = os.environ.get("PYTHONPATH")
+    orig_modules = dict(sys.modules)
+
+    try:
+        os.chdir(wroot)
+        for cell in cells:
+            if cell.get("cell_type") != "code":
+                continue
+            exec_count += 1
+            raw_src = cell.get("source") or []
+            src = "".join(raw_src) if isinstance(raw_src, list) else str(raw_src)
+            t_cell = time.monotonic()
+            buf = io.StringIO()
+            compiled = compile(src, f"nb_cell_{exec_count}", "exec")
+            with contextlib.redirect_stdout(buf):
+                runner.runcode(compiled)
+            clean_out = _sanitize_work_paths(buf.getvalue(), wroot, ROOT)
+            _assert_no_secrets(f"notebook_cell_{exec_count}", clean_out)
+
+            cell["execution_count"] = exec_count
+            if clean_out:
+                lines = clean_out.splitlines(keepends=True)
+                cell["outputs"] = [{"output_type": "stream", "name": "stdout", "text": lines}]
+            else:
+                cell["outputs"] = []
+
+            preview_lines = [ln.strip() for ln in clean_out.splitlines() if ln.strip()]
+            cell_previews.append({
+                "execution_count": exec_count,
+                "cell_id": cell.get("id"),
+                "elapsed_sec": round(time.monotonic() - t_cell, 2),
+                "n_lines": len(clean_out.splitlines()),
+                "preview": " | ".join(preview_lines[:3])[:200],
+            })
+    finally:
+        os.chdir(orig_cwd)
+        sys.path[:] = orig_sys_path
+        if orig_pythonpath is None:
+            os.environ.pop("PYTHONPATH", None)
+        else:
+            os.environ["PYTHONPATH"] = orig_pythonpath
+        for mod_name, mod_obj in orig_modules.items():
+            sys.modules[mod_name] = mod_obj
+        if cdir is not None and kcache.is_dir():
+            cdir.mkdir(parents=True, exist_ok=True)
+            for npz in sorted(kcache.glob("*.npz")):
+                dst = cdir / npz.name
+                if not dst.is_file() or npz.stat().st_size != dst.stat().st_size:
+                    shutil.copy2(npz, dst)
+
+    copied_result: str | None = None
+    gen_result = colab_work / "colab_result.json"
+    if gen_result.is_file() and result_out:
+        copied_result = _atomic_copy_sanitized_file(gen_result, Path(result_out))
+
+    copied_replay: str | None = None
+    gen_replay = colab_work / "colab_testnet_replay.json"
+    if gen_replay.is_file() and replay_out:
+        copied_replay = _atomic_copy_sanitized_file(gen_replay, Path(replay_out))
+
+    if write_outputs:
+        nb["cells"] = cells
+        raw_nb = json.dumps(_sanitize_json_obj(nb), ensure_ascii=False, indent=1, allow_nan=False)
+        _assert_no_secrets(str(nb_path), raw_nb)
+        tmp_nb = nb_path.with_suffix(nb_path.suffix + ".tmp")
+        try:
+            tmp_nb.write_text(raw_nb, encoding="utf-8")
+            os.replace(tmp_nb, nb_path)
+        finally:
+            if tmp_nb.exists():
+                try:
+                    tmp_nb.unlink()
+                except OSError:
+                    pass
+
+    return _sanitize_json_obj({
+        "ok": True,
+        "notebook_path": str(nb_path),
+        "cells_executed": exec_count,
+        "elapsed_sec": round(time.monotonic() - t_total, 2),
+        "result_out": copied_result,
+        "replay_out": copied_replay,
+        "outputs_written": bool(write_outputs),
+        "cell_previews": cell_previews,
+    })
+
+
 def main(argv: list[str] | None = None) -> int:
     for _s in (sys.stdout, sys.stderr):
         try:
@@ -2535,6 +2709,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--strict-fresh", action="store_true", help="require fresh bundle zip and notebook embedded bundle on --check")
     ap.add_argument("--export", action="store_true", help="export logs/colab_bundle.zip")
     ap.add_argument("--embed-notebook", action="store_true", help="embed clean hex bundle into colab_gpu_quant_sweep.ipynb (zero-upload Run All)")
+    ap.add_argument("--run-notebook", action="store_true", help="execute all code cells of colab_gpu_quant_sweep.ipynb headlessly")
+    ap.add_argument("--write-outputs", action="store_true", help="write execution_count and outputs back to notebook on --run-notebook")
     ap.add_argument("--run-learner-grid", action="store_true", help="run 48-config learner grid")
     ap.add_argument("--run-sweep", action="store_true", help="run public-kline Walk-Forward sweep + learner grid")
     ap.add_argument("--run-testnet-replay", action="store_true", help="run causal 15m TESTNET live_ready replay via Vision 8-col loader")
@@ -2605,6 +2781,19 @@ def main(argv: list[str] | None = None) -> int:
               f"[OK] embedded {args.out} into {rep['notebook_path']} "
               f"({rep['bundle_bytes']} bytes, sha16={rep['bundle_sha16']}, nb={rep['notebook_bytes']} bytes)")
         return 0
+
+    if args.run_notebook:
+        cache_dir = str(args.cache_dir).strip() or None
+        rep = run_notebook_headless(
+            cache_dir=cache_dir,
+            write_outputs=bool(args.write_outputs),
+            result_out=args.result_out,
+            replay_out=args.replay_out,
+        )
+        print(json.dumps(_sanitize_json_obj(rep), ensure_ascii=False, indent=2, allow_nan=False) if args.json else
+              f"[OK] run_notebook: cells={rep['cells_executed']} elapsed={rep['elapsed_sec']}s "
+              f"outputs_written={rep['outputs_written']} result={rep['result_out']} replay={rep['replay_out']}")
+        return 0 if rep.get("ok") else 1
 
     if args.run_learner_grid:
         targets = ["testnet", "live"] if args.target == "both" else [args.target]

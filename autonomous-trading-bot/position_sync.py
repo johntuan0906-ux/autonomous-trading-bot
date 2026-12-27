@@ -117,6 +117,8 @@ def normalize(rows) -> list:
 
 EXIT_QTY_TOL = 0.02        # tong fill dong duoc thieu toi da 2% so voi qty bot dang giu
 EXIT_TOUCH_PCT = 0.002     # gia khop cach SL/TP <= 0,2% (hoac vuot qua) = cham SL/TP
+# (B-114) SL/TP chay theo gia mark thi gia KHOP co the chua toi moc: luc thuong lech 0,35% (p99).
+EXIT_TOUCH_MARK_PCT = 0.005
 SEEN_MARGIN_SEC = 120.0    # bu lech dong ho may/san + thoi gian goi API
 FIRST_LOOK_SEC = 900.0     # lan soat dau tien sau khi khoi dong: nhin lai 15 phut
 FILL_WINDOW_SEC = 6.9 * 86400   # Binance chi tra userTrades trong cua so 7 ngay
@@ -156,13 +158,13 @@ def exit_fill(ex, sym: str, direction: str, qty: float, seen: float) -> dict | N
     return {"price": value / got, "ts": fills[-1]["ts"] / 1000.0, "qty": got}
 
 
-def exit_reason(mt, price: float) -> str:
+def exit_reason(mt, price: float, tol: float = EXIT_TOUCH_PCT) -> str:
     """'TP' / 'SL' theo gia khop that; khong cham moc nao -> 'CLOSE' (dong tay / nguon khac)."""
     sl, tp = float(mt.sl or 0), float(mt.tp or 0)
     s = 1.0 if str(mt.direction).upper() == "LONG" else -1.0
-    if tp > 0 and s * (price - tp) >= -EXIT_TOUCH_PCT * tp:
+    if tp > 0 and s * (price - tp) >= -tol * tp:
         return "TP"
-    if sl > 0 and s * (price - sl) <= EXIT_TOUCH_PCT * sl:
+    if sl > 0 and s * (price - sl) <= tol * sl:
         return "SL"
     return "CLOSE"
 
@@ -236,7 +238,8 @@ def settle_vanished(bot, cfg, log) -> dict:
         prev_qty = mt.qty
         try:
             mt.qty = fill["qty"]
-            reason = exit_reason(mt, fill["price"])
+            reason = exit_reason(mt, fill["price"], EXIT_TOUCH_MARK_PCT if getattr(
+                ex, "protect_trigger", "last") == "mark" else EXIT_TOUCH_PCT)
             res = trade_result(mt, reason, fill["price"])
             err = bot._record_exit(sym, mt, fill["price"], reason, ts=ts) or err
         except Exception as e:  # noqa: BLE001  (vong ADOPT ke tiep se ghi bu + dem)

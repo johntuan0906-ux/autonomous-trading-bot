@@ -26,7 +26,8 @@ class TradingBot:
     def __init__(self, settings=None, exchange=None):
         self.cfg = settings or Settings()
         self.exchange = exchange or BinanceFutures(
-            self.cfg.api_key, self.cfg.api_secret, self.cfg.testnet, self.cfg.dry_run)
+            self.cfg.api_key, self.cfg.api_secret, self.cfg.testnet, self.cfg.dry_run,
+            protect_trigger=getattr(self.cfg, "protect_trigger", None))
         self.portfolio = PortfolioManager(self.cfg.max_positions, self.cfg.allow_hedge_opposite)
         self.kill = KillSwitch(self.cfg.max_daily_loss_pct, self.cfg.max_atr_pct,
                                self.cfg.max_consecutive_errors, self.cfg.balance_usdt)
@@ -80,7 +81,7 @@ class TradingBot:
         closed: dict[str, str] = {}
         for sym, pos in list(self.portfolio.positions.items()):
             try:
-                price = self._price(sym, candles_provider)
+                price = self._guard_price(sym, candles_provider)
                 self.__dict__.setdefault("_last_prices", {})[sym] = float(price)
                 mt = self._managed_for(sym, pos)
                 # Vi the 'bui' ton dong (notional < MIN_NOTIONAL_USDT): san tu choi
@@ -431,6 +432,20 @@ class TradingBot:
         if candles_provider:
             return float(candles_provider(symbol)["close"].iloc[-1])
         return self.exchange.last_price(symbol)
+
+    def _guard_price(self, symbol: str, candles_provider=None) -> float:
+        """(B-114) Gia de xet SL/TP/chot mot phan: CUNG loai voi lenh SL/TP dang treo tren san.
+
+        Neu khong, lenh tren san chay theo gia mark ma bot van dong oan khi vong quet roi dung luc
+        gia khop giat ao. Khong doc duoc gia mark -> dung gia khop nhu cu, KHONG bo canh.
+        """
+        if not candles_provider and getattr(self.exchange, "protect_trigger", "last") == "mark":
+            try:
+                return self.exchange.mark_price(symbol)
+            except Exception as e:  # noqa: BLE001
+                log.warning("khong doc duoc gia mark %s (%s) -> tam xet SL/TP theo gia khop",
+                            symbol, str(e)[:120])
+        return self._price(symbol, candles_provider)
 
     def _close(self, symbol: str, reason: str) -> None:
         pos = self.portfolio.close(symbol)

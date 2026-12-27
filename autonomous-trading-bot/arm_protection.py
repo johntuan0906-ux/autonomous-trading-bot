@@ -125,6 +125,7 @@ def main(argv=None) -> int:
                      time.strftime("%H:%M:%S", time.localtime(time.time() + _ban))))
             return 3
         cli = _client_keys(env["BINANCE_API_KEY"], env["BINANCE_API_SECRET"], True)
+        trigger = env.get("PROTECT_TRIGGER")
         ms_path = base / "logs" / "managed_state.json"
     else:
         base = Path(__file__).resolve().parent
@@ -133,6 +134,7 @@ def main(argv=None) -> int:
             print("[TU CHOI] chi chay tren DEMO (BINANCE_TESTNET=true + co API key).")
             return 2
         cli = _client(cfg)
+        trigger = cfg.protect_trigger
         ms_path = Path(getattr(cfg, "managed_state_path", "logs/managed_state.json"))
     try:
         poss = [p for p in cli.fetch_positions() if float(p.get("contracts") or 0) != 0]
@@ -207,6 +209,9 @@ def main(argv=None) -> int:
         hedge = False
     print("  che do tai khoan: %s" % ("HEDGE (dung positionSide)" if hedge
                                       else "ONE-WAY (dung reduceOnly)"))
+    # (B-114) cung loai gia voi bot, neu khong lenh dat bang cong cu nay lai chay theo gia giat ao
+    from exchange import WORKING_TYPES, protect_price_type
+    working = WORKING_TYPES[protect_price_type(trigger, args.target != "live")]
     ok = fail = 0
     for p in poss:
         sym = p.get("symbol")
@@ -237,7 +242,7 @@ def main(argv=None) -> int:
             print(f"  {sym}: da du SL/TP tren san -> KHONG dat them")
             continue
         for tag, otype, price in legs:
-            params = {"stopPrice": price, "workingType": "CONTRACT_PRICE"}
+            params = {"stopPrice": price, "workingType": working}
             if hedge:
                 params["positionSide"] = d          # B-065: HEDGE bat buoc
             else:

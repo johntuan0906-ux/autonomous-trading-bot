@@ -1366,6 +1366,24 @@ CLASSES = [
                   "test_won_by_money.py::TestNoiDocNhatKyCu::test_bang_diem_hoi_dong_xet_theo_tien",
                   "test_won_by_money.py::TestNoiDocNhatKyCu::test_bang_dieu_khien_xet_theo_tien"],
     },
+    {
+        "code": "B-114", "kind": "rui-ro", "seen": "26/12/2026",
+        "title": "SL/TP của TESTNET chạy theo cú giật giá chỉ có trên testnet",
+        "symptom": "26/12 16:51 và 17:03 giá khớp testnet của ADA tụt về 0,1145 và 0,1141 trong một phút, giá mark và sàn thật vẫn 0,1264-0,1270 ⇒ SL 0,1168 chạy oan, sàn từ chối lệnh đóng (`rejectReason`: bộ lọc PERCENT_PRICE), vị thế không có SL trên sàn 2-3 phút; log chỉ có `RE-ARM: dat lai chan thieu (SL)`. Đo 22-27/12 trên 150 cặp: 188 nến 15m có giá khớp lệch giá mark hơn 5%, 0/188 có trên sàn thật",
+        "guard": "`PROTECT_TRIGGER=auto` (`exchange.protect_price_type`): TESTNET đặt SL/TP với `workingType=MARK_PRICE`, LIVE giữ `CONTRACT_PRICE`. Monitor của bot xét cùng loại giá (`bot._guard_price`), không đọc được giá mark thì dùng giá khớp chứ không bỏ canh. Giá khớp có thể còn cách SL/TP vài phần nghìn khi giá mark chạm, nên nhãn `SL`/`TP` dùng ngưỡng 0,5% (`EXIT_TOUCH_MARK_PCT`). `arm_protection.py` theo cùng luật",
+        "files": ["exchange.py", "bot.py", "position_sync.py", "config.py", "turbo_demo.py", "arm_protection.py", "tests/test_protect_trigger.py"],
+        "tests": ["test_protect_trigger.py::TestChonLoaiGia::test_auto_testnet_theo_mark_live_theo_gia_khop",
+                  "test_protect_trigger.py::TestLenhTrenSan::test_testnet_dat_ca_sl_va_tp_theo_mark",
+                  "test_protect_trigger.py::TestLenhTrenSan::test_live_van_theo_gia_khop",
+                  "test_protect_trigger.py::TestLenhTrenSan::test_lan_dat_du_phong_cung_theo_mark",
+                  "test_protect_trigger.py::TestMonitorCuaBot::test_gia_khop_giat_xuong_thi_khong_cat_lo_oan",
+                  "test_protect_trigger.py::TestMonitorCuaBot::test_gia_mark_cham_sl_thi_van_dong",
+                  "test_protect_trigger.py::TestMonitorCuaBot::test_khong_doc_duoc_gia_mark_thi_xet_theo_gia_khop",
+                  "test_protect_trigger.py::TestMonitorCuaBot::test_live_chi_nhin_gia_khop",
+                  "test_protect_trigger.py::TestNhanLyDoDong::test_khop_cach_sl_tp_03_phan_tram_van_la_sl_tp",
+                  "test_protect_trigger.py::TestNoiDay::test_khoi_dong_lai_thi_lenh_cu_duoc_thay_bang_lenh_theo_mark",
+                  "test_protect_trigger.py::TestCongCuDatLai::test_testnet_theo_mark_live_theo_gia_khop"],
+    },
 ]
 
 

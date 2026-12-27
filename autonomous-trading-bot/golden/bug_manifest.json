@@ -1,7 +1,7 @@
 {
- "n_classes": 113,
- "n_tests": 506,
- "digest": "a01212d9899547e630fa84d343de0f68a160674671c55481ca911fa089928583",
+ "n_classes": 114,
+ "n_tests": 517,
+ "digest": "1c311029024fcf1937fd87dd13d5ad0975c4226e5655b6cbbcfa10c89b640cb3",
  "files": [
   "test_adopt_slippage.py",
   "test_agent_authority.py",
@@ -39,6 +39,7 @@
   "test_p0_safety.py",
   "test_pair_cooldown.py",
   "test_perf_report.py",
+  "test_protect_trigger.py",
   "test_provider_probe.py",
   "test_reason_codes_wiring.py",
   "test_reconcile.py",

@@ -364,7 +364,7 @@ class TestExchangeCoIdempotency(unittest.TestCase):
         ex_with(c).stop_tp_orders("BTC/USDT:USDT", "LONG", 1.0, 96.0, 110.0)
         for call in [x for x in c.calls if x[0] == "create_order"]:
             self.assertIn("newClientOrderId", call[3])
-            self.assertEqual(call[3]["workingType"], "CONTRACT_PRICE")
+            self.assertEqual(call[3]["workingType"], "MARK_PRICE")   # (B-114) ex_with = TESTNET
 
     def test_fallback_close_position_khi_reduceOnly_loi(self):
         c = FakeClient(fail_first_create=True)

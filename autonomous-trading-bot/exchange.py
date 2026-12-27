@@ -136,6 +136,25 @@ def to_raw_symbol(sym: str) -> str:
     return str(sym or "").replace("/", "").split(":")[0]
 
 
+#: (27/12, B-114) SL/TP chay theo gia nao: `mark` = gia mark cua san, `last` = gia khop cuoi.
+WORKING_TYPES = {"mark": "MARK_PRICE", "last": "CONTRACT_PRICE"}
+
+
+def protect_price_type(trigger: str | None, testnet: bool) -> str:
+    """`PROTECT_TRIGGER` -> 'mark' | 'last'. `auto`/rong: DEMO = mark, LIVE = last (nhu cu).
+
+    Vi sao DEMO dung mark (do 22-27/12, 150 cap): gia KHOP cua testnet giat xa gia mark hon 5%
+    o 188 nen 15m trong khi san that khong he co; gia mark cua testnet lech san that <= 0,3%.
+    26/12 hai cu giat nhu vay lam SL cua ADA chay oan (san tu choi lenh dong, vi the mat SL).
+    """
+    t = str(trigger or "auto").strip().lower()
+    if t == "auto":
+        return "mark" if testnet else "last"
+    if t not in WORKING_TYPES:
+        raise ValueError("PROTECT_TRIGGER must be auto | mark | last")
+    return t
+
+
 def _tune_session(cli) -> None:
     """Nới connection pool của `requests` (mặc định 10 → 32).
 
@@ -232,9 +251,10 @@ def note_error_ban(base_dir, err) -> float:
 
 class BinanceFutures:
     def __init__(self, api_key: str = "", api_secret: str = "", testnet: bool = True,
-                 dry_run: bool = True):
+                 dry_run: bool = True, protect_trigger: str | None = None):
         self.dry_run = dry_run
         self.testnet = testnet
+        self.protect_trigger = protect_price_type(protect_trigger, testnet)   # (B-114)
         self._client = None
         self._public = None
         self.last_error: str = ""   # loi cuoi cung khi doc/ghi (de chan doan -2015...)
@@ -404,6 +424,14 @@ class BinanceFutures:
         src = self._client if self._client is not None else self._public
         ticker = src.fetch_ticker(symbol)
         return float(ticker["last"])
+
+    def mark_price(self, symbol: str) -> float:
+        """(B-114) Gia mark: gia tham chieu san tinh tu nhieu san, khong giat theo mot lenh lon."""
+        src = self._client if self._client is not None else self._public
+        px = float(src.fapiPublicGetPremiumIndex({"symbol": to_raw_symbol(symbol)})["markPrice"])
+        if not px > 0:                         # 0 / NaN = san chua co gia mark
+            raise ValueError("gia mark %s khong hop le: %s" % (symbol, px))
+        return px
 
     # ---- HEDGE / ONE-WAY: tai khoan LIVE co the o che do 2 chieu ----------------
 
@@ -615,7 +643,8 @@ class BinanceFutures:
         for tag, otype, price in (("sl", "STOP_MARKET", sl), ("tp", "TAKE_PROFIT_MARKET", tp)):
             if tag not in want:
                 continue
-            base = {"stopPrice": price, "workingType": "CONTRACT_PRICE",
+            base = {"stopPrice": price,
+                    "workingType": WORKING_TYPES[getattr(self, "protect_trigger", "last")],
                     "newClientOrderId": _cid(cid_prefix + tag)}
             base.update(ps)
             p_qty = dict(base)

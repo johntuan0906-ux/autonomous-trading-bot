@@ -615,6 +615,9 @@ class Settings:
     signal_candles: str = field(default_factory=lambda: _get("SIGNAL_CANDLES", "real").strip().lower())
     # Gia san demo lech gia that qua nguong nay (%) thi bo qua cap do.
     signal_max_dev_pct: float = field(default_factory=lambda: _get_float("SIGNAL_MAX_DEV_PCT", 1.0))
+    # (27/12, B-114) SL/TP chay theo gia nao: mark = gia mark · last = gia khop · auto = DEMO dung
+    # mark (gia khop testnet hay giat ao), LIVE dung last. Xem `exchange.protect_price_type`.
+    protect_trigger: str = field(default_factory=lambda: _get("PROTECT_TRIGGER", "auto").strip().lower())
     use_llm_sentiment: bool = field(default_factory=lambda: _get_bool("USE_LLM_SENTIMENT", False))
 
     def __post_init__(self) -> None:
@@ -636,4 +639,6 @@ class Settings:
             raise ValueError("ENTRY_SCORECARD must be off | shadow | enforce")
         if self.signal_candles not in ("real", "exchange"):
             raise ValueError("SIGNAL_CANDLES must be real | exchange")
+        if self.protect_trigger not in ("auto", "mark", "last"):
+            raise ValueError("PROTECT_TRIGGER must be auto | mark | last")
 

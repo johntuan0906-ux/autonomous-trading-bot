@@ -2060,7 +2060,8 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
 
 def main() -> None:
     cfg = Settings()
-    ex = BinanceFutures(cfg.api_key, cfg.api_secret, cfg.testnet, cfg.dry_run)
+    ex = BinanceFutures(cfg.api_key, cfg.api_secret, cfg.testnet, cfg.dry_run,
+                        protect_trigger=cfg.protect_trigger)
     bot = TradingBot(cfg, exchange=ex)
     # P0-watchdog: chan socket -> 1 HTTP call khong treo ca bot vo han
     socket.setdefaulttimeout(float(cfg.socket_timeout_sec))
@@ -2125,7 +2126,8 @@ def main() -> None:
     _late = count_recovered(bot, cfg, log, uncounted_closes(cfg, _counted_at))
     rounds = int(sys.argv[sys.argv.index("--rounds") + 1]) if "--rounds" in sys.argv else 0
     i = 0
-    log.info("TURBO DEMO start: %s (dry_run=%s)", syms0, cfg.dry_run)
+    log.info("TURBO DEMO start: %s (dry_run=%s, SL/TP chay theo gia %s)", syms0, cfg.dry_run,
+             getattr(ex, "protect_trigger", "last"))
     tg(cfg, f"🤖 Bot DEMO started (dry_run={cfg.dry_run}). Quét {len(syms0)} cặp / {cfg.poll_interval_sec}s. Chat OK.")
     import datetime as _dt
     _last_heartbeat = time.time()

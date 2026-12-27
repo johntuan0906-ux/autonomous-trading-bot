@@ -662,6 +662,24 @@ def main(argv: list | None = None) -> int:
                               % (snap["ts_human"], snap["journal"]["n"], snap["journal"]["pf_r"],
                                  "TESTNET" if snap["config"]["testnet"] else "LIVE"))
         log("git: %s" % res)
+    if bool(getattr(cfg, "testnet", True)) and (
+        bool(getattr(cfg, "auto_sync_live_parity", False))
+        or bool(getattr(cfg, "auto_resume_atb_live", False))
+    ):
+        try:
+            tools_dir = str(ROOT / "tools")
+            if tools_dir not in sys.path:
+                sys.path.insert(0, tools_dir)
+            import auto_live_ops as ALO
+            live_d = ROOT.parent / "atb-live"
+            if bool(getattr(cfg, "auto_sync_live_parity", False)):
+                sres = ALO.sync_verified_live_parity(ROOT, live_d)
+                log("auto_sync_live_parity: %s" % json.dumps(sres, ensure_ascii=False)[:300])
+            if bool(getattr(cfg, "auto_resume_atb_live", False)):
+                rres = ALO.auto_resume_live_when_ready(cfg, ROOT, live_d)
+                log("auto_resume_atb_live: %s" % json.dumps(rres, ensure_ascii=False)[:300])
+        except Exception as e:  # noqa: BLE001
+            log("auto_live_ops loi: %s" % str(e)[:160])
     if not args.auto_live:
         return 0
 

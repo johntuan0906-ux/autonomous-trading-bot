@@ -417,5 +417,107 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(rc, 0, "khong co muc den han thi KHONG duoc bao dong")
 
 
+class TestAutoDecide(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.ledger = self.base / "ledger.jsonl"
+        self.state = self.base / "state.json"
+        self.log = self.base / "review.log"
+        self.now = 100 * DAY
+        self.applied = self.now - 20 * DAY
+        HL.add("gate", "entry scorecard", "B-099", decision="adopted", path=self.ledger,
+               now=self.applied, review_days=7.0, rollback="ve ENTRY_SCORECARD=off",
+               min_n=30, only="TESTNET")
+        self.rid = HL.read_all(self.ledger)[0]["id"]
+        HL.schedule(self.rid, -10.0, path=self.ledger, now=self.now)
+        self.calls = []
+        (self.base / "tn" / "logs").mkdir(parents=True, exist_ok=True)
+        (self.base / "tn" / ".env").write_text("ENTRY_SCORECARD=enforce\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _enqueue(self, q, **kw):
+        self.calls.append(dict(kw, question=q))
+        return {"ok": True, "id": len(self.calls)}
+
+    def _trades(self, n, r, start):
+        opens, closes = [], []
+        for i in range(n):
+            ts = start + i * 60.0
+            opens.append(_open(ts, pair="P%d/USDT:USDT" % i))
+            closes.append(_close(ts + 30.0, pair="P%d/USDT:USDT" % i, exit_price=100.0 + 4.0 * r))
+        return opens, closes
+
+    def _seed(self, base_r, new_r, n=40):
+        bo, bc = self._trades(n, base_r, self.applied - 13 * DAY)
+        no, nc = self._trades(n, new_r, self.applied + DAY)
+        _write_journal(self.base / "tn" / "logs" / "journal.jsonl", bo + no, bc + nc)
+
+    def test_default_false_still_asks_human(self):
+        self._seed(0.0, 0.4)
+        with mock.patch.dict("os.environ", {}, clear=False):
+            import os
+            os.environ.pop("AUTO_REVIEW_DECIDE", None)
+            res = RD.run(dirs={"TESTNET": self.base / "tn"}, now=self.now,
+                         ledger_path=self.ledger, state_path=self.state,
+                         log_path=self.log, enqueue=self._enqueue, notify=False)
+        self.assertEqual(res["need_human"], [self.rid])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_auto_decide_tot_hon_marks_confirmed_without_queue(self):
+        self._seed(0.0, 0.4)
+        res = RD.run(dirs={"TESTNET": self.base / "tn"}, now=self.now,
+                     ledger_path=self.ledger, state_path=self.state,
+                     log_path=self.log, enqueue=self._enqueue, notify=False, auto_decide=True)
+        self.assertEqual(res["need_human"], [])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(res["reviews"][0]["auto_decision"], "confirmed")
+        rec = HL.read_all(self.ledger)[0]
+        self.assertGreater(rec["reviewed_at"], 0)
+        self.assertIn("confirmed", rec["review_note"])
+        self.assertEqual(rec["history"][-1]["by"], "auto_review_due")
+
+    def test_auto_decide_khong_ro_reschedules_7d(self):
+        self._seed(0.10, 0.11)
+        res = RD.run(dirs={"TESTNET": self.base / "tn"}, now=self.now,
+                     ledger_path=self.ledger, state_path=self.state,
+                     log_path=self.log, enqueue=self._enqueue, notify=False, auto_decide=True)
+        self.assertEqual(res["need_human"], [])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(res["reviews"][0]["auto_decision"], "rescheduled")
+        rec = HL.read_all(self.ledger)[0]
+        self.assertAlmostEqual(rec["review_at"], self.now + 7 * DAY, places=1)
+
+    def test_auto_decide_xau_hon_severe_rolls_back_env(self):
+        # base=+0.30, new=-0.20 (100% losses -> pf=0.0 < 0.90 and avg_r <= -0.10)
+        self._seed(0.30, -0.20)
+        res = RD.run(dirs={"TESTNET": self.base / "tn"}, now=self.now,
+                     ledger_path=self.ledger, state_path=self.state,
+                     log_path=self.log, enqueue=self._enqueue, notify=False, auto_decide=True)
+        self.assertEqual(res["need_human"], [])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(res["reviews"][0]["auto_decision"], "rolled_back")
+        self.assertEqual((self.base / "tn" / ".env").read_text(encoding="utf-8"), "ENTRY_SCORECARD=off\n")
+        self.assertTrue((self.base / "tn" / f".env.bak-autoreview-{self.rid}").is_file())
+        rec = HL.read_all(self.ledger)[0]
+        self.assertEqual(rec["decision"], "rolled-back")
+        self.assertEqual(rec["by"], "auto_review_due")
+
+    def test_auto_decide_xau_hon_mild_reschedules(self):
+        # base=+0.20, new=-0.05 -> xau-hon (diff=-0.25) nhung avg_r > -0.10 => mild reschedule
+        self._seed(0.20, -0.05)
+        res = RD.run(dirs={"TESTNET": self.base / "tn"}, now=self.now,
+                     ledger_path=self.ledger, state_path=self.state,
+                     log_path=self.log, enqueue=self._enqueue, notify=False, auto_decide=True)
+        self.assertEqual(res["need_human"], [])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(res["reviews"][0]["auto_decision"], "rescheduled")
+        self.assertEqual((self.base / "tn" / ".env").read_text(encoding="utf-8"), "ENTRY_SCORECARD=enforce\n")
+        rec = HL.read_all(self.ledger)[0]
+        self.assertAlmostEqual(rec["review_at"], self.now + 7 * DAY, places=1)
+
+
 if __name__ == "__main__":
     unittest.main()

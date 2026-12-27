@@ -341,6 +341,20 @@ class Settings:
         default_factory=lambda: _get("AGENT_ROLE_REFLECT_PROVIDER", ""))
     agent_role_reflect_model: str = field(
         default_factory=lambda: _get("AGENT_ROLE_REFLECT_MODEL", ""))
+    agent_role_switch_at: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_SWITCH_AT", ""))
+    agent_role_macro_provider_after: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_MACRO_PROVIDER_AFTER", ""))
+    agent_role_macro_model_after: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_MACRO_MODEL_AFTER", ""))
+    agent_role_macro_base_url_after: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_MACRO_BASE_URL_AFTER", ""))
+    agent_role_critic_provider_after: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_CRITIC_PROVIDER_AFTER", ""))
+    agent_role_critic_model_after: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_CRITIC_MODEL_AFTER", ""))
+    agent_role_critic_base_url_after: str = field(
+        default_factory=lambda: _get("AGENT_ROLE_CRITIC_BASE_URL_AFTER", ""))
     agent_timeout_sec: int = field(default_factory=lambda: _get_int("AGENT_TIMEOUT_SEC", 6))
     agent_antigravity_bin: str = field(
         default_factory=lambda: _get("AGENT_ANTIGRAVITY_BIN", "agy"))
@@ -496,6 +510,12 @@ class Settings:
     auto_live_armed: bool = field(default_factory=lambda: _get_bool("AUTO_LIVE_ARMED", False))
     auto_live_min_equity: float = field(
         default_factory=lambda: _get_float("AUTO_LIVE_MIN_EQUITY", 100.0))
+    auto_sync_live_parity: bool = field(
+        default_factory=lambda: _get_bool("AUTO_SYNC_LIVE_PARITY", False))
+    auto_resume_atb_live: bool = field(
+        default_factory=lambda: _get_bool("AUTO_RESUME_ATB_LIVE", False))
+    auto_review_decide: bool = field(
+        default_factory=lambda: _get_bool("AUTO_REVIEW_DECIDE", False))
     # Phase 2 — duong KHONG can API key (dung subscription Copilot):
     #   AGENT_PROVIDER=copilot_cli  -> shell ra `copilot -p <prompt>` (can cai that)
     #   AGENT_PROVIDER=vscode_lm    -> POST toi bridge extension dang chay
@@ -583,6 +603,8 @@ class Settings:
         default_factory=lambda: _get("AGENT_COUNCIL_LOCAL", ""))
     agent_council_local_until: str = field(
         default_factory=lambda: _get("AGENT_COUNCIL_LOCAL_UNTIL", ""))
+    agent_council_local_enable_at: str = field(
+        default_factory=lambda: _get("AGENT_COUNCIL_LOCAL_ENABLE_AT", ""))
     agent_local_base_url: str = field(
         default_factory=lambda: _get("AGENT_LOCAL_BASE_URL", ""))
     agent_local_api_key: str = field(

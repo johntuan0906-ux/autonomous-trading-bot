@@ -338,6 +338,10 @@ Muốn đúng 100% phải sửa `trade_mgmt` (partial không dời SL).
    `--import-result logs/colab_result_1h_365d.json`, `--import-result logs/colab_testnet_replay.json`.
 - Learner refit + causal edge calibration (`calibrate_min_edge_causal`, `allow_nan=False`):
    `python tools/learner_refit.py --target both [--write]`.
+- Auto live parity & 7-gate LIVE resume (`tools/auto_live_ops.py`, hook trong `state_sync.py` khi `AUTO_SYNC_LIVE_PARITY=true` / `AUTO_RESUME_ATB_LIVE=true`; giu `atb-live/tools/agent_workflow.py` & `tests/test_agent_workflow.py` va `.env*`/`logs/*`/`LESSONS.md`/`STATE.md`):
+   `python tools/auto_live_ops.py --check` · `--sync-only` · `--run-now` · `--dry-run`.
+- Weekly scorecard review automation (`tools/review_due.py` voi `AUTO_REVIEW_DECIDE=true` / `--auto-decide`):
+   `python tools/review_due.py --target testnet --force H-20261224-001 --no-notify`.
 - Council health: `python agents.py --council-health --hours 1`.
 - Before adding models, review `python tools/council_eval.py --hours 720`; require `prec > 0.5`
    and at least 8 matched cases.

@@ -2056,22 +2056,40 @@ class AgentLayer:
                 "cache_size": len(self._cache)}
 
     def _provider_for_role(self, role: str):
-        role_provider = str(getattr(self.cfg, f"agent_role_{role}_provider", "") or "").strip()
-        role_model = str(getattr(self.cfg, f"agent_role_{role}_model", "") or "").strip()
-        if not role_provider and not role_model:
+        role_provider, role_model, role_base_url, is_route = _effective_role_route(self.cfg, role)
+        if not is_route:
             return self.provider, self.model, self.timeout
 
         provider_name = role_provider or str(
             getattr(self.cfg, "agent_provider", "stub") or "stub")
         model = role_model if role_provider else (role_model or self.model)
-        if role not in self._role_providers:
-            role_cfg = _CfgOverride(self.cfg, agent_provider=provider_name,
-                                    agent_model=model)
-            self._role_providers[role] = build_provider(role_cfg, self.log)
-        provider = self._role_providers[role]
+        cache_key = (role, provider_name.lower(), model, role_base_url)
+        if cache_key not in self._role_providers:
+            pname = provider_name.lower()
+            if pname == "local":
+                base_url = role_base_url or str(getattr(self.cfg, "agent_local_base_url", "") or "")
+                api_key = str(getattr(self.cfg, "agent_local_api_key", "") or "local")
+                if base_url and model:
+                    p = OpenAICompatProvider(
+                        model=model, api_key=api_key, base_url=base_url, json_mode=True)
+                    p.name = "local"
+                    self._role_providers[cache_key] = p
+                else:
+                    self._role_providers[cache_key] = StubProvider(model=model or "stub-rules")
+            elif pname == "openai_compatible" and role_base_url:
+                api_key = str(getattr(self.cfg, "agent_local_api_key", "") or "")
+                self._role_providers[cache_key] = OpenAICompatProvider(
+                    model=model, api_key=api_key, base_url=role_base_url)
+            else:
+                role_cfg = _CfgOverride(self.cfg, agent_provider=provider_name,
+                                        agent_model=model)
+                self._role_providers[cache_key] = build_provider(role_cfg, self.log)
+        provider = self._role_providers[cache_key]
         timeout_model = model
         if provider_name == "antigravity" and model and not model.startswith(ANTIGRAVITY_PREFIX):
             timeout_model = ANTIGRAVITY_PREFIX + model
+        elif provider_name == "local" and model and not model.startswith(LOCAL_PREFIX):
+            timeout_model = LOCAL_PREFIX + model
         return provider, model, _timeout_for_model(self.cfg, timeout_model)
 
     # -- API chinh
@@ -2088,9 +2106,7 @@ class AgentLayer:
         base.provider = getattr(provider, "name", "?")
         base.model = model
         _prov = str(getattr(provider, "name", "") or "")
-        role_route = bool(
-            str(getattr(self.cfg, f"agent_role_{role}_provider", "") or "").strip()
-            or str(getattr(self.cfg, f"agent_role_{role}_model", "") or "").strip())
+        _rp, _rm, _rbu, role_route = _effective_role_route(self.cfg, role)
         blocked = _provider_blocked(_prov, self.cfg) if role_route else ""
         if blocked:
             base.note = f"provider '{_prov}' dang TAT: {blocked}"
@@ -2628,7 +2644,7 @@ def council_summary_text(symbol: str, direction: str, res: dict) -> str:
     return "\n".join([head] + [x for x in (_line(r) for r in COUNCIL_ROLES) if x])
 
 
-def _provider_blocked(provider: str, cfg=None) -> str:
+def _provider_blocked(provider: str, cfg=None, now_utc=None) -> str:
     """Tra '' neu provider hoat dong; tra ly do neu bi chan.
 
     `_provider_blocked("copilot_cli")` roi vao nhanh `else` (khong bao gio chan) nen
@@ -2651,6 +2667,16 @@ def _provider_blocked(provider: str, cfg=None) -> str:
             return "paused until " + time.strftime("%H:%M:%S", time.localtime(until_t))
         _PROVIDER_BLOCKED.pop(provider, None)
         return ""
+    now = now_utc or datetime.now(timezone.utc)
+    if cfg is not None and provider == "local":
+        enable_at = str(getattr(cfg, "agent_council_local_enable_at", "") or "").strip()
+        if enable_at:
+            try:
+                enable_dt = datetime.strptime(enable_at[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                if now < enable_dt:
+                    return f"date-blocked until {enable_at[:10]}"
+            except ValueError:
+                pass
     if cfg is not None and provider == "copilot":
         until = str(getattr(cfg, "agent_council_copilot_until", "") or "").strip()
     elif cfg is not None and provider == "antigravity":
@@ -2672,11 +2698,39 @@ def _provider_blocked(provider: str, cfg=None) -> str:
     if until:
         try:
             deadline = datetime.strptime(until[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-            if datetime.now(timezone.utc) < deadline:
+            if now < deadline:
                 return f"date-blocked until {until[:10]}"
         except ValueError:
             pass
     return ""
+
+
+def _effective_role_route(cfg, role: str, now_utc=None) -> tuple:
+    """Tra (provider, model, base_url, is_role_route) co ap dung lich chuyen sau moc ngay."""
+    role = str(role or "critic")
+    role_provider = str(getattr(cfg, f"agent_role_{role}_provider", "") or "").strip()
+    role_model = str(getattr(cfg, f"agent_role_{role}_model", "") or "").strip()
+    role_base_url = str(getattr(cfg, f"agent_role_{role}_base_url", "") or "").strip()
+
+    switch_at = str(getattr(cfg, "agent_role_switch_at", "") or "").strip()
+    after_provider = str(getattr(cfg, f"agent_role_{role}_provider_after", "") or "").strip()
+    after_model = str(getattr(cfg, f"agent_role_{role}_model_after", "") or "").strip()
+    after_base_url = str(getattr(cfg, f"agent_role_{role}_base_url_after", "") or "").strip()
+    if switch_at and (after_provider or after_model or after_base_url):
+        try:
+            switch_dt = datetime.strptime(switch_at[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            now = now_utc or datetime.now(timezone.utc)
+            if now >= switch_dt:
+                if after_provider:
+                    role_provider = after_provider
+                if after_model:
+                    role_model = after_model
+                if after_base_url:
+                    role_base_url = after_base_url
+        except ValueError:
+            pass
+    is_route = bool(role_provider or role_model or role_base_url)
+    return role_provider, role_model, role_base_url, is_route
 
 
 def _is_muse_model(m: str) -> bool:
@@ -3086,20 +3140,34 @@ def _skipped_council_models(cfg) -> list:
     return out
 
 
-def _provider_groups(decisions: dict) -> tuple:
-    """Nhom model theo provider: ((models, tag), ...) — dung chung cho exhaust/recover."""
+def _is_antigravity_model(m: str) -> bool:
+    return str(m).startswith(ANTIGRAVITY_PREFIX)
+
+
+def _provider_groups(decisions: dict, cfg=None) -> tuple:
+    """Nhom model theo provider: ((models, tag), ...) — dung chung cho exhaust/recover.
+
+    Khi copilot khong con bi chan (vd sau moc AGENT_COUNCIL_COPILOT_UNTIL), tach rieng
+    `antigravity/*` thanh nhom `antigravity` de loi cua no khong khoa nham Copilot.
+    """
+    separate_ag = not _provider_blocked("copilot", cfg)
+    ag = [m for m in decisions if _is_antigravity_model(m)] if separate_ag else []
     mu = [m for m in decisions if _is_muse_model(m)]
     mc = [m for m in decisions if _is_muse_cli_model(m)]
     qu = [m for m in decisions if _is_qwen_model(m)]
     qwc = [m for m in decisions if _is_qwencloud_model(m)]
     gm = [m for m in decisions if _is_gemini_model(m)]
     lo = [m for m in decisions if _is_local_model(m)]
-    co = [m for m in decisions if not _is_muse_model(m)
+    co = [m for m in decisions if (not separate_ag or not _is_antigravity_model(m))
+            and not _is_muse_model(m)
             and not _is_muse_cli_model(m) and not _is_qwen_model(m)
             and not _is_qwencloud_model(m) and not _is_gemini_model(m)
             and not _is_local_model(m)]
-    return ((mu, "muse"), (mc, "muse_cli"), (qu, "qwen"),
-            (qwc, "qwencloud"), (gm, "gemini"), (lo, "local"), (co, "copilot"))
+    groups = [(mu, "muse"), (mc, "muse_cli"), (qu, "qwen"),
+              (qwc, "qwencloud"), (gm, "gemini"), (lo, "local"), (co, "copilot")]
+    if separate_ag:
+        groups.insert(0, (ag, "antigravity"))
+    return tuple(groups)
 
 
 _BILLING_HINTS = ("402", "payment required", "quota exceeded", "insufficient", "billing",
@@ -3147,7 +3215,7 @@ def _mark_provider_exhausted(decisions: dict, log=None, cfg=None) -> None:
     (xem `_seat_call_failed`); abstain that su cua 1 model thi van bo qua nhu cu.
     """
     pause_sec = _f(getattr(cfg, "agent_provider_pause_sec", 1800.0), 1800.0)
-    for models, tag in _provider_groups(decisions):
+    for models, tag in _provider_groups(decisions, cfg=cfg):
         if len(models) < 2 and not _seat_call_failed(decisions, models):
             continue
         if _PROVIDER_BLOCKED.get(tag):
@@ -3179,9 +3247,9 @@ def _mark_provider_exhausted(decisions: dict, log=None, cfg=None) -> None:
                             "session" if _PROVIDER_BLOCKED[tag] is True else "pause")
 
 
-def _provider_recovering(decisions: dict) -> None:
+def _provider_recovering(decisions: dict, cfg=None) -> None:
     """(08/10) Provider co it nhat 1 phieu hop le -> xoa dau pause truoc do."""
-    for models, tag in _provider_groups(decisions):
+    for models, tag in _provider_groups(decisions, cfg=cfg):
         if any(str(getattr(decisions.get(m), "action", "")) in ("ALLOW", "VETO")
                for m in models):
             _PROVIDER_PAUSED_BEFORE.pop(tag, None)
@@ -3515,7 +3583,7 @@ def multi_model_council(cfg, payload: dict, role: str = "critic", log=None,
         max_errors=_i(getattr(cfg, "agent_max_errors", 5)))
     decisions = _run_round(names, cfg, budget)
     _mark_provider_exhausted(decisions, log, cfg)     # (05/10) provider het -> pause/block
-    _provider_recovering(decisions)                   # (08/10) hoat dong lai -> xoa dau pause
+    _provider_recovering(decisions, cfg=cfg)          # (08/10) hoat dong lai -> xoa dau pause
 
     def _tally(decs: dict) -> tuple:
         # (15/10) Loai model co value_r <= 0 (xem `_ignored_models`): phieu cua chung

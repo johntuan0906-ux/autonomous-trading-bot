@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -449,15 +451,53 @@ def review_one(rec, *, dirs, now, min_n: int = DEFAULT_MIN_N,
             "verdict": verdict(base_all, new_all, min_n=min_n)}
 
 
+def _auto_decide_enabled(auto_decide: bool | None) -> bool:
+    if auto_decide is not None:
+        return bool(auto_decide)
+    return os.getenv("AUTO_REVIEW_DECIDE", "false").strip().lower() in ("1", "true", "yes", "y", "on")
+
+
+def _set_env_key(text: str, key: str, value: str) -> str:
+    pat = re.compile(r"^%s=.*$" % re.escape(key), re.M)
+    if pat.search(text):
+        return pat.sub("%s=%s" % (key, value), text)
+    sep = "" if (not text or text.endswith("\n")) else "\n"
+    return "%s%s%s=%s\n" % (text, sep, key, value)
+
+
+def _rollback_scorecard_env(rid: str, dirs: dict, *, dry_run: bool = False) -> list:
+    out = []
+    for name, base in (dirs or {}).items():
+        envp = Path(base) / ".env"
+        if not envp.is_file():
+            continue
+        bak = envp.with_name(f".env.bak-autoreview-{rid}")
+        if dry_run:
+            out.append({"instance": name, "env": str(envp), "backup": str(bak), "dry_run": True})
+            continue
+        raw = envp.read_text(encoding="utf-8", errors="replace")
+        crlf = "\r\n" in raw
+        norm = raw.replace("\r\n", "\n")
+        updated = _set_env_key(norm, "ENTRY_SCORECARD", "off")
+        if crlf:
+            updated = updated.replace("\n", "\r\n")
+        atomic.write_text_atomic(bak, raw)
+        atomic.write_text_atomic(envp, updated)
+        out.append({"instance": name, "env": str(envp), "backup": str(bak), "ok": True})
+    return out
+
+
 def run(*, dirs=None, now=None, min_n: int = DEFAULT_MIN_N,
         lookback_days: float = DEFAULT_LOOKBACK_DAYS,
         resched_days: float = DEFAULT_RESCHED_DAYS,
         cooldown_h: float = DEFAULT_COOLDOWN_H, force=None, ledger_path=None,
         enqueue=None, notify: bool = True, dry_run: bool = False, state_path=None,
-        log_path=None) -> dict:
+        log_path=None, auto_decide: bool | None = None) -> dict:
     """Ra soat moi muc den han. Tra {ok, n_due, reviews, need_human, state}.
 
-    KHONG tu doi tham so: chi DO va HOI (hoac tu hoan tiep khi chua du mau).
+    Mac dinh (`auto_decide=False`): chi DO va HOI (hoac tu hoan tiep khi chua du mau).
+    Khi `auto_decide=True` (hoac env `AUTO_REVIEW_DECIDE=true`): tu chot `tot-hon`,
+    tu hoan `khong-ro` / `xau-hon` nhe, va tu rollback khi `xau-hon` nang.
     """
     now_t = float(now if now is not None else time.time())
     dirs = {"TESTNET": ROOT, "LIVE": live_dir()} if dirs is None else dict(dirs)
@@ -469,27 +509,66 @@ def run(*, dirs=None, now=None, min_n: int = DEFAULT_MIN_N,
         if not items:
             return {"ok": False, "err": "khong tim thay id %r trong so" % force,
                     "n_due": 0, "reviews": [], "need_human": []}
+    auto = _auto_decide_enabled(auto_decide)
     st = load_state(state_path)
     reviews, need = [], []
     for rec in items:
         only = {n: d for n, d in dirs.items() if n.upper() == rec.get("only", n.upper())}
-        rep = review_one(rec, dirs=only, now=now_t, min_n=int(rec.get("min_n") or min_n),
+        eff_min_n = int(rec.get("min_n") or min_n)
+        rep = review_one(rec, dirs=only, now=now_t, min_n=eff_min_n,
                          lookback_days=lookback_days)
         state = rep["verdict"]["state"]
+        rid = str(rec.get("id") or "")
         action = "bao cao"
         if state == "chua-du" and not force:
             # Chua du mau ⇒ HOAN lai (khong hoi nguoi, khong ket luan bang n nho).
             if not dry_run:
-                HL.schedule(str(rec.get("id")), resched_days, path=lpath, now=now_t)
+                HL.schedule(rid, resched_days, path=lpath, now=now_t)
             action = "hoan lai %.0f ngay" % float(resched_days)
         elif state == "chua-du":
             action = "bao cao (chua du mau — giu nguyen ngay hen)"
-        if rep["verdict"]["need_human"]:
+        elif auto and int(rep["new"].get("n") or 0) >= eff_min_n:
+            nw = rep["new"]
+            if state == "tot-hon":
+                if not dry_run:
+                    HL.mark_review(
+                        rid,
+                        "confirmed: avgR=%+.3f PF=%.2f n=%d" % (nw["avg_r"], nw["pf"], nw["n"]),
+                        by="auto_review_due", path=lpath, now=now_t,
+                    )
+                action = "auto-confirmed (tot-hon)"
+                rep["auto_decision"] = "confirmed"
+            elif state == "khong-ro":
+                if not dry_run:
+                    HL.schedule(rid, resched_days, path=lpath, now=now_t)
+                action = "auto-rescheduled +%.0fd (khong-ro)" % float(resched_days)
+                rep["auto_decision"] = "rescheduled"
+            elif state == "xau-hon":
+                severe = float(nw.get("avg_r") or 0.0) <= -0.10 and float(nw.get("pf") or 0.0) < 0.90
+                rb = str(rec.get("rollback") or "").strip()
+                if severe and rb == "ve ENTRY_SCORECARD=off":
+                    rb_res = _rollback_scorecard_env(rid, only, dry_run=dry_run)
+                    rep["rollback_applied"] = rb_res
+                    if not dry_run:
+                        note = "rolled_back ENTRY_SCORECARD=off: avgR=%+.3f PF=%.2f n=%d" % (
+                            nw["avg_r"], nw["pf"], nw["n"])
+                        HL.decide(rid, "rolled-back", note=note, by="auto_review_due",
+                                  path=lpath, now=now_t)
+                        HL.mark_review(rid, note, by="auto_review_due", path=lpath, now=now_t)
+                    action = "AUTO-ROLLBACK ENTRY_SCORECARD=off (xau-hon nang)"
+                    rep["auto_decision"] = "rolled_back"
+                    rep["priority"] = "high"
+                else:
+                    if not dry_run:
+                        HL.schedule(rid, resched_days, path=lpath, now=now_t)
+                    action = "auto-rescheduled +%.0fd (xau-hon nhe)" % float(resched_days)
+                    rep["auto_decision"] = "rescheduled"
+        elif rep["verdict"]["need_human"]:
             pushed = push_questions(rep, dirs=only, enqueue=enqueue, now=now_t, state=st,
                                     cooldown_s=float(cooldown_h) * 3600.0)
             rep["pushed"] = pushed
             if any(p.get("sent") for p in pushed):
-                need.append(rep["id"])
+                need.append(rec.get("id"))
                 action = "da hoi nguoi van hanh"
             else:
                 action = "cau hoi da co trong hang doi (khong gui lai)"
@@ -500,7 +579,10 @@ def run(*, dirs=None, now=None, min_n: int = DEFAULT_MIN_N,
     st["last_run"] = now_t
     st["saved"] = "" if dry_run else save_state(st, state_path)
     if notify and reviews and not dry_run:
-        text = "RA SOAT LAI thay doi da ap (%s):\n%s" % (
+        hi = any(r.get("priority") == "high" for r in reviews)
+        prefix = "[KHAN] " if hi else ""
+        text = "%sRA SOAT LAI thay doi da ap (%s):\n%s" % (
+            prefix,
             time.strftime("%d/%m %H:%M", time.localtime(now_t)),
             "\n".join("- %s" % report_text(r, action=r["action"])[:300] for r in reviews))
         notify_telegram(text, dirs=dirs)
@@ -581,6 +663,8 @@ def main(argv=None) -> int:
                     help="exit 1 neu co muc CAN NGUOI VAN HANH quyet")
     ap.add_argument("--dry-run", action="store_true", help="khong ghi gi (chi in)")
     ap.add_argument("--no-notify", action="store_true", help="khong gui Telegram")
+    ap.add_argument("--auto-decide", action="store_true", default=None,
+                    help="tu chot tot-hon / hoan khong-ro / rollback xau-hon nang (mac dinh theo AUTO_REVIEW_DECIDE)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--quiet", action="store_true", help="chi in khi co van de (cho task)")
     ap.add_argument("--ledger", default=str(HL.PATH))
@@ -631,7 +715,8 @@ def main(argv=None) -> int:
     res = run(dirs=dirs, min_n=args.min_n, lookback_days=args.lookback_days,
               resched_days=args.resched_days, cooldown_h=args.cooldown_hours,
               force=args.force, ledger_path=Path(args.ledger), enqueue=OQ.add,
-              notify=not args.no_notify, dry_run=args.dry_run)
+              notify=not args.no_notify, dry_run=args.dry_run,
+              auto_decide=args.auto_decide)
     if args.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))
     elif not args.quiet or not res.get("ok") or res.get("need_human"):

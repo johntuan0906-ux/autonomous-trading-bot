@@ -2646,3 +2646,87 @@ class TestConfigurableGatesAndJournalIsolation(unittest.TestCase):
         after_stat = (prod_journal.stat().st_size, prod_journal.stat().st_mtime_ns) if prod_journal.exists() else None
         self.assertEqual(after_stat, before_stat)
 
+
+class TestDateTriggeredCouncilHooks2027(unittest.TestCase):
+    """01/01/2027 self-activating hooks: local enable_at, role switch, antigravity isolation."""
+
+    def test_local_enable_at_pre_and_post_2027(self):
+        from datetime import datetime, timezone
+        from unittest import mock
+        cfg = _cfg(agent_council_local="llama3.2:3b",
+                   agent_council_local_enable_at="2027-01-01",
+                   agent_local_base_url="http://127.0.0.1:11434/v1")
+        with mock.patch.dict(A._PROVIDER_BLOCKED, {}, clear=True):
+            pre = A._provider_blocked("local", cfg, now_utc=datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc))
+            post = A._provider_blocked("local", cfg, now_utc=datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc))
+        self.assertIn("2027-01-01", pre)
+        self.assertEqual(post, "")
+
+    def test_role_switch_at_macro_to_local_and_fail_open_offline(self):
+        from datetime import datetime, timezone
+        from unittest import mock
+        import urllib.error
+        cfg = _cfg(
+            agents_enabled=True,
+            agent_provider="stub",
+            agent_model="stub-rules",
+            agent_role_switch_at="2027-01-01",
+            agent_role_macro_provider_after="local",
+            agent_role_macro_model_after="llama3.2:3b",
+            agent_role_macro_base_url_after="http://127.0.0.1:11434/v1",
+        )
+        r_pre = A._effective_role_route(cfg, "macro", now_utc=datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc))
+        self.assertEqual(r_pre, ("", "", "", False))
+        r_post = A._effective_role_route(cfg, "macro", now_utc=datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc))
+        self.assertEqual(r_post, ("local", "llama3.2:3b", "http://127.0.0.1:11434/v1", True))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            class _FakeDT(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return datetime(2027, 1, 1, 0, 5, tzinfo=timezone.utc)
+
+            with mock.patch.object(A, "datetime", _FakeDT), \
+                 mock.patch.dict(A._PROVIDER_BLOCKED, {}, clear=True):
+                layer = A.AgentLayer(
+                    cfg,
+                    provider=A.StubProvider(),
+                    journal=os.path.join(tmp, "j.jsonl"),
+                    state_path=os.path.join(tmp, "s.json"),
+                )
+                prov, model, _to = layer._provider_for_role("macro")
+                self.assertEqual(prov.name, "local")
+                self.assertEqual(model, "llama3.2:3b")
+                self.assertEqual(prov.base_url, "http://127.0.0.1:11434/v1")
+                with mock.patch.object(prov, "complete", side_effect=urllib.error.URLError("connection refused")):
+                    dec = layer.vote("macro", {"symbol": "BTC/USDT:USDT", "direction": "LONG"})
+                self.assertEqual(dec.action, "NO_OPINION")
+                self.assertIn("loi provider", dec.note)
+
+    def test_provider_groups_antigravity_isolation_by_copilot_until(self):
+        from datetime import datetime, timezone
+        from unittest import mock
+        cfg = _cfg(agent_council_copilot_until="2027-01-01")
+        decs = {"antigravity/gemini-4-hydrogen-low": object(), "gpt-6.1-terra": object()}
+
+        class _PreDT(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 12, 28, 0, 0, tzinfo=timezone.utc)
+
+        class _PostDT(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc)
+
+        with mock.patch.dict(A._PROVIDER_BLOCKED, {}, clear=True):
+            with mock.patch.object(A, "datetime", _PreDT):
+                g_pre = dict((tag, ms) for ms, tag in A._provider_groups(decs, cfg=cfg))
+                self.assertNotIn("antigravity", g_pre)
+                self.assertEqual(g_pre["copilot"], ["antigravity/gemini-4-hydrogen-low", "gpt-6.1-terra"])
+            with mock.patch.object(A, "datetime", _PostDT):
+                g_post = dict((tag, ms) for ms, tag in A._provider_groups(decs, cfg=cfg))
+                self.assertEqual(g_post["antigravity"], ["antigravity/gemini-4-hydrogen-low"])
+                self.assertEqual(g_post["copilot"], ["gpt-6.1-terra"])
+
+

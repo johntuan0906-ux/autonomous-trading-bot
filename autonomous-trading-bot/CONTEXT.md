@@ -7,9 +7,10 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
-**TESTNET tự gỡ kill-switch sau 1 giờ; cơ chế tự mở LIVE không gỡ lại trong cùng ngày (28/12/2026, `B-115` + `B-116`)**:
+**TESTNET tự gỡ kill-switch sau 1 giờ; cơ chế tự mở LIVE không gỡ lại trong cùng ngày (28/12/2026, `B-115` + `B-116` + `B-117`)**:
 - Người vận hành yêu cầu ngày 28/12, thay quyết định `KILL_AUTO_RESET_HOURS=0` ngày 23/12, **chỉ cho TESTNET**. Đặt `.env` thôi chưa đủ: `auto_reset` chỉ được gọi trong `kill.check`, mà vòng MONITOR-ONLY không gọi `check`. Nay `monitor_only_loop` tự gọi, mốc lại theo vốn thật, lưu file và báo Telegram. LIVE luôn coi là 0 giờ (`bot.py`), kể cả khi `.env` của LIVE đặt khác.
 - `auto_resume_live_when_ready()`: LIVE bị ngắt trong ngày UTC nào thì sớm nhất ngày UTC sau mới được xét mở. Trước đây 30 phút sau đã gỡ và lặp lại được, nên trần lỗ 6%/ngày mất tác dụng. TESTNET vừa tự gỡ trong 24 giờ thì chốt 2 vẫn coi là chưa sạch.
+- `B-117`: bot vừa bật lên mà sàn không trả số dư thì `BALANCE_USDT=1000` bị dùng làm mốc lỗ ngày và cỡ lệnh (vốn thật TESTNET khoảng 4.700, LIVE khoảng 45). Nay mọi lần đọc vốn đi qua `turbo_demo.sync_equity`; chưa biết vốn thật thì giữ mốc cũ và không mở lệnh mới. Tìm ra khi diễn tập cả chuỗi ngắt, chờ 1 giờ, tự gỡ, giao dịch lại bằng `turbo_demo.main()` với sàn giả; chưa thấy xảy ra thật.
 - LIVE vẫn chưa tự vào lệnh được dù đủ 7 chốt: interlock của chính LIVE đòi PF(R) từ 1,05, đo ngày 28/12 là 0,892 trên 373 lệnh (`cd ..\atb-live; python live_guard.py`).
 
 **Tự động hoá 3 hạng mục vận hành + hook tự kích hoạt `01/01/2027` (28/12/2026)**:

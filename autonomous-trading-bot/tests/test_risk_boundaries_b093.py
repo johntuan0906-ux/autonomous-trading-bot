@@ -300,6 +300,21 @@ class TestMonitorOnlyReset(unittest.TestCase):
         self.assertEqual((k.tripped, k.consec_losses, k.errors, k.bot_daily_pnl), (False, 0, 0, 0.0))
         self.assertEqual(k.start_equity, 40.0)                     # equity RAM cu
 
+    def test_san_khong_tra_so_du_thi_giu_moc_cu(self):
+        """(28/12, B-117) Bot vua bat lai: `equity` van la BALANCE_USDT, khong phai von that."""
+        self.bot.equity = self.bot.balance = self.cfg.balance_usdt
+        self.ex.fetch_balance_usdt = lambda: None
+        self.assertTrue(self._run())
+        self.assertEqual(self.bot.kill.start_equity, 40.0)
+
+    def test_san_khong_tra_so_du_va_chua_co_moc_thi_lan_doc_sau_dat_moc(self):
+        self.bot.equity = self.bot.balance = self.cfg.balance_usdt
+        self.bot.kill.start_equity = 0.0
+        self.ex.fetch_balance_usdt = lambda: None
+        self.assertTrue(self._run())
+        self.bot.kill.note_equity(43.0)
+        self.assertEqual(self.bot.kill.start_equity, 43.0)
+
     def test_dry_run_khong_goi_san(self):
         self.cfg = dataclasses.replace(self.cfg, dry_run=True)
         self.ex.fetch_balance_usdt = mock.Mock(side_effect=AssertionError("khong duoc goi san"))
@@ -327,6 +342,29 @@ class TestMonitorOnlyReset(unittest.TestCase):
         d = json.loads(Path(self.cfg.risk_state_path).read_text(encoding="utf-8"))
         self.assertTrue(d["tripped"])
         self.assertAlmostEqual(d["bot_daily_pnl"], -1.1)
+
+
+# ============================================================================ B-117
+class TestAdoptKhongDocDuocVon(unittest.TestCase):
+    """San khong tra so du (~1% so lan doc) thi so cau hinh BALANCE_USDT khong duoc thanh moc lo ngay."""
+
+    def test_sang_ngay_moi_ma_khong_doc_duoc_thi_doi_lan_doc_sau(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = dataclasses.replace(
+                Settings(), dry_run=False, testnet=True, balance_usdt=1000.0, adopt_positions=True,
+                risk_state_path=os.path.join(tmp, "risk_state.json"),
+                managed_state_path=os.path.join(tmp, "managed_state.json"))
+            ex = SimpleNamespace(dry_run=False, fetch_balance_usdt=lambda: None,
+                                 fetch_positions=lambda *a: [])
+            k = (b := botmod.TradingBot(cfg, exchange=ex)).kill
+            k.day, k.start_equity, k.peak_balance = "2000-01-01", 45.0, 45.0
+            with mock.patch.object(TD, "tg", lambda *a, **kw: None), \
+                 mock.patch.object(TD, "heartbeat", lambda *a, **kw: None):
+                TD.adopt_now(b, cfg, ex, LOG, ())
+                self.assertEqual((k.start_equity, k.peak_balance), (45.0, 45.0))
+                ex.fetch_balance_usdt = lambda: 44.0
+                TD.adopt_now(b, cfg, ex, LOG, ())
+            self.assertEqual((k.start_equity, k.day), (44.0, utc_day()))
 
 
 # ============================================================================ B-095

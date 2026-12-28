@@ -124,7 +124,8 @@ class TestVongQuet(unittest.TestCase):
     """Chay `turbo_round` THAT (ke ca `_fetch_one`, bang diem, gia dat lenh) tren san gia lap."""
 
     def run_round(self, *, alpha=-.6, slope=-.0004, cfg_over=None, pairs=(A, B), cached=True, demo_price=None,
-                  feature="r24", klines=None, ohlcv=None, funding=0.0, fill=None, held=None):
+                  feature="r24", klines=None, ohlcv=None, funding=0.0, fill=None, held=None,
+                  so_du=1000.0, equity_known=True):
         self.entered, self.rows, self.stops, self.demo_calls = [], [], [], []
         ks = {s: series(slope, seed=i + 1) for i, s in enumerate(pairs)}
         ks[BTC] = series(slope, seed=9)
@@ -144,7 +145,7 @@ class TestVongQuet(unittest.TestCase):
         ex = SimpleNamespace(
             testnet=True, last_error="", fetch_ohlcv=demo, fetch_positions=lambda *a: [],
             _client=SimpleNamespace(fetch_balance=lambda: {"info": {"totalWalletBalance": 1000, "totalInitialMargin": 0}}),
-            fetch_balance_usdt=lambda: 1000.0, quantize_qty=lambda s, q: int(q * 1e6) / 1e6, set_leverage=lambda *a: None,
+            fetch_balance_usdt=lambda: so_du, quantize_qty=lambda s, q: int(q * 1e6) / 1e6, set_leverage=lambda *a: None,
             set_margin_mode=lambda *a: True, position_qty=lambda *a, **k: 0.0, foreign_activity=lambda s: "",
             stop_tp_orders=lambda *a, **k: self.stops.append(a) or {},
             last_price=lambda s: (demo_price or {}).get(s, float(ks[s]["close"][-1])),
@@ -165,7 +166,7 @@ class TestVongQuet(unittest.TestCase):
         for k, v in {**over, **(cfg_over or {})}.items():
             object.__setattr__(cfg, k, v)
         from trade_mgmt import new_trade
-        bot = SimpleNamespace(cfg=cfg, exchange=ex, balance=1000.0, equity=1000.0, managed={},
+        bot = SimpleNamespace(cfg=cfg, exchange=ex, balance=1000.0, equity=1000.0, equity_known=equity_known, managed={},
                               portfolio=SimpleNamespace(positions=dict(held or {})),
                               sentiment=SimpleNamespace(get=lambda *_a: SimpleNamespace(
                                   score=0.0, urgent_bearish=0, headlines=[], n_articles=0, ts=None)))
@@ -184,6 +185,17 @@ class TestVongQuet(unittest.TestCase):
             res = TD.turbo_round(bot)
         self.bot = bot
         return {r["symbol"]: r for r in res}
+
+    # --- (28/12, B-117) von that
+    def test_chua_doc_duoc_von_that_lan_nao_thi_khong_mo_lenh(self):
+        """Bot vua bat len, san khong tra so du: `balance` van la BALANCE_USDT => co lenh sai voi vi that."""
+        res = self.run_round(so_du=None, equity_known=False)
+        self.assertEqual(self.entered, [])
+        self.assertEqual(res["-"]["status"], "SKIP_DATA")
+
+    def test_da_biet_von_that_thi_mot_lan_doc_hong_khong_chan_lenh(self):
+        self.run_round(so_du=None, equity_known=True)
+        self.assertEqual(self.entered, [(A, "SHORT"), (B, "SHORT")])
 
     # --- bang diem
     def test_bang_diem_dong_y_thi_vao_va_ghi_nhat_ky(self):

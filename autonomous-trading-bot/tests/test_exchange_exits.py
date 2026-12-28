@@ -527,6 +527,24 @@ class TestCaVongLapChinh(_Base):
         ks = self.chay_main()
         self.assertEqual((ks.consec_losses, len(self.closes())), (0, 1))
 
+    def test_bi_ngat_thi_mot_gio_sau_tu_go_va_giao_dich_lai(self):
+        """(28/12, B-115) Ca chuoi that: khoi dong khi dang ngat -> cho du gio -> go -> quet lai."""
+        self.cfg = dataclasses.replace(self.cfg, kill_auto_reset_hours=1.0)
+        b, ngat = self.bot(), self.now
+        b.kill.trip("5 consecutive losses (test)")
+        self.luu(self.cfg.risk_state_path, b.kill)
+        ks = self.chay_main(vong=3)
+        self.assertEqual((ks.tripped, ks.auto_reset_count, ks.start_equity), (False, 1, 5000.0))
+        self.assertEqual(len(self.mo_moi), 3)
+        self.assertGreaterEqual(self.mo_moi[0] - ngat, 3600.0)
+
+    def test_luc_bat_len_khong_doc_duoc_von_thi_vong_chinh_dat_moc(self):
+        """(28/12, B-117) Moc lo ngay = von that (5000), khong phai BALANCE_USDT; co lenh van bi tran 1000."""
+        doc = iter([None])
+        self.san.fetch_balance_usdt = lambda: next(doc, 5000.0)
+        self.assertEqual(self.chay_main().start_equity, 5000.0)
+        self.assertEqual((self.b.equity, self.b.balance), (5000.0, 1000.0))
+
     def test_reset_khi_dang_chi_theo_doi_thi_khong_dem_lenh_cu(self):
         self.bot_tat_giua_chung(consec=1, trip="daily loss")
         RC._save_state({})                                           # lan nay reconcile duoc chay

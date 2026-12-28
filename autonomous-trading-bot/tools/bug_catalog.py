@@ -1393,6 +1393,7 @@ CLASSES = [
         "tests": ["test_p0_safety.py::TestMonitorOnly::test_testnet_tu_go_khi_qua_han",
                   "test_p0_safety.py::TestMonitorOnly::test_testnet_chua_het_han_thi_van_ngung",
                   "test_p0_safety.py::TestMonitorOnly::test_live_khong_bao_gio_tu_go_theo_gio",
+                  "test_exchange_exits.py::TestCaVongLapChinh::test_bi_ngat_thi_mot_gio_sau_tu_go_va_giao_dich_lai",
                   "test_auto_live_ops.py::TestAutoResumeLiveWhenReady::test_testnet_vua_tu_go_thi_chua_mo_live"],
     },
     {
@@ -1403,6 +1404,19 @@ CLASSES = [
         "files": ["tools/auto_live_ops.py", "tests/test_auto_live_ops.py"],
         "tests": ["test_auto_live_ops.py::TestAutoResumeLiveWhenReady::test_ngat_lai_trong_ngay_thi_doi_sang_ngay_moi",
                   "test_auto_live_ops.py::TestAutoResumeLiveWhenReady::test_khong_ro_luc_ngat_thi_khong_tu_mo"],
+    },
+    {
+        "code": "B-117", "kind": "rui-ro", "seen": "28/12/2026",
+        "title": "Sàn không trả số dư thì `BALANCE_USDT` bị dùng làm mốc lỗ ngày và cỡ lệnh",
+        "symptom": "`TradingBot` khởi tạo `equity`/`balance` bằng số cấu hình (1000). Lần đọc vốn đầu tiên hỏng thì `adopt_now` và lúc gỡ kill-switch vẫn lấy số đó làm mốc lỗ ngày: TESTNET (vốn ~4.700) bị ngắt lại khi mới lỗ 1,5%, LIVE (~45) có trần lỗ ngày 60 USDT nên coi như không có trần. `turbo_round` cũng tính cỡ lệnh theo 1000. Tìm ra khi diễn tập, chưa thấy xảy ra thật. Khoảng 1% số kỳ đồng bộ có cả 5 lần đọc số dư đều hỏng (TESTNET 37/3.455, LIVE 38/3.374)",
+        "guard": "Mọi lần đọc vốn của `turbo_demo.py` đi qua `sync_equity`, chỉ khi đọc được mới đặt `equity_known`. Chưa biết vốn thật thì giữ mốc cũ và không mở lệnh mới (`SKIP_DATA`), vòng sau đọc lại",
+        "files": ["turbo_demo.py", "bot.py", "tests/test_risk_boundaries_b093.py", "tests/test_signal_source.py", "tests/test_exchange_exits.py"],
+        "tests": ["test_risk_boundaries_b093.py::TestAdoptKhongDocDuocVon::test_sang_ngay_moi_ma_khong_doc_duoc_thi_doi_lan_doc_sau",
+                  "test_risk_boundaries_b093.py::TestMonitorOnlyReset::test_san_khong_tra_so_du_thi_giu_moc_cu",
+                  "test_risk_boundaries_b093.py::TestMonitorOnlyReset::test_san_khong_tra_so_du_va_chua_co_moc_thi_lan_doc_sau_dat_moc",
+                  "test_signal_source.py::TestVongQuet::test_chua_doc_duoc_von_that_lan_nao_thi_khong_mo_lenh",
+                  "test_signal_source.py::TestVongQuet::test_da_biet_von_that_thi_mot_lan_doc_hong_khong_chan_lenh",
+                  "test_exchange_exits.py::TestCaVongLapChinh::test_luc_bat_len_khong_doc_duoc_von_thi_vong_chinh_dat_moc"],
     },
 ]
 

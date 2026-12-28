@@ -43,6 +43,8 @@ class TradingBot:
         # P0-6: `balance` = tran size (BALANCE_USDT), `equity` = tai san THAT tren san.
         # DD/kill-switch PHAI dung `equity`, neu dung `balance` thi tran lo sai hoan toan.
         self.equity = self.cfg.balance_usdt
+        # (28/12, B-117) False = hai so tren van la so cau hinh, chua doc duoc von that lan nao.
+        self.equity_known = bool(self.cfg.dry_run)
         self.managed: dict[str, ManagedTrade] = {}  # sym -> trang thai partial/BE/trail
         self.last_exits: dict[str, dict] = {}  # sym -> {reason, r, won, pnl} cho journal/learner
         # (20/10) B-024: sym -> so lan LIEN TIEP khong dong duoc vi the bui (het nguong ⇒ bo quan ly)

@@ -1144,6 +1144,13 @@ def turbo_round(bot: TradingBot) -> list[dict]:
     live_bal = bal_now
     if live_bal is not None and live_bal > 0:
         bot.balance = min(cfg.balance_usdt, live_bal) / 1.0
+    elif not bot.equity_known:
+        # (28/12, B-117) Vua bat len, chua doc duoc von that lan nao: `bot.balance` dang la
+        # BALANCE_USDT (1000) => vi LIVE ~45 USDT se vao lenh to gap ~22 lan.
+        _why = "chua doc duoc von that tren san"
+        log.warning("BO QUA vong quet: %s -> khong mo lenh moi", _why)
+        return [{"symbol": "-", "status": "SKIP_DATA", "reason": _why,
+                 "reason_code": RC.code_for_status("SKIP_DATA")}]
     # BTC regime 1 lan/vong (cache 60s) — 4 cap dung chung, KHONG fetch lai 4 lan
     regime_b = 0.0
     try:
@@ -1717,6 +1724,27 @@ def _kill_cleared(path: str) -> bool:
     return not bool(d.get("tripped", False))
 
 
+def sync_equity(bot, cfg, ex) -> bool:
+    """Doc VON THAT tren san vao `bot.equity` + `bot.balance`. True = doc duoc.
+
+    (28/12, B-117) San khong tra so du o ~1% so lan doc. Truoc day `equity` luc do van la
+    BALANCE_USDT ma bi dung lam moc lo ngay: TESTNET 1000 thay vi ~4700 (ngat lai khi moi lo
+    1,5%), LIVE 1000 thay vi ~45 (tran lo ngay thanh 60 USDT = khong con tac dung).
+    """
+    try:
+        eq = float(ex.fetch_balance_usdt() or 0.0)
+    except Exception as e:  # noqa: BLE001
+        log.warning("doc so du loi: %s", str(e)[:120])
+        eq = 0.0
+    if eq > 0:
+        bot.equity = eq
+        bot.balance = min(cfg.balance_usdt, eq)
+        bot.equity_known = True
+    elif not cfg.dry_run:
+        log.warning("KHONG doc duoc so du tren san -> giu so cu, vong sau doc lai")
+    return eq > 0
+
+
 def adopt_now(bot, cfg, ex, log, syms) -> dict:
     """ADOPT vi the THAT tren san: nap state + arm lai SL/TP + dong bo equity.
 
@@ -1782,12 +1810,9 @@ def adopt_now(bot, cfg, ex, log, syms) -> dict:
             tg(cfg, (f"[KHOI DONG LAI] adopt={rep['adopted']} armed={rep['armed']} "
                      f"khong-SL-tren-san={rep['unarmed']} "
                      f"chua-bao-ve={rep['unmanaged']} state-nap={n_state}"))
-        _eq = ex.fetch_balance_usdt()
-        if _eq and _eq > 0:
-            bot.equity = float(_eq)
-            bot.balance = min(cfg.balance_usdt, bot.equity)
-        bot.kill.note_equity(bot.equity or cfg.balance_usdt,
-                             mode=("demo" if cfg.testnet else "live"))
+        sync_equity(bot, cfg, ex)
+        if bot.equity_known:            # B-117: chua biet von that thi de vong lap chinh dat moc
+            bot.kill.note_equity(bot.equity, mode=("demo" if cfg.testnet else "live"))
         ms_save(cfg.managed_state_path, bot)
         save_risk_state(cfg.risk_state_path, bot.kill)
         return rep
@@ -2009,15 +2034,9 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
                 # (B-093) `risk.py --reset` xoa file -> load_state khong doi gi => bo dem cu
                 # (consec_losses/errors/bot_daily_pnl) va moc DD cu van o RAM, trip lai ngay.
                 if not cfg.dry_run:
-                    try:
-                        _eq = ex.fetch_balance_usdt()
-                        if _eq and float(_eq) > 0:
-                            bot.equity = float(_eq)
-                            bot.balance = min(cfg.balance_usdt, bot.equity)
-                    except Exception as e:  # noqa: BLE001
-                        log.warning("MONITOR-ONLY: khong doc duoc equity de re-baseline: %s",
-                                    str(e)[:120])
-                bot.kill.clear_after_reset(float(bot.equity or bot.balance or 0.0))
+                    sync_equity(bot, cfg, ex)
+                # B-117: chua biet von that -> 0 = giu moc cu
+                bot.kill.clear_after_reset(float(bot.equity) if bot.equity_known else 0.0)
             else:
                 # file con (sua tay `tripped=false`) -> doc lai state, GIU bo dem
                 load_risk_state(cfg.risk_state_path, bot.kill,
@@ -2171,13 +2190,10 @@ def main() -> None:
             break
         # 0) P0-6: dong bo EQUITY THAT (moc DD) — TACH khoi `balance` (chi la tran size
         # cua demo). Gop 2 thu se lam DD sai: balance 1000 vs equity that 4974 -> trip sai.
-        _eq = bot.exchange.fetch_balance_usdt()
-        if _eq and _eq > 0:
-            bot.equity = float(_eq)
+        if sync_equity(bot, cfg, bot.exchange):
             if bot.kill.note_equity(bot.equity, mode=("demo" if cfg.testnet else "live")):
                 log.info("NGAY MOI (UTC %s): moc DD = %.2f USDT", bot.kill.day,
                          bot.kill.start_equity)
-            bot.balance = min(cfg.balance_usdt, bot.equity)
         if _late:                      # (B-092) sau `note_equity` (da sang ngay), TRUOC khi mo lenh
             _late = count_recovered(bot, cfg, log, _late)
         # 1) monitor + ghi so khi dong + kiem kill-switch (dung chung voi monitor-only)

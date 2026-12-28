@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 28/12/2026 13:59:14 · commit `7c75dc32`
+- **Cập nhật**: 28/12/2026 14:29:15 · commit `c525664d`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `1836` · round `57` · nhịp tim cách đây 156.2s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 5000.96 USDT
+- **Bot**: pid `1836` · round `67` · nhịp tim cách đây 77.0s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 5012.0 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3194 lệnh đóng, WR 47.34%, E(R) 0.1959, PnL -2259.61$)
@@ -15,11 +15,11 @@
 |---|---|---|---|---|---|---|
 | 7 ngày | 11 | 36.36 | 0.233 | 0.257 | -0.5134 | -20.29 |
 | 14 ngày | 16 | 37.5 | 0.381 | 0.412 | -0.3973 | -22.61 |
-| 30 ngày | 63 | 55.56 | 1.4 | 1.167 | 0.1375 | 13.69 |
+| 30 ngày | 62 | 54.84 | 1.331 | 1.094 | 0.1155 | 7.69 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.233 < 1.2; PF($) cua so 7 ngay = 0.257 < 1.1; PF(R) cua so 14 ngay = 0.381 < 1.2; PF($) cua so 14 ngay = 0.412 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.150 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.091 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.233 < 1.2; PF($) cua so 7 ngay = 0.257 < 1.1; PF(R) cua so 14 ngay = 0.381 < 1.2; PF($) cua so 14 ngay = 0.412 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.075 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.013 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -45,8 +45,8 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 |---|---|---|---|---|---|---|---|---|
 | ADA/USDT:USDT | LONG | 259.0 | 0.1334 | 0.116798 | 0.163004 | False | False | 0.036 |
 | ALGO/USDT:USDT | LONG | 554.1 | 0.10818 | 0.100962 | 0.122616 | False | False | 0.815 |
-| LAB/USDT:USDT | SHORT | 3153.7 | 0.02117 | 0.022385 | 0.018769 | False | False | 0.14 |
-| PENDLE/USDT:USDT | SHORT | 95.0 | 0.9427 | 0.984398 | 0.859304 | False | False | 0.491 |
+| LAB/USDT:USDT | SHORT | 3153.7 | 0.02117 | 0.022385 | 0.018769 | False | False | 0.201 |
+| PENDLE/USDT:USDT | SHORT | 95.0 | 0.9427 | 0.984398 | 0.859304 | False | False | 0.871 |
 
 ---
 

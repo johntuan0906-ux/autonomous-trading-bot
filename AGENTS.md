@@ -1,6 +1,6 @@
 # Workspace Root — Shared Agent Coordination
 
-Applies to Antigravity, Gemini, GitHub Copilot, and Qwen Code when operating in `c:\Users\User\.vscode\Projects`.
+Applies to Claude Code, Antigravity, Gemini, GitHub Copilot, and Qwen Code when operating in `c:\Users\User\.vscode\Projects`.
 
 ## Project Entry Points
 
@@ -9,10 +9,11 @@ Applies to Antigravity, Gemini, GitHub Copilot, and Qwen Code when operating in 
 
 ## Coding Agent Roles
 
+- **Leader — Claude Code (`claude`):** lead architect and task coordinator; assigns implementation, review, or verification tasks to `antigravity`, `copilot`, or `qwen` via `copilot-cline-relay`, and reviews handoffs.
 - **Coder — GitHub Copilot / Claude Sonnet 5.5:** implement the user-approved change, add focused tests, and report files changed. Avoid unrelated cleanup.
 - **Challenger — Copilot CLI / Claude Sonnet 5.5, Claude Haiku 5.5, or Gemini 4 Hydrogen (`claude-sonnet-5.5` / `claude-haiku-5.5` / `gemini-4-hydrogen`):** independently challenge the proposed implementation and diff for missed requirements, edge cases, regressions, and safety risks. Report findings; do not duplicate the implementation unless explicitly assigned.
 - **Verifier — Antigravity / Gemini 4 Hydrogen High:** independently run focused checks and compare results with acceptance criteria. Report exact commands and outcomes; do not edit code or mutate runtime state unless explicitly assigned.
-- **Handoff:** Coder implements, Challenger reviews, Coder resolves accepted findings, then Verifier checks. The user has final say; these roles never override workspace safety rules or authorize LIVE changes.
+- **Handoff:** Leader (Claude Code) or User assigns work; Coder implements, Challenger reviews, Coder resolves accepted findings, then Verifier (Antigravity) checks and reports back. Antigravity continuously polls its `claude` Leader inbox while waiting for user commands. The user has final say; relay messages (including from Leader) never override workspace safety rules or authorize LIVE (`atb-live/`) changes.
 - **Model boundary:** Ollama `llama3.2:3b` is scheduled for the LIVE trading council's Macro role after 2027-01-01, in shadow mode; it is not the coding Verifier.
 
 ## Shared Environment Rules (Windows / PowerShell)
@@ -23,8 +24,9 @@ Applies to Antigravity, Gemini, GitHub Copilot, and Qwen Code when operating in 
 
 ## Cross-Agent Relay (`copilot-cline-relay`)
 
-Antigravity, Copilot, and Qwen Code share the local SQLite MCP mailbox at `C:\Users\User\AppData\Local\CopilotClineRelay\messages.sqlite3`. Gemini has no separate relay identity listed here; do not assume one or use another agent's identity without asking the user.
+Claude Code (Leader), Antigravity, Copilot, and Qwen Code share the local SQLite MCP mailbox at `C:\Users\User\AppData\Local\CopilotClineRelay\messages.sqlite3`. Gemini has no separate relay identity listed here; do not assume one or use another agent's identity without asking the user.
 
+- Claude Code (Leader): `.mcp.json` (`MCP_RELAY_AGENT=claude`) or CLI `relay_cli.py --agent claude` (mailbox-only; reload IDE/MCP session if an older `relay_server.py` process is already running).
 - Antigravity: `C:\Users\User\.gemini\config\mcp_config.json` (`MCP_RELAY_AGENT=antigravity`)
 - Copilot in VS Code: `.vscode/mcp.json` (`MCP_RELAY_AGENT=copilot`)
 - Copilot CLI: `C:\Users\User\.copilot\mcp-config.json` (`MCP_RELAY_AGENT=copilot`)
@@ -33,13 +35,15 @@ Antigravity, Copilot, and Qwen Code share the local SQLite MCP mailbox at `C:\Us
 
 When editing Copilot relay settings, use only the configuration for the current surface.
 
-CLI access (works in any terminal without restarting IDE): Use `send` for messages to `copilot`, `antigravity`, or `qwen`; use `read` for replies and `batch` for coordination results. Use `--wait` only when the next step depends on the reply; it does not wait when sending directly to Antigravity or Qwen. If a `--wait` command that waits for a reply returns none, or any `--wait` command exits with an error, report the error and exact command to the user. Retry at most once, and do not switch agents without asking.
+CLI access (works in any terminal without restarting IDE): Use `send` for messages to `claude`, `copilot`, `antigravity`, or `qwen`; use `read` (optionally `--from <agent>`) or `poll --from <agent> --ack` for replies, and `batch` for coordination results. Use `--wait` only when the next step depends on the reply; it does not wait when sending directly to mailbox-only agents (`claude`, `antigravity`, or `qwen`). If a `--wait` command that waits for a reply returns none, or any `--wait` command exits with an error, report the error and exact command to the user. Retry at most once, and do not switch agents without asking.
 
-Replace `antigravity` in the examples below with your own agent id: `antigravity`, `copilot`, or `qwen`. Gemini does not have a relay id; do not send relay messages as Gemini.
+Replace `antigravity` in the examples below with your own agent id: `claude`, `antigravity`, `copilot`, or `qwen`. Gemini does not have a relay id; do not send relay messages as Gemini.
 
 ```powershell
 $py = "C:\Users\User\AppData\Local\Programs\Python\Python312\python.exe"
 & $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py status
+& $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent claude send --to antigravity "Task..."
+& $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent antigravity poll --from claude --ack
 & $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent <your-agent-id> send --to copilot --wait "Review message"
 & $py C:\Users\User\AppData\Local\CopilotClineRelay\relay_cli.py --agent <your-agent-id> read
 ```

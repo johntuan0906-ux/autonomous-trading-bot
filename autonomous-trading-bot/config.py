@@ -203,6 +203,7 @@ class Settings:
     tp_atr_mult: float = field(default_factory=lambda: _get_float("TP_ATR_MULT", 5.0))
     max_daily_loss_pct: float = field(default_factory=lambda: _get_float("MAX_DAILY_LOSS_PCT", 2.0))
     #: (22/10) Tu dong go kill-switch sau N gio (0 = tat, phai reset tay). Xem `risk.auto_reset`.
+    #: (28/12, B-115) Chi co tac dung tren TESTNET; LIVE luon coi la 0 (`bot.py`).
     kill_auto_reset_hours: float = field(
         default_factory=lambda: _get_float("KILL_AUTO_RESET_HOURS", 0.0))
     #: (23/12, B-095) DD ngay chi tinh PnL CUA BOT (dong + dang mo), khong tinh nap/rut/lenh tay.

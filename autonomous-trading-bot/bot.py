@@ -32,8 +32,10 @@ class TradingBot:
         self.kill = KillSwitch(self.cfg.max_daily_loss_pct, self.cfg.max_atr_pct,
                                self.cfg.max_consecutive_errors, self.cfg.balance_usdt)
         # (22/10) Cho phep TU GO kill-switch sau N gio (0 = tat) — chong "trip roi ket im".
+        # (28/12, B-115) CHI TESTNET: LIVE (tien that) khong bao gio tu go theo gio.
         self.kill.auto_reset_hours = float(
-            getattr(self.cfg, "kill_auto_reset_hours", 0.0) or 0.0)
+            getattr(self.cfg, "kill_auto_reset_hours", 0.0) or 0.0
+        ) if getattr(self.cfg, "testnet", False) else 0.0
         # (23/12, B-095) DD ngay theo PnL cua bot, khong theo bien dong vi/nap-rut.
         self.kill.bot_only_dd = bool(getattr(self.cfg, "kill_bot_only_dd", True))
         self.sentiment = SentimentCache(self.cfg.sentiment_cache_sec)

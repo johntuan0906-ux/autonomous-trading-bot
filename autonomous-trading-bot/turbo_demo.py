@@ -2001,8 +2001,11 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
         # (02/10) KIEM TRUOC KHI GHI: ban dau kiem SAU khi save_risk_state -> chinh vong lap
         # lai tao file tripped=true moi vong -> `risk.py --reset` (xoa file) khong bao gio
         # duoc phat hien (da gap that khi chay lai bot: reset roi bot van bao "van ngung").
-        if _kill_cleared(cfg.risk_state_path):
-            if not os.path.exists(cfg.risk_state_path):
+        # (28/12, B-115) `auto_reset` truoc day chi duoc goi trong `kill.check`, ma vong nay khong
+        # goi `check` => KILL_AUTO_RESET_HOURS khong bao gio co tac dung. Chi TESTNET, xem `bot.py`.
+        why, auto = bot.kill.reason, bot.kill.auto_reset()
+        if auto or _kill_cleared(cfg.risk_state_path):
+            if auto or not os.path.exists(cfg.risk_state_path):
                 # (B-093) `risk.py --reset` xoa file -> load_state khong doi gi => bo dem cu
                 # (consec_losses/errors/bot_daily_pnl) va moc DD cu van o RAM, trip lai ngay.
                 if not cfg.dry_run:
@@ -2022,8 +2025,12 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
                 bot.kill.tripped = False
                 bot.kill.reason = ""
                 bot.kill.trip_ts = 0.0
-            log.warning("KILL-SWITCH da duoc go -> quay lai trade binh thuong")
-            tg(cfg, "✅ kill-switch da duoc go -> bot quay lai trade binh thuong")
+            how = ""
+            if auto:
+                save_risk_state(cfg.risk_state_path, bot.kill)   # restart khong duoc thay "ngat" lai
+                how = f" TU DONG sau {bot.kill.auto_reset_hours:g} gio (ly do ngat: {why})"
+            log.warning("KILL-SWITCH da duoc go%s -> quay lai trade binh thuong", how)
+            tg(cfg, f"✅ kill-switch da duoc go{how} -> bot quay lai trade binh thuong")
             return True
         try:
             mng = manage_open_positions(bot, cfg, log)

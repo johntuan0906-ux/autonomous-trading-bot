@@ -276,6 +276,70 @@ class TestAutoResumeLiveWhenReady(unittest.TestCase):
             self.assertFalse(res2["resumed"])
             self.assertEqual(res2["blocked_by"], "gate1")
 
+    #: 28/12/2026 03:00 UTC
+    SANG = 1798426800.0
+
+    def _resume(self, tn, lv, now):
+        """Moi chot khac deu dat -> ket qua chi phu thuoc dieu dang thu."""
+        return ALO.auto_resume_live_when_ready(
+            self._ready_cfg(), tn, lv, now=now,
+            live_ready_fn=lambda _c: self._ready_rep(ok=True, n_bot=25),
+            live_guard_fn=lambda _c: {"ok": True},
+            btc_atr_fn=lambda *_: 0.01,
+            live_flat_fn=lambda _d: {"ok": True},
+            equity_health_fn=lambda _c: {"ok_n": 5, "tries": 5, "stable": True, "eq": 45.0},
+            resolve_ops_fn=lambda _d: [],
+            tg_fn=lambda _c, _m: True,
+        )
+
+    def _ngat(self, lv, trip_ts):
+        (lv / "logs" / "risk_state.json").write_text(
+            json.dumps({"tripped": True, "reason": "daily loss", "trip_ts": trip_ts}), encoding="utf-8")
+
+    def test_ngat_lai_trong_ngay_thi_doi_sang_ngay_moi(self):
+        """(28/12, B-116) Go trong cung ngay = moc lo ngay dat lai => MAX_DAILY_LOSS_PCT het tac dung:
+        truoc day LIVE lo 6%, bi ngat, 30 phut sau duoc go, lo tiep 6%..."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tn, lv = _make_pair(Path(tmp))
+            _seed_tn_lv(tn, lv)
+            self._sync_both(tn, lv)
+            self.assertTrue(self._resume(tn, lv, self.SANG)["resumed"], "ngat tu lau -> duoc mo")
+            for phut in (30, 60, 1200):              # van la ngay 28/12 theo UTC
+                now = self.SANG + phut * 60
+                self._ngat(lv, now - 60)
+                r = self._resume(tn, lv, now)
+                self.assertFalse(r["resumed"], "ngat lai trong ngay ma van mo sau %d phut" % phut)
+                self.assertEqual(r["blocked_by"], "gate1")
+                self.assertTrue((lv / "logs" / "risk_state.json").is_file())
+            r = self._resume(tn, lv, self.SANG + 22 * 3600)      # 29/12 01:00 UTC
+            self.assertTrue(r["resumed"], "sang ngay UTC moi -> duoc xet lai")
+
+    def test_khong_ro_luc_ngat_thi_khong_tu_mo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tn, lv = _make_pair(Path(tmp))
+            _seed_tn_lv(tn, lv)
+            self._sync_both(tn, lv)
+            for la in (None, 0, "hong"):
+                self._ngat(lv, la)
+                r = self._resume(tn, lv, self.SANG)
+                self.assertFalse(r["resumed"], "trip_ts=%r" % (la,))
+                self.assertEqual(r["blocked_by"], "gate1")
+
+    def test_testnet_vua_tu_go_thi_chua_mo_live(self):
+        """(28/12, B-115) TESTNET nay tu go kill-switch, nen `tripped: false` chua du de coi la sach."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tn, lv = _make_pair(Path(tmp))
+            _seed_tn_lv(tn, lv)
+            self._sync_both(tn, lv)
+            for gio, mo in ((1, False), (23, False), (25, True)):
+                (tn / "logs" / "risk_state.json").write_text(
+                    json.dumps({"tripped": False, "last_auto_reset": self.SANG - gio * 3600}),
+                    encoding="utf-8")
+                r = self._resume(tn, lv, self.SANG)
+                self.assertEqual(r["resumed"], mo, "TESTNET tu go cach day %d gio" % gio)
+                if not mo:
+                    self.assertEqual(r["blocked_by"], "gate2")
+
 
 if __name__ == "__main__":
     unittest.main()

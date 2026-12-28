@@ -1384,6 +1384,26 @@ CLASSES = [
                   "test_protect_trigger.py::TestNoiDay::test_khoi_dong_lai_thi_lenh_cu_duoc_thay_bang_lenh_theo_mark",
                   "test_protect_trigger.py::TestCongCuDatLai::test_testnet_theo_mark_live_theo_gia_khop"],
     },
+    {
+        "code": "B-115", "kind": "cau-hinh", "seen": "28/12/2026",
+        "title": "`KILL_AUTO_RESET_HOURS` đặt bao nhiêu giờ cũng không gỡ được kill-switch",
+        "symptom": "Kill-switch ngắt thì bot vào MONITOR-ONLY và ở đó mãi tới khi có người gỡ tay, dù `.env` đặt số giờ. `auto_reset` (có từ 22/10) chỉ được gọi trong `kill.check`, mà `monitor_only_loop` không gọi `check`; `auto_reset_count` trong `risk_state.json` của cả hai bot vẫn là 0",
+        "guard": "`monitor_only_loop` tự gọi `auto_reset`, mốc lại theo vốn thật, lưu `risk_state.json` ngay và báo Telegram. Chỉ TESTNET: `bot.py` coi số giờ của LIVE luôn là 0. TESTNET vừa tự gỡ trong 24 giờ thì chốt 2 của `auto_resume_live_when_ready` vẫn coi là chưa sạch",
+        "files": ["turbo_demo.py", "bot.py", "config.py", "tools/auto_live_ops.py", "tests/test_p0_safety.py", "tests/test_auto_live_ops.py"],
+        "tests": ["test_p0_safety.py::TestMonitorOnly::test_testnet_tu_go_khi_qua_han",
+                  "test_p0_safety.py::TestMonitorOnly::test_testnet_chua_het_han_thi_van_ngung",
+                  "test_p0_safety.py::TestMonitorOnly::test_live_khong_bao_gio_tu_go_theo_gio",
+                  "test_auto_live_ops.py::TestAutoResumeLiveWhenReady::test_testnet_vua_tu_go_thi_chua_mo_live"],
+    },
+    {
+        "code": "B-116", "kind": "rui-ro", "seen": "28/12/2026",
+        "title": "LIVE bị ngắt vì lỗ trong ngày lại được tự gỡ sau 30 phút, lặp nhiều lần trong ngày",
+        "symptom": "`auto_resume_live_when_ready` chỉ chặn mở lại cùng một `trip_ts`. Lần ngắt mới có `trip_ts` mới nên qua chốt 1, và mỗi lần gỡ `clear_after_reset` mốc lại vốn đầu ngày ⇒ `MAX_DAILY_LOSS_PCT` hết tác dụng vào những ngày đủ 7 chốt. Thử trong thư mục tạm: 4 lần ngắt cách nhau 30 phút đều được gỡ. Chưa xảy ra thật (tới 28/12 09:27 cả 18 lần chạy đều dừng ở chốt 2)",
+        "guard": "Chốt 1 chỉ cho mở khi ngày UTC của `trip_ts` nằm trước ngày UTC hiện tại; không đọc được `trip_ts` thì không mở",
+        "files": ["tools/auto_live_ops.py", "tests/test_auto_live_ops.py"],
+        "tests": ["test_auto_live_ops.py::TestAutoResumeLiveWhenReady::test_ngat_lai_trong_ngay_thi_doi_sang_ngay_moi",
+                  "test_auto_live_ops.py::TestAutoResumeLiveWhenReady::test_khong_ro_luc_ngat_thi_khong_tu_mo"],
+    },
 ]
 
 

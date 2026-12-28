@@ -1027,9 +1027,9 @@ class TestMonitorOnly(unittest.TestCase):
                    risk_state_path=os.path.join(tmp, "risk_state.json"),
                    managed_state_path=os.path.join(tmp, "managed_state.json"))
 
-    def _bot(self, ex):
+    def _bot(self, ex, **kw):
         from unittest import mock
-        bot = TradingBot(cfg(dry_run=False, sl_atr_mult=2.0, tp_atr_mult=5.0), exchange=ex)
+        bot = TradingBot(cfg(dry_run=False, sl_atr_mult=2.0, tp_atr_mult=5.0, **kw), exchange=ex)
         # Sentiment la goi MANG that (15 feed RSS + GDELT + CryptoPanic) -> PHAI stub, neu
         # khong 1 lan fetch co the treo ~160s (02/10: lam suite tuong nhu "hang"). Cung
         # nguyen nhan nay da duoc vá trong sentiment.fetch_rss (SENTIMENT_BUDGET_SEC).
@@ -1130,6 +1130,42 @@ class TestMonitorOnly(unittest.TestCase):
             td.time.sleep = real_sleep
         self.assertTrue(ok, "reset phai duoc phat hien du bot van dang tu ghi state")
         self.assertFalse(bot.kill.tripped)
+
+    def _bi_ngat_tu(self, gio, **kw):
+        """Chay MONITOR-ONLY voi kill-switch da ngat tu `gio` gio truoc, han tu go = 1 gio."""
+        ex = FakeExchange(balance=4800.0)
+        bot = self._bot(ex, kill_auto_reset_hours=1.0, **kw)
+        bot.kill.trip_ts = time.time() - gio * 3600
+        c = self._cfg(tempfile.mkdtemp())
+        save_state(c.risk_state_path, bot.kill)
+        ok = td.monitor_only_loop(bot, c, ex, logging.getLogger("test"), (self.SYM,),
+                                  sleep_sec=0, max_rounds=2)
+        self.assertEqual(ex.named("market_entry"), [])
+        return ok, bot, json.loads(Path(c.risk_state_path).read_text(encoding="utf-8"))
+
+    def test_testnet_tu_go_khi_qua_han(self):
+        """(28/12, B-115) `auto_reset` chi duoc goi trong `kill.check`, ma MONITOR-ONLY khong goi
+        `check` => KILL_AUTO_RESET_HOURS dat bao nhieu gio cung khong bao gio go."""
+        ok, bot, d = self._bi_ngat_tu(2.0, testnet=True)
+        self.assertTrue(ok, "qua han -> phai tu quay lai trade")
+        self.assertFalse(bot.kill.tripped)
+        self.assertFalse(d["tripped"], "file state phai ghi la da go, de restart khong ngat lai")
+        self.assertEqual(d["auto_reset_count"], 1)
+        self.assertGreater(d["last_auto_reset"], 0)
+        self.assertEqual(d["start_equity"], 4800.0, "moc lo ngay phai theo von that luc go")
+
+    def test_testnet_chua_het_han_thi_van_ngung(self):
+        ok, bot, d = self._bi_ngat_tu(0.5, testnet=True)
+        self.assertFalse(ok)
+        self.assertTrue(bot.kill.tripped)
+        self.assertTrue(d["tripped"])
+
+    def test_live_khong_bao_gio_tu_go_theo_gio(self):
+        """(28/12, B-115) Tien that: ke ca khi `.env` cua LIVE dat KILL_AUTO_RESET_HOURS > 0."""
+        ok, bot, d = self._bi_ngat_tu(100.0, testnet=False)
+        self.assertEqual(bot.kill.auto_reset_hours, 0.0)
+        self.assertFalse(ok)
+        self.assertTrue(d["tripped"])
 
 
 class TestSettingsFields(unittest.TestCase):

@@ -28,6 +28,7 @@ for _p in (str(ROOT), str(ROOT / "tools")):
 
 import atomic            # noqa: E402
 import hermes_guards as HG  # noqa: E402
+import risk              # noqa: E402
 
 ONLY_LIVE_FILES = frozenset({
     "tools/agent_workflow.py",
@@ -445,13 +446,22 @@ def auto_resume_live_when_ready(
         and trip_ts is not None
         and prev_marker.get("trip_ts") == trip_ts
     )
-    gates["gate1_armed_and_tripped"] = bool(armed and tripped and not already_same_trip)
+    # (28/12, B-116) Go trong CUNG ngay UTC = moc lo ngay dat lai => MAX_DAILY_LOSS_PCT het tac dung:
+    # LIVE lo 6%, bi ngat, 30 phut sau duoc go, lo tiep 6%... Khong ro luc ngat thi cung khong mo.
+    try:
+        trip_day = risk.utc_day(float(trip_ts)) if float(trip_ts or 0) > 0 else ""
+    except (TypeError, ValueError, OverflowError, OSError):
+        trip_day = ""
+    earlier_day = bool(trip_day) and trip_day < risk.utc_day(now_t)
+    gates["gate1_armed_and_tripped"] = bool(armed and tripped and not already_same_trip and earlier_day)
     if not armed:
         return {"ok": False, "resumed": False, "blocked_by": "gate1", "reason": "AUTO_RESUME_ATB_LIVE=false", "gates": gates}
     if not tripped:
         return {"ok": False, "resumed": False, "blocked_by": "gate1", "reason": "atb-live risk_state khong tripped", "gates": gates}
     if already_same_trip:
         return {"ok": False, "resumed": False, "blocked_by": "gate1", "reason": f"da auto-resume cho trip_ts={trip_ts}", "gates": gates}
+    if not earlier_day:
+        return {"ok": False, "resumed": False, "blocked_by": "gate1", "reason": f"LIVE bi ngat ngay {trip_day or '?'} (UTC) -> doi sang ngay UTC moi", "gates": gates}
 
     # Gate 2: TESTNET live_ready + strict_live_ready_status + live_guard + kill-switch sach
     if live_ready_fn is None:
@@ -466,13 +476,15 @@ def auto_resume_live_when_ready(
     else:
         rep_guard = live_guard_fn(cfg)
     tn_rs = _read_json_dict(tn / "logs" / "risk_state.json")
-    tn_ks_clean = not bool(tn_rs.get("tripped"))
+    # (28/12, B-115) TESTNET nay tu go kill-switch => vua tu go trong 24 gio van la CHUA sach.
+    tn_auto_age = now_t - float(tn_rs.get("last_auto_reset") or 0.0)
+    tn_ks_clean = not bool(tn_rs.get("tripped")) and tn_auto_age >= 86400.0
     g2_ok = bool(rep_ready.get("ok") and strict_rep.get("ok") and rep_guard.get("ok") and tn_ks_clean)
     gates["gate2_testnet_ready"] = g2_ok
     if not g2_ok:
         reasons = list(rep_ready.get("blockers") or []) + list(strict_rep.get("missing_samples") or []) + list(rep_guard.get("blockers") or [])
         if not tn_ks_clean:
-            reasons.append("TESTNET kill-switch dang tripped")
+            reasons.append("TESTNET kill-switch dang tripped hoac vua tu go trong 24 gio")
         return {
             "ok": False,
             "resumed": False,

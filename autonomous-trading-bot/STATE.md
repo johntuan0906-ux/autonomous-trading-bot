@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 28/12/2026 12:59:13 · commit `0ec7fb02`
+- **Cập nhật**: 28/12/2026 13:29:14 · commit `7282dceb`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `1836` · round `38` · nhịp tim cách đây 121.1s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4998.96 USDT
+- **Bot**: pid `1836` · round `48` · nhịp tim cách đây 42.4s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4998.54 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3194 lệnh đóng, WR 47.34%, E(R) 0.1959, PnL -2259.61$)
@@ -46,7 +46,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | ADA/USDT:USDT | LONG | 259.0 | 0.1334 | 0.116798 | 0.163004 | False | False | 0.036 |
 | ALGO/USDT:USDT | LONG | 554.1 | 0.10818 | 0.100962 | 0.122616 | False | False | 0.815 |
 | LAB/USDT:USDT | SHORT | 3153.7 | 0.02117 | 0.022385 | 0.018769 | False | False | 0.14 |
-| PENDLE/USDT:USDT | SHORT | 95.0 | 0.9427 | 0.984398 | 0.859304 | False | False | 0.373 |
+| PENDLE/USDT:USDT | SHORT | 95.0 | 0.9427 | 0.984398 | 0.859304 | False | False | 0.412 |
 
 ---
 

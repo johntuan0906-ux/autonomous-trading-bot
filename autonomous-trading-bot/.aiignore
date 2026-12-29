@@ -1,4 +1,4 @@
-# .aiignore — tương đương .clineignore cho các agent khác (xem .clineignore để biết lý do).
+# .aiignore — chặn AI agent QUÉT vào file rác/generated/vendor.
 openbrain-master/dist/
 openbrain-master/node_modules/
 openbrain-master/assets/

@@ -162,7 +162,8 @@ class TestVongQuet(unittest.TestCase):
                     min_alpha_score=0.05, min_notional_usdt=1.0, lessons_enforce=False, signal_candles="real",
                     signal_max_dev_pct=1.0, entry_scorecard="enforce", entry_scorecard_top_pct=20.0,
                     entry_scorecard_path=str(card(Path(tempfile.mkdtemp()) / "card.json", feature)),
-                    entries_pause_path=os.path.join(tempfile.mkdtemp(), "none.json"))
+                    entries_pause_path=os.path.join(tempfile.mkdtemp(), "none.json"),
+                    managed_state_path=os.path.join(tempfile.mkdtemp(), "managed_state.json"))
         for k, v in {**over, **(cfg_over or {})}.items():
             object.__setattr__(cfg, k, v)
         from trade_mgmt import new_trade

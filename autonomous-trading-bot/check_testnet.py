@@ -68,7 +68,7 @@ def main() -> int:
                 print("   ", p.get("symbol"), p.get("side"), p.get("contracts"))
         except Exception as e:
             print(f"[WARN] Khong doc duoc positions (co the chua co quyen futures): {e}")
-        print("\n=> San sang chay: python main.py --once  (voi DRY_RUN=false)")
+        print("\n=> San sang chay: python run_forever.py  (voi DRY_RUN=false)")
         return 0
     except Exception as e:
         print(f"\n[FAIL] Testnet auth that bai: {e}")

@@ -63,7 +63,7 @@ class Khach:
     def create_order(self, _sym, otype, _side, qty, params=None):
         self.lenh.append((otype, qty, dict(params or {})))
         if self.lan_dau_loi and len(self.lenh) == 1:
-            raise RuntimeError("binance -1106")
+            raise RuntimeError('binance {"code":-1106,"msg":"Parameter reduceonly sent when not required."}')
         return {"id": str(len(self.lenh))}
 
     def fetch_positions(self, _symbols=None):

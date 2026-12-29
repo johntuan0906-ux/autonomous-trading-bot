@@ -19,7 +19,7 @@ import time
 from managed_state import load_trade
 from portfolio import Position
 from risk import atr_levels
-from trade_mgmt import new_trade, record_protection, trade_result
+from trade_mgmt import dust_notional, new_trade, record_protection, trade_result
 
 #: (27/11, B-075) Duong vao THAT tren san lech duong vao KE HOACH bao nhieu (tuong doi)
 #: thi moi ghi lai `mt.entry`. Duoi nguong nay coi nhu trung (lam tron tick size).
@@ -122,6 +122,7 @@ EXIT_TOUCH_MARK_PCT = 0.005
 SEEN_MARGIN_SEC = 120.0    # bu lech dong ho may/san + thoi gian goi API
 FIRST_LOOK_SEC = 900.0     # lan soat dau tien sau khi khoi dong: nhin lai 15 phut
 FILL_WINDOW_SEC = 6.9 * 86400   # Binance chi tra userTrades trong cua so 7 ngay
+ABSENT_SEC = 600.0         # (B-119) vi the bien mat ma khong co lenh khop nao dong no: doi chung nay moi tin
 
 
 def exit_fill(ex, sym: str, direction: str, qty: float, seen: float) -> dict | None:
@@ -156,6 +157,36 @@ def exit_fill(ex, sym: str, direction: str, qty: float, seen: float) -> dict | N
     if got < qty * (1.0 - EXIT_QTY_TOL):
         return None
     return {"price": value / got, "ts": fills[-1]["ts"] / 1000.0, "qty": got}
+
+
+def exit_want(mt) -> float:
+    """Khoi luong san phai dong du. Bot chua chot phan nao -> DU khoi luong goc (`mt.qty` co the da bi
+    ADOPT ha xuong theo san sau mot lan SL khop do)."""
+    return float(mt.qty if mt.partial_done else max(mt.qty, mt.init_qty or 0.0))
+
+
+def unproven_gone(bot, ex, payload: dict, rows) -> list:
+    """(29/12, B-119) Cap co trong state ma lan doc nay KHONG thay, va cung khong co lenh khop nao dong no.
+
+    Do that TESTNET 29/12 09:58: san khong tra so du + vi the trong ~3 phut ⇒ bot quen 4 lenh dang mo, du
+    lich su khop (cung giay do van doc duoc) cho thay chua lenh nao bi dong. Bien mat lien tuc ABSENT_SEC
+    (san go niem yet, testnet lam lai tu dau) thi chap nhan, mien la so du van doc duoc: so du cung mat
+    la dich vu tai khoan dang hong, tin luc do la huy SL/TP cua vi the con mo.
+    """
+    live = {(p["symbol"], p["direction"]) for p in normalize(rows)}
+    seen, was, now = getattr(bot, "_seen_live", None) or {}, getattr(bot, "_absent", None) or {}, time.time()
+    bot._absent, out = {}, []
+    for sym, st in (payload.get("trades") or {}).items():
+        d = str(st.get("direction") or "").upper()
+        if (sym, d) in live or not st.get("prot_ids"):      # chua tung co SL/TP = lenh vao chua khop
+            continue
+        first = bot._absent[sym] = was.get(sym, now)
+        if now - first >= ABSENT_SEC and ex.fetch_balance_usdt() is not None:
+            continue
+        since = float(seen.get(sym) or payload.get("saved_ts") or now) - SEEN_MARGIN_SEC
+        if exit_fill(ex, sym, d, exit_want(load_trade(sym, st)), since) is None:
+            out.append(sym)
+    return out
 
 
 def exit_reason(mt, price: float, tol: float = EXIT_TOUCH_PCT) -> str:
@@ -210,10 +241,7 @@ def settle_vanished(bot, cfg, log) -> dict:
             mt = bot.managed.get(sym)
             if left is None or abs(float(left)) > 0 or mt is None:
                 continue
-            # Bot chua chot phan nao -> san phai dong DU khoi luong goc (`mt.qty` co the da bi
-            # ADOPT ha xuong theo san sau mot lan SL khop do).
-            want = float(mt.qty if mt.partial_done else max(mt.qty, mt.init_qty or 0.0))
-            fill = exit_fill(ex, sym, d, want, since - SEEN_MARGIN_SEC)
+            fill = exit_fill(ex, sym, d, exit_want(mt), since - SEEN_MARGIN_SEC)
             if fill is None:
                 log.warning("SAN DA DONG %s %s nhung chua doc duoc fill dong -> giu trong so "
                             "sach, thu lai vong sau", sym, d)
@@ -371,16 +399,33 @@ def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
     # (20/10) B-024: vi the bui "CHET" (notional < 5 USDT ⇒ san khong cho dong bang bat ky
     # lenh nao) da duoc bot BO QUAN LY ⇒ phai bo qua o day nua, neu khong moi vong adopt lai
     # keo no vao so sach ⇒ lap lai nghi thuc "dong that bai" mai mai (rac journal + re-arm).
+    # (28/12, B-119) CHI khi no van la bui: danh sach nay khong bao gio tu xoa, cap nam trong do ve sau
+    # co the co lenh MOI dang hoang (TESTNET: 5 cap ghi tu 03/12 van con trong danh sach quet) ⇒ bo
+    # qua theo ten cap la bo roi vi the that.
     dust_skip = load_dust_skip()
     if dust_skip:
-        ignore |= dust_skip
         rep["dust_skip"] = sorted(dust_skip)
-    for p in normalize(rows):
+    min_ntl = float(getattr(getattr(bot, "cfg", None), "min_notional_usdt", 0.0) or 0.0)
+    live = normalize(rows)
+    for p in live:
         sym, d, qty, entry = p["symbol"], p["direction"], p["qty"], p["entry"]
-        if _sym_in_ignore(sym, ignore):
+        if _sym_in_ignore(sym, ignore) or (
+                _sym_in_ignore(sym, dust_skip) and dust_notional(qty, entry, min_ntl)):
             getattr(getattr(bot, "portfolio", None), "positions", {}).pop(sym, None)
             getattr(bot, "managed", {}).pop(sym, None)
             rep["ignored"].append(sym)
+            continue
+        # (29/12, B-124) Chieu NGUOC voi lenh cua bot = vi the cua nguon khac. Truoc day bot gan SL/TP cua lenh
+        # cu cho no, huy cat lo cua ho roi dong luon.
+        mine = str(getattr(bot.portfolio.positions.get(sym), "direction", "")
+                   or ((managed or {}).get(sym) or {}).get("direction") or d).upper()
+        if mine != d:
+            rep["external"].append(sym)
+            if not any((q["symbol"], q["direction"]) == (sym, mine) for q in live):    # HEDGE: hai phia cung mo duoc
+                bot.portfolio.positions.pop(sym, None)
+                ids = getattr(bot.managed.pop(sym, None), "prot_ids", None) or {}
+                rep["stale"].append(sym)               # -> ghi bu CLOSE cua lenh cu tu fill san
+                ex.cancel_ids(sym, ids.values())
             continue
         if sym in bot.portfolio.positions:
             rep["skipped"].append(sym)
@@ -489,11 +534,9 @@ def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
     # Don state 'xac': symbol co state trong managed_state nhung KHONG con vi the nao
     # tren san (vi du XRP qty=0 sau khi chot so het). Neu de lai, ms_save giu mai ->
     # file phinh + `positions.py` bao nham la "bot dang quan ly".
+    # (29/12, B-119) Lam SAU khi don `portfolio`: vi the chua duoc san xac nhan la 0 thi giu CA ban ghi nay.
+    # Mat no la mat chien luoc + SL goc ⇒ vong ADOPT sau coi vi the la cua nguon khac.
     keep = set(rep["adopted"]) | set(rep["skipped"])
-    for sym in list(getattr(bot, "managed", {})):
-        if sym not in keep:
-            bot.managed.pop(sym, None)
-            rep["stale"].append(sym)
     # (09/10) Don CA `bot.portfolio`: state co the mang tu phien DEMO sang LIVE (hoac vi the
     # da dong khi bot khong chay) ⇒ portfolio giu symbol KHONG con tren san ⇒ moi vong sau
     # deu `SKIP_OPEN` ⇒ bot KHONG BAO GIO vao lenh (da gap that 09/10 16:59: SOL/XRP/AVAX
@@ -521,6 +564,12 @@ def adopt(bot, rows, *, atr_fn=None, managed=None, alert=None, skip_symbols=(),
                     rep.setdefault("cleaned", []).append(sym)
             except Exception as e:  # noqa: BLE001
                 rep["errors"].append(f"cleanup {sym}: {str(e)[:100]}")
+            rep["stale"].append(sym)
+        else:
+            keep.add(sym)
+    for sym in list(getattr(bot, "managed", {})):
+        if sym not in keep:
+            bot.managed.pop(sym, None)
             if sym not in rep["stale"]:
                 rep["stale"].append(sym)
     return rep

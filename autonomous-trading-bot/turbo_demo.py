@@ -28,7 +28,7 @@ from agents import (COUNCIL_ROLES, AgentLayer, council_decision,               #
                      review_payload, setup_payload)
 from config import Settings
 from derivatives import derivatives_guard, fetch_liquidations, fetch_oi_funding
-from exchange import BinanceFutures, classify_error
+from exchange import BinanceFutures, classify_error, order_rejected
 import entry_model
 from indicators import (liquidity_sweep, market_regime, mtf_trend, resample_ohlcv, retest_ok,
                         technical_score, to_epoch_ms, trend_quality_gate, vwap)
@@ -43,9 +43,9 @@ import scan_plan as SP
 from notify import fmt_close, fmt_kill, fmt_open, send as tg_send
 from managed_state import load as ms_load, load_into as ms_load_into
 from managed_state import save as ms_save
-from trade_mgmt import record_protection
+from trade_mgmt import new_trade, record_protection
 from portfolio import Position, can_add_risk, fit_to_cap, planned_risk_usd, risk_cap_base
-from position_sync import (ENTRY_RESYNC_PCT, adopt as adopt_positions, entry_fill,
+from position_sync import (ENTRY_RESYNC_PCT, adopt as adopt_positions, entry_fill, unproven_gone,
                            is_bot_state, normalize as normalize_positions, settle_vanished)
 import entries_gate
 import fee_edge
@@ -346,6 +346,26 @@ def protection_drift(prot: dict, sl: float, tp: float,
     return (abs(p_sl - sl) / sl > tol) or (abs(p_tp - tp) / tp > tol)
 
 
+def _position_gone(bot, sym: str, direction: str) -> bool:
+    """San xac nhan phia nay khong con vi the ⇒ KHONG dat, KHONG huy lenh bao ve nao nua.
+
+    (28/12, B-121) SL/TP vua khop: dat them la sinh lenh mo coi (do that TESTNET: 4 lan `-4509`). Bao de vong
+    chinh ghi CLOSE ngay.
+    (29/12, B-124) Nguon khac da vao NGUOC chieu cung cap: lenh dang treo la CUA HO. ADOPT don so sach ngay.
+    """
+    ex = bot.exchange
+    if not hasattr(ex, "position_qty"):
+        return False
+    left = ex.position_qty(sym, direction=direction)
+    if left == 0:
+        bot._exit_seen = True
+        return True
+    if left is None and (ex.position_qty(sym, direction="SHORT" if direction == "LONG" else "LONG") or 0) > 0:
+        bot._adopt_due = "cap %s tren san dang o chieu nguoc lai" % sym
+        return True
+    return False
+
+
 def _rearm_missing(bot, log, *, every_sec: float | None = None) -> list:
     """Doi soat bao ve SL/TP TREN SAN cho tung vi the va tu arm lai NGAY khi thieu.
 
@@ -397,6 +417,8 @@ def _rearm_missing(bot, log, *, every_sec: float | None = None) -> list:
                 # vi the bi SL cu chan hoac khong duoc keo ve hoa von.
                 if sl > 0 and tp > 0 and protection_drift(prot, sl, tp):
                     _PROT_TRY[sym] = now
+                    if _position_gone(bot, sym, pos.direction):
+                        continue
                     res = bot.exchange.stop_tp_orders(
                         sym, pos.direction, pos.qty, sl, tp,
                         cid_prefix="drift", cancel_first=True)
@@ -414,6 +436,8 @@ def _rearm_missing(bot, log, *, every_sec: float | None = None) -> list:
             if sl <= 0 or tp <= 0:
                 continue
             _PROT_TRY[sym] = now
+            if _position_gone(bot, sym, pos.direction):
+                continue
             # (23/11, B-072) VI THE "NUA BAO VE": con 1 chan tren san (vd co SL nhung mat TP).
             # Truoc day chi xu ly khi THIEU CA HAI ⇒ chan thieu nam lai vinh vien
             # (do that LIVE 23/11: SOL co dung 1 lenh bao ve). Nay dat DUNG chan thieu,
@@ -450,6 +474,10 @@ def _rearm_missing(bot, log, *, every_sec: float | None = None) -> list:
                               "SL/TP tren san; monitor mem dang bao ve, se thu lai sau ~%ds",
                               sym, int(PROTECT_BACKOFF_SEC))
         except Exception as e:  # noqa: BLE001
+            if "-2021" in str(e):
+                # (28/12, B-121) "Order would immediately trigger" = gia DA vuot moc SL/TP: viec can
+                # lam la DONG, khong phai doi vong sau dat lai (TESTNET 7 lan, LIVE 12 lan).
+                bot._stop_crossed = True
             _PROT_TRY[sym] = time.time()
             n = int(_PROT_FAIL.get(sym, 0)) + 1
             _PROT_FAIL[sym] = n
@@ -459,6 +487,30 @@ def _rearm_missing(bot, log, *, every_sec: float | None = None) -> list:
                             "monitor phan mem dang bao ve): %s",
                             sym, n, str(e)[:120])
     return done
+
+
+def guarded_sleep(bot, cfg, log, seconds: float, beat: dict | None = None) -> None:
+    """(28/12, B-121) Ngu giua hai vong, nhung cu PROTECT_CHECK_SEC lai soi SL/TP mot lan.
+
+    Truoc day PROTECT_CHECK_SEC=60 chi la gian nhip toi thieu: viec soi chi chay 1 lan/vong, nen
+    SL/TP mat ngay sau khi soi (nguon khac huy, SL chi khop mot phan) thi vi the tran 3-5 phut.
+    Day som de vong moi xu ly ngay khi: gia da vuot moc, san vua dong vi the, hoac lan doc vi the
+    truoc bi loi. `beat` = nhip tim cuoi vong, ghi lai nguyen ven de watchdog khong tuong bot treo.
+    """
+    left, step = float(seconds), max(5.0, float(PROTECT_CHECK_SEC))
+    bot._stop_crossed = bot._exit_seen = False
+    while True:
+        time.sleep(max(0.0, min(step, left)))
+        left -= step
+        if left <= 0 or getattr(bot, "_adopt_due", ""):
+            return
+        if not bot.portfolio.positions or api_ban_until() > time.time():
+            continue
+        heartbeat(beat)
+        for sym in _rearm_missing(bot, log, every_sec=0.9 * step):
+            tg(cfg, f"🔒 da dat lai SL/TP tren san cho {sym}")
+        if bot._stop_crossed or bot._exit_seen:
+            return
 
 
 def signal_klines(ex, cfg, sym: str) -> dict | None:
@@ -1091,6 +1143,132 @@ def agent_vote_review(cfg, sym: str, direction: str, r_multiple: float, won: boo
 _MARGIN_DONE: dict = {}   # (16/10) cap -> margin type da dat trong phien (tranh goi lai)
 
 
+ARM_TRIES = 3                      # so luot dat SL/TP cho lenh vua khop, cach nhau 1 giay
+NO_SL_PAUSE_SEC = 1800.0           # san khong nhan lenh cat lo -> nghi mo lenh moi 30 phut
+
+
+def entry_hold(bot) -> dict | None:
+    """(28/12, B-119/B-120) Ly do tam KHONG mo lenh moi; None = mo binh thuong."""
+    if getattr(bot, "_adopt_due", ""):
+        return {"symbol": "-", "status": "SKIP_DATA", "reason": bot._adopt_due}
+    left = float(getattr(bot, "_no_sl_until", 0.0) or 0.0) - time.time()
+    if left > 0:
+        return {"symbol": "-", "status": "PAUSED", "reason_code": "SL_TP_MISSING",
+                "reason": "san vua khong nhan lenh cat lo, nghi them %d phut" % (left // 60 + 1)}
+    return None
+
+
+def arm_new(bot, sym: str) -> bool | None:
+    """(28/12, B-120) Dat SL/TP cho vi the VUA khop; hong thi thu lai ngay, khong doi vong sau.
+
+    True = san dang giu lenh cat lo (thieu TP thi `_rearm_missing` dat bu) · False = CHAC CHAN khong
+    co lenh cat lo · None = khong doc duoc (vi the van trong so sach, phut sau soi lai).
+    """
+    ex, pos, mt = bot.exchange, bot.portfolio.positions[sym], bot.managed[sym]
+    _PROT_TRY.pop(sym, None)                  # dem loi cua vi the CU tren cap nay khong duoc lam cham
+    _PROT_FAIL.pop(sym, None)
+    legs, known = ("sl", "tp"), True
+    for i in range(ARM_TRIES):
+        if i:
+            time.sleep(1.0)
+        heartbeat({"phase": "arm", "symbol": sym})
+        if known:                             # khong doc duoc thi khong dat them: de trung lenh (B-071)
+            try:
+                record_protection(mt, ex.stop_tp_orders(sym, pos.direction, pos.qty, pos.sl, pos.tp,
+                                                        cancel_first=not i, legs=legs))
+                return True
+            except Exception as e:  # noqa: BLE001
+                log.warning("dat %s cho %s loi (luot %d/%d): %s", "+".join(legs).upper(), sym,
+                            i + 1, ARM_TRIES, str(e)[:160])
+        prot = ex.fetch_protection(sym) or {}
+        known = not prot.get("unknown")
+        legs = tuple(k for k in ("sl", "tp") if not prot.get(k))
+        if known and not legs:
+            return True
+    return None if not known else "sl" not in legs
+
+
+def open_protected(bot, cfg, sym: str, direction: str, qty: float, lv: dict, strat) -> dict:
+    """(28/12, B-120) Duong DUY NHAT mo lenh cua vong quet: ghi so -> gui lenh -> SL/TP ngay.
+
+    1. Vi the sap mo duoc ghi vao `managed_state.json` TRUOC khi gui lenh: bot bi tat giua chung thi
+       lan bat lai van nhan ra lenh cua minh. Truoc day file chi luu cuoi vong ⇒ vi the thanh "cua
+       nguon khac", khong ai dat SL/TP (ADOPT_EXTERNAL_POSITIONS=false).
+    2. Loi mang ma khong biet da khop chua: giu ban ghi + `_adopt_due` ⇒ doc lai san truoc khi mo
+       them; co vi the thi nhan voi dung SL/TP da tinh, khong co thi ban ghi tu bi xoa.
+    3. SL/TP dat ngay sau khi khop, truoc khi hoi gia khop, ghi nhat ky, Telegram va hoi dong AI.
+    """
+    ex = bot.exchange
+    pos = Position(sym, direction, lv["entry"], qty, lv["sl"], lv["tp"])
+    mt = new_trade(sym, direction, lv["entry"], qty, lv["sl"], lv["tp"])
+    mt.strategy = str(strat or "NONE")        # (19/11, B-060) song qua restart
+    bot.managed[sym] = mt
+    if not ms_save(cfg.managed_state_path, bot):
+        bot.managed.pop(sym, None)
+        return {"status": "ORDER_FAILED", "reason": "khong ghi duoc file state -> chua gui lenh"}
+    order, err = None, ""
+    try:
+        order = ex.market_entry(sym, direction, qty)
+    except Exception as e:  # noqa: BLE001
+        err = str(e)[:200] or type(e).__name__
+        if order_rejected(e):                 # chac chan khong vao: co vi the thi la cua nguon khac
+            bot.managed.pop(sym, None)
+            ms_save(cfg.managed_state_path, bot)
+            return {"status": "ORDER_FAILED", "reason": err}
+        # P0-4: loi mang co the xay ra SAU khi san da khop -> kiem tra vi the THAT.
+        # Neu khong kiem tra, vong sau bot se mo them 1 lenh nua = gap doi risk va
+        # vi the "mo ho" khong ai quan ly.
+        landed = ex.position_qty(sym, direction=direction)
+        if not landed:
+            bot._adopt_due = "chua ro lenh vao %s da khop chua" % sym
+            log.error("LENH VAO %s KHONG RO ket qua (%s) -> doc lai vi the tren san truoc khi "
+                      "mo them lenh", sym, err[:120])
+            return {"status": "ORDER_FAILED", "reason": err}
+        pos.qty = mt.qty = mt.init_qty = float(landed)
+        log.warning("TURBO OPEN %s %s bao loi nhung vi the DA mo qty=%s -> "
+                    "ghi nhan (recovered)", direction, sym, landed)
+    # Bypass MAX_POSITIONS: ghi thang vao portfolio (van cam trung symbol)
+    bot.portfolio.positions[sym] = pos
+    armed = arm_new(bot, sym)
+    # (27/11, B-075) Gia vao THAT (khop trung binh) thay cho gia KE HOACH: moi moc
+    # R/BE/partial va cot `entry` trong journal lay tu day. Truoc day plan price bi
+    # lech so voi san (MOG 0.07926 vs 0.07963) ⇒ R sai theo. San khong tra
+    # `average` ⇒ (24/12, B-106) hoi lai dung lenh do; van khong co thi giu gia ke hoach.
+    fill = entry_fill(ex, sym, order)
+    if fill > 0:
+        lv = {**lv, "entry": float(fill)}
+        pos.entry = mt.entry = lv["entry"]
+    else:
+        log.warning("GIA KHOP %s: san khong tra gia, nhat ky ghi gia ke hoach %s", sym, lv["entry"])
+    ms_save(cfg.managed_state_path, bot)      # gia khop + clientOrderId cua lenh bao ve
+    return {"status": "OPENED", "qty": pos.qty, "lv": lv, "order": order, "armed": armed,
+            "recovered": bool(err), "reason": err}
+
+
+def close_unprotected(bot, cfg, sym: str) -> dict:
+    """(28/12, B-120) San KHONG nhan lenh cat lo cho vi the vua mo ⇒ dong ngay, nghi mo lenh moi.
+
+    Giu lai thi vi the chi co bot canh bang phan mem (3-5 phut/lan, bot tat la het). Mo tiep cap
+    khac cung vo ich: loi nay la cua san/tai khoan, khong rieng cap nao.
+    """
+    mt = bot.managed[sym]
+    bot._no_sl_until = time.time() + NO_SL_PAUSE_SEC
+    _last_close[sym] = time.time()
+    _pending_feats.pop(sym, None)
+    try:
+        px = bot._guard_price(sym)
+    except Exception:  # noqa: BLE001
+        px = mt.entry
+    bot._record_exit(sym, mt, px, "NO_SL")
+    ms_save(cfg.managed_state_path, bot)
+    why = ("san khong nhan lenh cat lo cho %s: %s, ngung mo lenh moi %d phut"
+           % (sym, "CHUA dong duoc, bot tiep tuc canh va thu lai" if sym in bot.portfolio.positions
+              else "da dong lenh ngay", NO_SL_PAUSE_SEC // 60))
+    log.error("KHONG CO SL: %s", why)
+    tg(cfg, "[CANH BAO] " + why)
+    return {"symbol": sym, "status": "NO_SL", "reason": why, "reason_code": "SL_TP_MISSING"}
+
+
 def turbo_round(bot: TradingBot) -> list[dict]:
     """Moi cap chua co vi the -> tu danh gia doc lap -> mo lenh neu dat alpha."""
     cfg = bot.cfg
@@ -1102,6 +1280,11 @@ def turbo_round(bot: TradingBot) -> list[dict]:
         heartbeat({"phase": "entries_paused", "reason": _why[:120]})
         return [{"symbol": "-", "status": "PAUSED", "reason": _why,
                  "reason_code": RC.code_for_status("PAUSED")}]
+    _hold = entry_hold(bot)
+    if _hold:
+        log.warning("CHUA mo lenh moi: %s", _hold["reason"])
+        heartbeat({"phase": "entries_held", "reason": _hold["reason"]})
+        return [{"reason_code": RC.code_for_status(_hold["status"]), **_hold}]
     # (19/11, B-068) Do tre truoc khi quet: ngay sau restart hoac ngay sau khi ban IP het
     # han, tai trong weight cua cua so 1 phut dang sat tran ⇒ quet ngay = cham `-1003`
     # (do that: 11:18 -> 11:59 -> 20:30). `SCAN_WARMUP_SEC` (0 = khong cho).
@@ -1459,6 +1642,8 @@ def turbo_round(bot: TradingBot) -> list[dict]:
             continue
         try:
             lv = atr_levels(_px, t["atr"], direction, cfg.sl_atr_mult, cfg.tp_atr_mult)
+            if min(lv["sl"], lv["tp"]) <= 0:      # (29/12, B-120) san khong nhan ⇒ thieu SL/TP mai
+                raise ValueError("moc SL/TP <= 0")
         except Exception as e:  # noqa: BLE001
             results.append({"symbol": sym, "status": "SKIP_DATA",
                             "reason": "atr_levels loi: %s" % str(e)[:90]})
@@ -1595,24 +1780,22 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                     log.warning("MARGIN %s: KHONG doi duoc sang %s (cap con vi the/lenh cho?)"
                                 " -> tiep tuc voi che do hien tai", sym, _mode)
             bot.exchange.set_leverage(sym, cfg.leverage)
-            entry_res = bot.exchange.market_entry(sym, direction, qty)
-            # (27/11, B-075) Gia vao THAT (khop trung binh) thay cho gia KE HOACH: moi moc
-            # R/BE/partial va cot `entry` trong journal lay tu day. Truoc day plan price bi
-            # lech so voi san (MOG 0.07926 vs 0.07963) ⇒ R sai theo. San khong tra
-            # `average` ⇒ (24/12, B-106) hoi lai dung lenh do; van khong co thi giu gia ke hoach.
-            _fill = entry_fill(bot.exchange, sym, entry_res)
-            if _fill > 0:
-                lv = dict(lv)
-                lv["entry"] = float(_fill)
-            else:
-                log.warning("GIA KHOP %s: san khong tra gia, nhat ky ghi gia ke hoach %s", sym, lv["entry"])
-            # Bypass MAX_POSITIONS: ghi thang vao portfolio (van cam trung symbol)
-            bot.portfolio.positions[sym] = Position(sym, direction, lv["entry"], qty,
-                                                    lv["sl"], lv["tp"])
-            # (02/10) managed tao ngay tu luc mo -> co initial_sl/init_qty dung va ghi
-            # duoc clientOrderId cua lenh bao ve vao state (doi soat moi vong).
-            _mng = bot._managed_for(sym, bot.portfolio.positions[sym])
-            _mng.strategy = str(strat or "NONE")  # (19/11, B-060) song qua restart
+            _op = open_protected(bot, cfg, sym, direction, qty, lv, strat)
+        except Exception as e:  # noqa: BLE001
+            _op = {"status": "ORDER_FAILED", "reason": str(e)[:200]}
+        if _op["status"] != "OPENED":
+            results.append({"symbol": sym, "status": "ORDER_FAILED",
+                            "reason": _op["reason"], "decision_id": _did})
+            if getattr(bot, "_adopt_due", ""):
+                break                 # chua ro lenh nay da vao chua -> khong mo them
+            continue
+        qty, lv, entry_res = _op["qty"], _op["lv"], _op["order"]
+        oid = entry_res.get("id") if isinstance(entry_res, dict) else None
+        _done = {"symbol": sym, "status": "OPENED", "direction": direction,
+                 "qty": qty, "alpha": alpha, "orderId": oid}
+        if _op["recovered"]:
+            _done.update(recovered=True, decision_id=_did, reason=_op["reason"])
+        try:
             _pending_feats[sym] = {"feats": feats, "direction": direction,
                                    "strategy": strat, "entry": lv["entry"],
                                    "sl": lv["sl"], "tp": lv["tp"],
@@ -1647,57 +1830,22 @@ def turbo_round(bot: TradingBot) -> list[dict]:
                      "risk=%.2f$ (%.2f%% cua size_base)", direction,
                      sym, qty, lv["sl"], lv["tp"], alpha, strat, flag,
                      size_base, risk_usdt, float(cfg.risk_per_trade_pct))
-            oid = entry_res.get("id") if isinstance(entry_res, dict) else None
-            tg(cfg, fmt_open(sym, direction, qty, lv["entry"], lv["sl"], lv["tp"],
-                             alpha, oid, flag))
-            results.append({"symbol": sym, "status": "OPENED", "direction": direction,
-                            "qty": qty, "alpha": alpha, "orderId": oid})
-            # Phase 1: agent CHI CO VAN — ghi y kien macro/critic vao journal.
-            agent_vote_setup(cfg, sym, direction, alpha, strat, t, senti,
-                             str(reg.get("regime", "")), decision_id=_did,
-                             data_age=_fresh["by_source"])
-            # P0-fix (01/10): ARM SL/TP la buoc CO THE THAT BAI — demo hay tra
-            # -4045 "Reach max stop order limit" theo kieu han ngach (luc cho luc
-            # khong). Vi the DA MO va DA ghi so o tren, nen arm loi chi duoc coi la
-            # CANH BAO (khong lam vong loi, khong lam vi the mo coi khong ai quan ly
-            # — dung loi da xay ra 20:43: BTC short 0.0568 mo ra roi bo quen).
-            # `_rearm_missing()` se thu lai o cac vong sau; monitor phan mem bao ve
-            # trong luc chua co SL/TP tren san.
-            try:
-                _res = bot.exchange.stop_tp_orders(sym, direction, qty, lv["sl"], lv["tp"])
-                record_protection(bot.managed.get(sym) or _mng, _res)   # luu id -> state
-            except Exception as e:  # noqa: BLE001
-                log.warning("arm SL/TP %s that bai ngay sau khi mo (%s) — se thu lai "
-                            "vong sau; vi the dang duoc monitor phan mem quan ly",
-                            sym, str(e)[:120])
+            if _op["armed"] is not False:       # False: bi dong ngay o duoi, khong bao "da mo"
+                tg(cfg, fmt_open(sym, direction, qty, lv["entry"], lv["sl"], lv["tp"],
+                                 alpha, oid, flag))
+                # Phase 1: agent CHI CO VAN — ghi y kien macro/critic vao journal.
+                agent_vote_setup(cfg, sym, direction, alpha, strat, t, senti,
+                                 str(reg.get("regime", "")), decision_id=_did,
+                                 data_age=_fresh["by_source"])
         except Exception as e:  # noqa: BLE001
-            # P0-4: loi mang co the xay ra SAU khi san da khop -> kiem tra vi the THAT.
-            # Neu khong kiem tra, vong sau bot se mo them 1 lenh nua = gap doi risk va
-            # vi the "mo ho" khong ai quan ly.
-            landed = bot.exchange.position_qty(sym)
-            if landed:
-                pos = Position(sym, direction, lv["entry"], landed, lv["sl"], lv["tp"])
-                bot.portfolio.positions[sym] = pos
-                _mng = bot._managed_for(sym, pos)
-                _mng.strategy = str(strat or "NONE")  # (19/11, B-060) song qua restart
-                _pending_feats[sym] = {"feats": feats, "direction": direction,
-                                       "strategy": strat, "entry": lv["entry"],
-                                       "sl": lv["sl"], "tp": lv["tp"],
-                                       "decision_id": _did}
-                try:                       # arm loi KHONG duoc lam mat vi the
-                    _res = bot.exchange.stop_tp_orders(sym, direction, landed,
-                                                       lv["sl"], lv["tp"])
-                    record_protection(_mng, _res)      # luu clientOrderId -> state
-                except Exception as e2:  # noqa: BLE001
-                    log.warning("arm SL/TP (recovered) %s that bai: %s", sym, str(e2)[:120])
-                log.warning("TURBO OPEN %s %s bao loi nhung vi the DA mo qty=%s -> "
-                            "ghi nhan (recovered)", direction, sym, landed)
-                results.append({"symbol": sym, "status": "OPENED", "direction": direction,
-                                "qty": landed, "recovered": True, "decision_id": _did,
-                                "reason": str(e)[:200]})
-            else:
-                results.append({"symbol": sym, "status": "ORDER_FAILED",
-                                "reason": str(e)[:200], "decision_id": _did})
+            # Vi the DA nam trong so sach va DA co SL/TP: ghi chep loi thi chi bao, khong dung toi no.
+            log.exception("ghi chep sau khi mo %s loi: %s", sym, e)
+        if _op["armed"] is False:
+            results.append(close_unprotected(bot, cfg, sym))
+            break
+        results.append(_done)
+        if _op["armed"] is None:
+            break                     # chua biet cat lo da nam tren san chua -> soi lai da, khong mo them
     # (09/11, B-045) Gan MA LY DO chuan hoa cho MOI ket qua cua vong quet o MOT cho:
     # sua 20 nhanh `results.append(...)` de them ma la 20 cho de quen (va nhanh moi se
     # quen tiep). Map o day ⇒ khong nhanh nao bi bo sot.
@@ -1741,8 +1889,27 @@ def sync_equity(bot, cfg, ex) -> bool:
         bot.balance = min(cfg.balance_usdt, eq)
         bot.equity_known = True
     elif not cfg.dry_run:
-        log.warning("KHONG doc duoc so du tren san -> giu so cu, vong sau doc lai")
+        log.warning("KHONG doc duoc so du tren san (%s) -> giu so cu, vong sau doc lai",
+                    str(getattr(ex, "last_error", "") or "?")[:160])
     return eq > 0
+
+
+ADOPT_ERR = "khong doc duoc vi the tren san"
+
+
+def _adopt_failed(bot, cfg, log, why) -> dict:
+    """(28/12, B-119) Khong doc duoc vi the tren san: GIU so sach + file state, vong sau doc lai.
+
+    Truoc day `[]` cua lan doc LOI bi hieu la "san khong con vi the nao" ⇒ xoa sach state (LIVE 20/11
+    10:28:51, 4 vi the). Tu 12/2026 vi the khong co state la "cua nguon khac" ⇒ bo mac mai mai.
+    """
+    first, bot._adopt_due = getattr(bot, "_adopt_due", "") != ADOPT_ERR, ADOPT_ERR
+    log.error("ADOPT: %s (%s) -> giu nguyen so sach, chua mo lenh moi, vong sau doc lai",
+              ADOPT_ERR, str(why)[:160])
+    if first:                                 # bao 1 lan, khong nhac moi vong
+        tg(cfg, f"[CANH BAO] Khong doc duoc vi the tren san ({str(why)[:120]}): bot giu nguyen so "
+                "sach, chua mo lenh moi, se tu doc lai.")
+    return {}
 
 
 def adopt_now(bot, cfg, ex, log, syms) -> dict:
@@ -1766,7 +1933,17 @@ def adopt_now(bot, cfg, ex, log, syms) -> dict:
                     bot.managed.pop(_s, None)
                     bot.portfolio.positions.pop(_s, None)
         n_state = ms_load_into(bot, _ms)
-        rep = adopt_positions(bot, ex.fetch_positions(list(syms)),
+        # (28/12, B-119) Doc TAT CA roi moi loc: cap bot dang giu ma vua bi bo khoi danh sach quet van
+        # phai duoc nhan, va mot cap bi san huy niem yet khong duoc lam hong ca lan doc.
+        _want = set(syms) | set(_ms.get("trades") or {}) | set(bot.portfolio.positions)
+        _rows = ex.fetch_positions()
+        if not _rows and str(getattr(ex, "last_error", "") or ""):
+            return _adopt_failed(bot, cfg, log, ex.last_error)
+        _gone = unproven_gone(bot, ex, _ms, _rows)
+        if _gone:
+            return _adopt_failed(bot, cfg, log, "san khong tra %s, ma khong co lenh khop nao dong"
+                                 % ", ".join(_gone))
+        rep = adopt_positions(bot, [r for r in _rows if str((r or {}).get("symbol")) in _want],
                               atr_fn=lambda s: atr_of(ex, cfg, s),
                               managed=_ms.get("trades"),
                               skip_symbols=[x.strip() for x in
@@ -1782,6 +1959,7 @@ def adopt_now(bot, cfg, ex, log, syms) -> dict:
                               unclosed_fn=lambda **kw: journal.matches_pending(
                                   _pending_rows(cfg, with_sl=True), **kw),
                               adopt_external=_adopt_ext)
+        bot._adopt_due = ""
         bot._external_open = set(rep.get("external") or ()) | set(rep.get("ignored") or ())
         heartbeat({"phase": "adopt_done", "adopted": len(rep["adopted"])})
         if rep.get("external"):
@@ -1818,8 +1996,7 @@ def adopt_now(bot, cfg, ex, log, syms) -> dict:
         return rep
     except Exception as e:  # noqa: BLE001
         log.exception("adopt vi the that bai: %s", e)
-        tg(cfg, f"[CANH BAO] Adopt vi the that bai: {str(e)[:200]} - kiem tra tay!")
-        return {}
+        return _adopt_failed(bot, cfg, log, e)
 
 
 def manage_open_positions(bot, cfg, log) -> dict:
@@ -1844,6 +2021,10 @@ def manage_open_positions(bot, cfg, log) -> dict:
     if bot.portfolio.positions:
         for _s in _rearm_missing(bot, log):
             tg(cfg, f"🔒 da dat lai SL/TP tren san cho {_s}")
+        if getattr(bot, "_stop_crossed", False):
+            bot._stop_crossed = False         # (B-121) san bao gia DA vuot moc -> xet dong lai ngay
+            again = bot._monitor()
+            mon = again if "_error" in again else {**(mon or {}), **again}
     if isinstance(mon, dict) and "_error" in mon:
         # P0-3: ban cu log warning roi VAN vao lenh moi ngay sau khi da flatten
         return {"mon": mon, "tripped": True, "fatal": str(mon), "closed": []}
@@ -2052,6 +2233,8 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
             tg(cfg, f"✅ kill-switch da duoc go{how} -> bot quay lai trade binh thuong")
             return True
         try:
+            if getattr(bot, "_adopt_due", ""):          # (B-119) lan doc vi the truoc bi loi
+                adopt_now(bot, cfg, ex, log, syms)
             mng = manage_open_positions(bot, cfg, log)
             if mng["fatal"]:
                 log.error("MONITOR-ONLY: monitor loi (%s) — dung de khong lam gi sai",
@@ -2074,14 +2257,42 @@ def monitor_only_loop(bot, cfg, ex, log, syms, *, sleep_sec=None, max_rounds=Non
             save_risk_state(cfg.risk_state_path, bot.kill)
             _last_sig = sig
         ms_save(cfg.managed_state_path, bot)
-        heartbeat({"phase": "monitor_only_end", "round": n,
-                   "positions": len(bot.portfolio.positions)})
+        beat = {"phase": "monitor_only_end", "round": n,
+                "positions": len(bot.portfolio.positions)}
+        heartbeat(beat)
         if max_rounds and n >= int(max_rounds):
             return False
-        time.sleep(sleep_s)
+        guarded_sleep(bot, cfg, log, sleep_s, beat)
     save_risk_state(cfg.risk_state_path, bot.kill)   # monitor loi -> luu roi dung han
     ms_save(cfg.managed_state_path, bot)
     return False
+
+
+def watch_until_flat(bot, cfg, ex, log, syms) -> None:
+    """(28/12, B-122) Interlock LIVE chan giao dich nhung con vi the ⇒ van canh SL/TP toi khi dong het.
+
+    Truoc day `main` thoat ngay: supervisor bat lai lien tuc ma khong ai dat lai SL/TP bi mat hay ghi
+    so lenh san vua dong. KHONG bao gio mo lenh moi.
+    """
+    adopt_now(bot, cfg, ex, log, syms)
+    n = 0
+    while bot.portfolio.positions or getattr(bot, "_adopt_due", ""):
+        n += 1
+        beat = {"phase": "blocked_watch", "round": n, "positions": len(bot.portfolio.positions)}
+        heartbeat(beat)
+        if n % 10 == 1:
+            log.warning("LIVE bi chan giao dich, van canh %d vi the: %s", len(bot.portfolio.positions),
+                        ", ".join(sorted(bot.portfolio.positions)) or "(chua doc duoc tren san)")
+        if api_ban_until() <= time.time():
+            if getattr(bot, "_adopt_due", ""):
+                adopt_now(bot, cfg, ex, log, syms)
+            mng = manage_open_positions(bot, cfg, log)
+            save_risk_state(cfg.risk_state_path, bot.kill)
+            ms_save(cfg.managed_state_path, bot)
+            if mng["fatal"] or mng["tripped"]:
+                return                        # state da luu -> lan bat lai vao che do chi quan ly
+        if bot.portfolio.positions or getattr(bot, "_adopt_due", ""):
+            guarded_sleep(bot, cfg, log, cfg.poll_interval_sec, beat)
 
 
 def main() -> None:
@@ -2138,6 +2349,7 @@ def main() -> None:
         if not _lg["ok"]:
             msg = "LIVE interlock chan: " + "; ".join(_lg["blockers"])
             tg(cfg, fmt_kill(msg))
+            watch_until_flat(bot, cfg, ex, log, syms0)
             return
     if bot.kill.tripped:
         log.info("TURBO QUET %d cap: %s (dang ngung boi kill-switch -> khong trade)",
@@ -2188,6 +2400,8 @@ def main() -> None:
                     continue          # da duoc go lenh ngung -> trade tiep
             bot._flatten("kill-switch")
             break
+        if getattr(bot, "_adopt_due", ""):       # (B-119) lan doc vi the truoc bi loi -> doc lai
+            _late += recover_stale(cfg, ex, log, adopt_now(bot, cfg, ex, log, syms0))
         # 0) P0-6: dong bo EQUITY THAT (moc DD) — TACH khoi `balance` (chi la tran size
         # cua demo). Gop 2 thu se lam DD sai: balance 1000 vs equity that 4974 -> trip sai.
         if sync_equity(bot, cfg, bot.exchange):
@@ -2292,8 +2506,9 @@ def main() -> None:
             break
         save_risk_state(cfg.risk_state_path, bot.kill)
         ms_save(cfg.managed_state_path, bot)
-        heartbeat({"round": i, "phase": "end",
-                   "equity": round(float(bot.equity or bot.balance or 0), 2)})
+        _beat = {"round": i, "phase": "end",
+                 "equity": round(float(bot.equity or bot.balance or 0), 2)}
+        heartbeat(_beat)
         # Het vong bao Telegram: tom tat quyet dinh + alpha/score tung cap (log day realtime)
         # Mac dinh TAT (TELEGRAM_EVERY_ROUND=false) de tranh spam — chi gui khi co lenh.
         try:
@@ -2328,7 +2543,7 @@ def main() -> None:
                 pass
         if rounds and i >= rounds:
             break
-        time.sleep(cfg.poll_interval_sec)
+        guarded_sleep(bot, cfg, log, cfg.poll_interval_sec, _beat)
 
 
 if __name__ == "__main__":

@@ -550,7 +550,8 @@ class TestCaVongLapChinh(_Base):
         RC._save_state({})                                           # lan nay reconcile duoc chay
 
         def reset():
-            if self.b.kill.tripped:
+            # (B-121) mot luot nghi nay la nhieu lan ngu ngan -> chi reset 1 lan
+            if self.b.kill.tripped and os.path.exists(self.cfg.risk_state_path):
                 os.remove(self.cfg.risk_state_path)                  # `python risk.py --reset`
         ks = self.chay_main(vong=2, khi_ngu=reset)
         self.assertEqual(len(self.closes()), 1)

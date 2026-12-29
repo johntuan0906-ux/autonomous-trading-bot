@@ -5,7 +5,7 @@ import logging
 import time
 
 from config import Settings
-from exchange import BinanceFutures
+from exchange import BinanceFutures, order_rejected
 from indicators import technical_score
 from journal import log_trade
 from portfolio import PortfolioManager, Position
@@ -20,6 +20,7 @@ log = logging.getLogger("bot")
 SENT_REVERSAL = 0.7
 # (20/10) B-024: so lan toi da thu dong mot vi the "bui" truoc khi BO QUAN LY.
 DUST_MAX_FAILS = 3
+DUST_LEFT = -1.0        # `_send_close`: phan du qua nho, khong lenh nao dong duoc (B-118)
 
 
 class TradingBot:
@@ -51,6 +52,11 @@ class TradingBot:
         self.dust_fail: dict[str, int] = {}
         # (B-095) gia moi nhat moi vi the (do `_monitor`) de tinh PnL dang mo cua bot
         self._last_prices: dict[str, float] = {}
+        # (28/12, B-119..B-121) "luon co SL/TP" — dung trong turbo_demo
+        self._adopt_due = ""           # ly do phai doc lai vi the tren san truoc khi mo lenh ("" = khong)
+        self._no_sl_until = 0.0        # san vua tu choi lenh cat lo -> tam ngung mo lenh moi toi moc nay
+        self._stop_crossed = False     # san bao gia DA vuot moc SL/TP (-2021)
+        self._exit_seen = False        # vi the trong so sach vua bien mat tren san
 
     def open_bot_pnl(self) -> float:
         """PnL dang mo cua bot (USDT) = phan da chot (partial) + chua thuc hien, moi vi the."""
@@ -96,7 +102,8 @@ class TradingBot:
                     log.warning("DUST %s qty=%g notional=%.2f < %.2f -> chot so + ghi CLOSE",
                                 sym, mt.qty, mt.qty * price, self.cfg.min_notional_usdt)
                     self._dust_close(sym, pos, mt, price)
-                    closed[sym] = "DUST"
+                    if sym not in self.portfolio.positions:
+                        closed[sym] = "DUST"
                     continue
                 atr_est = abs(mt.entry - mt.initial_sl) / max(self.cfg.sl_atr_mult, 1e-9)
                 mg = manage_trade(mt, price, atr_est,
@@ -104,7 +111,9 @@ class TradingBot:
                 act = mg["action"]
 
                 if act == "PARTIAL" and mg["close_qty"] > 0:
-                    q = self.exchange.quantize_qty(sym, mg["close_qty"])
+                    # (29/12, B-123) duoi 1 buoc thi san khong nhan lenh nao: chi doi SL, khong chot
+                    q = (0.0 if mg["close_qty"] < 0.999999 * self._step(sym)
+                         else self.exchange.quantize_qty(sym, mg["close_qty"]))
                     res_c = None
                     if q > 0:
                         res_c = self.exchange.close_position(sym, pos.direction, q)
@@ -120,9 +129,20 @@ class TradingBot:
                         err = self._record_exit(sym, mt, price, "SL")
                         if err:
                             return err
-                        closed[sym] = "SL"
+                        if sym not in self.portfolio.positions:
+                            closed[sym] = "SL"
                         continue
-                    pos.qty = mt.qty
+                    # (29/12, B-123) San cat `close_qty` xuong boi so cua buoc khoi luong, so lenh mong
+                    # thi chi khop mot phan ⇒ so sach giam DUNG phan san da dong. Lech 1 buoc la SL/TP dat
+                    # thieu 1 buoc: dong xong con 1 hop dong tran, khong lenh nao dong duoc (do that:
+                    # ALT 27/12 so sach 14583.1 / san 14584; 20 cap trong `dust_skip.json`).
+                    r_c = res_c if isinstance(res_c, dict) else {}
+                    if r_c.get("before_qty") and r_c.get("left_qty") is not None:
+                        q = max(0.0, round(float(r_c["before_qty"]) - float(r_c["left_qty"]), 10))
+                    elif float(r_c.get("filled") or 0.0) > 0:
+                        q = min(q, float(r_c["filled"]))
+                    mt.booked_pnl *= q / float(mg["close_qty"])
+                    pos.qty = mt.qty = round(float(pos.qty) - q, 10)
                     pos.sl = float(mg["new_sl"] or pos.sl)
                     # P0-5: qty da doi -> phai arm lai SL/TP theo qty CON LAI
                     # (stop cu van giu qty goc va co the dang ton 2-3 lenh chong nhau).
@@ -139,7 +159,8 @@ class TradingBot:
                         log.warning("DUST sau PARTIAL %s qty=%g -> chot so + ghi CLOSE",
                                     sym, mt.qty)
                         self._dust_close(sym, pos, mt, price)
-                        closed[sym] = "DUST"
+                        if sym not in self.portfolio.positions:
+                            closed[sym] = "DUST"
                     continue
 
                 if act in ("BE", "TRAIL") and mg["new_sl"]:
@@ -158,6 +179,8 @@ class TradingBot:
                     err = self._record_exit(sym, mt, price, reason)
                     if err:
                         return err
+                    if sym in self.portfolio.positions:
+                        continue               # (B-118) chua dong duoc -> van giu, van canh
                     closed[sym] = ("TP" if self.last_exits.get(sym, {}).get("won")
                                    else reason)
                     continue
@@ -168,10 +191,11 @@ class TradingBot:
                     # (B-094/095) PnL THAT cua lenh dong vi dao chieu sentiment (truoc day ghi
                     # cung 0.0 => lo that bien mat khoi kill-switch + journal).
                     res_s = trade_result(mt, "SENT", price)
+                    if not self._close(sym, f"sentiment reversal {s}"):
+                        continue               # (B-118) chua dong duoc -> van giu, van canh
                     self.last_exits[sym] = {"reason": "SENT", "r": res_s["r"],
                                             "won": res_s["won"], "pnl": res_s["pnl"],
                                             "direction": pos.direction, "ts": time.time()}
-                    self._close(sym, f"sentiment reversal {s}")
                     log_trade(event="CLOSE", pair=sym, direction=pos.direction,
                               timeframe=self.cfg.timeframe, entry=pos.entry,
                               qty=pos.qty, exit_price=price, r=res_s["r"],
@@ -199,8 +223,12 @@ class TradingBot:
         (23/12, B-092) `ts` = luc SAN khop that (lenh do san tu dong, xem
         `position_sync.settle_vanished`): ghi CLOSE dung gio khop de `reconcile` nhan ra va
         khong ghi bu lan 2.
+
+        (28/12, B-118) San CHUA dong duoc -> khong ghi gi het (vi the van trong so sach), tra None.
         """
         res = trade_result(mt, reason, price)
+        if not self._close(sym, f"{reason} @ {price} pnl={res['pnl']} R={res['r']}"):
+            return None
         at_exchange = {"ts": float(ts), "exit_src": "exchange"} if ts else {}
         # Ghi lai ket qua (R thuc) cho journal + thong ke strategy + kill-switch
         self.last_exits[sym] = {"reason": reason, "r": res["r"],
@@ -211,7 +239,6 @@ class TradingBot:
                                 "strategy": getattr(mt, "strategy", ""),
                                 "kill_counted": True,
                                 "ts": float(ts or time.time())}
-        self._close(sym, f"{reason} @ {price} pnl={res['pnl']} R={res['r']}")
         log_trade(event="CLOSE", pair=sym, direction=mt.direction,
                   timeframe=self.cfg.timeframe, entry=mt.entry,
                   qty=mt.init_qty, exit_price=price, r=res["r"],
@@ -262,7 +289,30 @@ class TradingBot:
         LIVE co 3 vi the nhu vay: 1000PEPE/HYPE/ONDO). Vi the: sau khi dong, DOC LAI
         vi the THAT; neu san van giu thi GIU LAI trong so sach + arm bao ve + canh bao,
         khong duoc bo roi.
+
+        (28/12, B-118) `_close` nay GIU so sach + SL/TP khi chua dong duoc, nen o day chi con dem so
+        lan bi tu choi. CLOSE ghi khi da dong THAT hoac khi chiu thua: truoc day ghi TRUOC khi hoi san
+        ⇒ moi lan bi tu choi la them 1 dong CLOSE gia.
         """
+        if not self._close(sym, f"DUST qty={mt.qty:g} < minNotional @ {price}"):
+            try:
+                # (20/10) Doc DUNG PHIA: HEDGE co 2 dong LONG/SHORT cho CUNG symbol —
+                # doc nham phia ⇒ tuong "da dong" trong khi vi the VAN nam tren san.
+                left = (self.exchange.position_qty(sym, direction=pos.direction)
+                        if hasattr(self.exchange, "position_qty") else None)
+            except Exception:  # noqa: BLE001
+                left = None
+            if not left:
+                return                 # khong doc duoc, hoac vua dong xong -> vong sau ghi theo fill that
+            n = int(self.dust_fail.get(sym, 0)) + 1
+            self.dust_fail[sym] = n
+            if n < DUST_MAX_FAILS:
+                log.error("DUST %s qty=%g: san TU CHOI dong (notional qua nho) lan %d/%d -> GIU LAI "
+                          "vi the va SL/TP tren san; se BO QUAN LY neu con that bai.",
+                          sym, abs(float(left)), n, DUST_MAX_FAILS)
+                return
+            self._dust_give_up(sym, abs(float(left)), n)
+        self.dust_fail.pop(sym, None)
         res = trade_result(mt, "PARTIAL", price)
         self.last_exits[sym] = {"reason": "DUST", "r": res["r"], "won": res["won"],
                                 "pnl": res["pnl"], "partial": res.get("partial_done"),
@@ -275,36 +325,6 @@ class TradingBot:
                   mfe_r=res.get("mfe_r"),
                   strategy=getattr(mt, "strategy", ""),     # (19/11, B-060)
                   r_valid=res.get("r_valid", True), fee=res.get("fee"))
-        self._close(sym, f"DUST qty={mt.qty:g} < minNotional @ {price}")
-        # Xac nhan lai voi SAN: dong duoc chua? (None = khong doc duoc -> tin bot)
-        try:
-            # (20/10) Doc DUNG PHIA: HEDGE co 2 dong LONG/SHORT cho CUNG symbol —
-            # doc nham phia ⇒ tuong "da dong" trong khi vi the VAN nam tren san.
-            left = (self.exchange.position_qty(sym, direction=pos.direction)
-                    if hasattr(self.exchange, "position_qty") else None)
-        except Exception:  # noqa: BLE001
-            left = None
-        if left is None or abs(float(left)) <= 0:
-            self.dust_fail.pop(sym, None)          # dong duoc / da dong -> xoa bo dem
-            return
-        n = int(self.dust_fail.get(sym, 0)) + 1
-        self.dust_fail[sym] = n
-        if n >= DUST_MAX_FAILS:
-            self._dust_give_up(sym, abs(float(left)), n)
-            return
-        # San TU CHOI dong vi the bui -> tra vi the ve so sach de khong bi bo roi.
-        self.portfolio.positions[sym] = pos
-        self.managed[sym] = mt
-        try:
-            r2 = self.exchange.stop_tp_orders(sym, pos.direction, abs(float(left)),
-                                             pos.sl, pos.tp, cid_prefix="dust")
-            record_protection(mt, r2)
-        except Exception as e:  # noqa: BLE001
-            log.error("DUST %s: san tu choi dong VA khong arm duoc bao ve: %s",
-                      sym, str(e)[:120])
-        log.error("DUST %s qty=%g: san TU CHOI dong (notional qua nho) lan %d/%d -> GIU LAI "
-                  "vi the + da arm lai bao ve; se BO QUAN LY neu con that bai.",
-                  sym, abs(float(left)), n, DUST_MAX_FAILS)
 
     def _dust_give_up(self, sym: str, left: float, tries: int) -> None:
         """B-024: vi the bui KHONG THE dong ⇒ BO QUAN LY (1 lan bao, khong lap mai).
@@ -451,35 +471,28 @@ class TradingBot:
                             symbol, str(e)[:120])
         return self._price(symbol, candles_provider)
 
-    def _close(self, symbol: str, reason: str) -> None:
-        pos = self.portfolio.close(symbol)
+    def _close(self, symbol: str, reason: str) -> bool:
+        """Dong vi the tren san. True = phan cua bot da dong xong.
+
+        (28/12, B-118) CHUA dong duoc ⇒ GIU so sach va GIU SL/TP tren san, vong sau thu lai.
+        Truoc day xoa ca hai truoc khi biet ket qua. Do that LIVE 20/11 10:28 (san chan IP):
+        4 vi the tien that khong con SL va khong ai quan ly toi 12:12.
+        """
+        pos = self.portfolio.positions.get(symbol)
+        left = 0.0 if pos is None else self._send_close(symbol, pos)
+        if left is None or left > 0:
+            log.error("CHUA DONG DUOC %s (%s): san con %s -> giu trong so sach + giu SL/TP, "
+                      "vong sau thu lai", symbol, reason,
+                      "bao nhieu khong doc duoc" if left is None else "%g" % left)
+            return False
+        self.portfolio.close(symbol)
         self.__dict__.setdefault("_last_prices", {}).pop(symbol, None)
         self.managed.pop(symbol, None)  # ket thuc chu ky quan ly partial/BE/trail
-        if pos:
-            try:
-                _r = self.exchange.close_position(symbol, pos.direction, pos.qty)
-                if isinstance(_r, dict) and _r.get("already_closed"):
-                    # (20/10) `-2022`: SL/TP dat TREN SAN da khop truoc khi bot kip gui
-                    # lenh dong ⇒ vi the ve 0. Khong con WARNING + khong doi vong sau
-                    # `reconcile` don nua (xem `exchange.close_position`).
-                    log.info("CLOSE %s: san bao vi the DA DONG truoc (-2022, qty con lai=%s)"
-                             " -> coi nhu da dong", symbol, _r.get("left_qty"))
-                elif isinstance(_r, dict) and _r.get("closed_without_reduce_only"):
-                    # San tu choi `reduceOnly` ⇒ dong bang qty THAT lay tu san (20/10).
-                    log.info("CLOSE %s: san tu choi `reduceOnly` (-2022) -> da dong bang "
-                             "qty THAT cua san (%s)", symbol, _r.get("qty"))
-                if isinstance(_r, dict) and _r.get("flipped"):
-                    # SL khop DUNG LUC gui lenh ⇒ lenh mo nguoc chieu: phai bao DONG
-                    # (vong `adopt` ke tiep se nhan vi the nay va arm bao ve).
-                    log.error("CLOSE %s: VI THE LAT CHIEU sau khi dong (con %s %s tren san)"
-                              " -> vong sau adopt se arm bao ve; kiem tra tay neu lap lai",
-                              symbol, _r.get("flipped_qty"), _r.get("flipped"))
-                if isinstance(_r, dict) and _r.get("left_over"):
-                    log.warning("CLOSE %s: san van con %s hop dong sau khi dong (so sach "
-                                "lech) -> vong sau adopt/reconcile xu ly", symbol,
-                                _r.get("left_over"))
-            except Exception as e:  # noqa: BLE001
-                log.warning("close %s failed: %s", symbol, e)
+        if left == DUST_LEFT:
+            add_dust_skip(symbol, why="phan du sau khi san dong gan het, notional < minNotional cua san")
+            log.warning("CLOSE %s %s: con phan du qua nho, san khong cho dong -> de yen lenh SL/TP "
+                        "dang treo tren san cho no", symbol, reason)
+        elif pos is not None:
             # P0-5: don sach lenh treo con lai — neu khong, STOP/TP cu se kich hoat
             # va dong nham vi the MOI mo sau do tren cung cap.
             try:
@@ -487,6 +500,80 @@ class TradingBot:
             except Exception as e:  # noqa: BLE001
                 log.warning("cancel orders %s failed: %s", symbol, e)
             log.info("CLOSE %s %s", symbol, reason)
+        return True
+
+    def _send_close(self, symbol: str, pos: Position) -> float | None:
+        """Gui lenh dong roi HOI LAI san. Tra khoi luong CUA BOT con mo.
+
+        0.0 = xong · None = khong ro · DUST_LEFT = chi con phan du ma san khong cho dong (`-4164`).
+        """
+        ex, r = self.exchange, {}
+        tries = 3                          # san can mot nhip de cap nhat vi the sau khi khop
+        try:
+            r = ex.close_position(symbol, pos.direction, pos.qty)
+            r = r if isinstance(r, dict) else {}
+        except Exception as e:  # noqa: BLE001
+            log.warning("close %s failed: %s", symbol, e)
+            if order_rejected(e):
+                # Lenh chac chan KHONG vao. Vi the co the da het tu truoc (SL vua khop, san go niem yet
+                # va tat toan) ⇒ hoi 1 lan; dang bi chan IP (-1003) thi khong goi them.
+                left = None if "-1003" in str(e) else ex.position_qty(symbol, direction=pos.direction)
+                if left is not None and left <= 0:
+                    return 0.0
+                if "-4164" in str(e) and left is not None and left < 0.5 * pos.qty:
+                    return DUST_LEFT       # SL khop gan het, phan du qua nho de san cho dong
+                return float(pos.qty)      # con nguyen: SL/TP dang treo tren san van giu no
+            tries = 1                      # loi mang: lenh co the DA vao -> hoi lai 1 lan
+        if r.get("already_closed"):
+            # (20/10) `-2022`: SL/TP dat TREN SAN da khop truoc khi bot kip gui
+            # lenh dong ⇒ vi the ve 0. Khong con WARNING + khong doi vong sau
+            # `reconcile` don nua (xem `exchange.close_position`).
+            log.info("CLOSE %s: san bao vi the DA DONG truoc (-2022, qty con lai=%s)"
+                     " -> coi nhu da dong", symbol, r.get("left_qty"))
+        elif r.get("closed_without_reduce_only"):
+            # San tu choi `reduceOnly` ⇒ dong bang qty THAT lay tu san (20/10).
+            log.info("CLOSE %s: san tu choi `reduceOnly` (-2022) -> da gui lenh dong bang "
+                     "qty THAT cua san (%s)", symbol, r.get("qty"))
+        if r.get("flipped"):
+            # SL khop DUNG LUC gui lenh ⇒ lenh cua bot mo nguoc chieu. `adopt` khong nhan vi the
+            # la nen phai dong lai NGAY, dung 1 lan, khong qua khoi luong bot vua gui.
+            log.error("CLOSE %s: VI THE LAT CHIEU sau khi dong (con %s %s tren san) -> dong lai ngay",
+                      symbol, r.get("flipped_qty"), r.get("flipped"))
+            try:
+                ex.close_position(symbol, r["flipped"],
+                                  min(float(r.get("flipped_qty") or 0.0), float(pos.qty)))
+            except Exception as e:  # noqa: BLE001
+                log.error("CLOSE %s: KHONG dong duoc vi the lat chieu, kiem tra tay: %s", symbol, e)
+            return 0.0
+        if (r.get("dry_run") or r.get("already_closed") or r.get("left_qty") == 0
+                or not hasattr(ex, "position_qty")):
+            return 0.0
+        left = None
+        for i in range(tries):
+            if i:
+                time.sleep(0.4)
+            try:
+                left = ex.position_qty(symbol, direction=pos.direction)
+            except Exception:  # noqa: BLE001
+                left = None
+            if left is not None and float(left) <= 0:
+                return 0.0
+        if left is None:
+            return None
+        # San con giu. Bot da dong du phan MINH thi phan con lai la cua nguon khac cung cap.
+        before = r.get("before_qty")
+        done = float(before) - float(left) if before is not None else float(r.get("filled") or 0.0)
+        mine = round(float(pos.qty) - max(done, 0.0), 10)
+        if mine <= 0.999999 * self._step(symbol):      # khong con du 1 buoc khoi luong
+            log.warning("CLOSE %s: phan cua bot da dong, san con %s hop dong cua nguon khac -> de yen",
+                        symbol, left)
+            return 0.0
+        pos.qty = mine                     # khop mot phan: vong sau chi dong phan con lai
+        return pos.qty
+
+    def _step(self, symbol: str) -> float:
+        """Buoc khoi luong cua san; 0.0 = khong biet."""
+        return float(self.exchange.qty_step(symbol)) if hasattr(self.exchange, "qty_step") else 0.0
 
     def _flatten(self, reason: str) -> None:
         """Dong HET vi the dang mo + GHI CLOSE vao journal.
@@ -504,9 +591,8 @@ class TradingBot:
                 price = float(self._price(sym))
             except Exception:  # noqa: BLE001  (khong doc duoc gia -> dung gia vao)
                 price = float(getattr(pos, "entry", 0.0) or 0.0)
-            self._close(sym, reason)          # dong that tren san + don lenh treo
-            if pos is None:
-                continue
+            if not self._close(sym, reason) or pos is None:   # dong that tren san + don lenh treo
+                continue                      # (B-118) chua dong duoc: giu so sach + SL/TP, KHONG ghi CLOSE
             res = (trade_result(mt, "FLATTEN", price) if mt is not None else
                    {"r": 0.0, "won": False, "pnl": 0.0, "mfe_r": 0.0, "partial_done": False})
             direction = mt.direction if mt is not None else pos.direction

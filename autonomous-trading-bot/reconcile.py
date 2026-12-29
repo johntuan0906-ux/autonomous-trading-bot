@@ -445,14 +445,15 @@ def reconcile(cfg, ex, log=None, apply: bool = True, now: float | None = None,
     if fills is None:
         fills = fetch_fills(ex, syms, days=days, log=log)
     plan = plan_backfill(opens, closes, fills, now=now)
-    # Vi the con MO tren san thi khong the co fill dong -> bo qua cho chac
+    # Vi the con MO tren san thi khong the co fill dong -> bo qua cho chac. (29/12, B-124) Chi khi CUNG chieu:
+    # nguon khac vao nguoc chieu dung cap do thi lenh thua cua bot van phai duoc ghi. Khong ro chieu -> van bo qua.
     try:
-        open_qty = {p.get("symbol"): abs(_f(p.get("contracts")))
-                    for p in ex.fetch_positions(syms)}
+        still = {(p.get("symbol"), str(p.get("side") or "").upper())
+                 for p in ex.fetch_positions(syms) if abs(_f(p.get("contracts"))) > 0}
     except Exception:  # noqa: BLE001
-        open_qty = {}
+        still = set()
     todo = [(o, ep) for o, ep in plan["todo_pairs"]
-            if _f(open_qty.get(ep["symbol"])) <= 0]
+            if not still & {(ep["symbol"], ep["direction"]), (ep["symbol"], "")}]
     rep = {"orphans": len(orphan_opens(path)), "episodes": plan["episodes"],
            "matched": plan["matched"], "already": plan["already"],
            "unmatched": len(plan["unmatched_episodes"]),

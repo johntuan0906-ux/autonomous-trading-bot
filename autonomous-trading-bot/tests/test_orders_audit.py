@@ -284,6 +284,19 @@ class TestViTheBuiVaTran(unittest.TestCase):
         self.assertIn("TRAN", v)
         self.assertIn("ADA/USDT:USDT", v)
 
+    def test_chi_con_tp_ma_mat_sl_thi_van_la_tran(self):
+        """(28/12, B-121) TP khong chan lo: truoc day 1 lenh TP cung duoc tinh la "da co bao ve"."""
+        pos = [self._pos("SOL/USDT:USDT"), self._pos("ADA/USDT:USDT")]
+        orders = [_o("SOL/USDT:USDT", "TAKE_PROFIT_MARKET"), _o("ADA/USDT:USDT", "STOP_MARKET")]
+        self.assertEqual(OA.summarize(orders, pos)["naked"], ["SOL/USDT:USDT"])
+
+    def test_cap_trong_danh_sach_bui_ma_vi_the_lon_thi_van_bao_tran(self):
+        """(28/12, B-121) `dust_skip.json` khong tu xoa: vi the MOI tren cap do khong phai la bui."""
+        pos = [{"symbol": "ACE/USDT:USDT", "contracts": 200, "entryPrice": 0.3},
+               {"symbol": "S/USDT:USDT", "contracts": 1, "entryPrice": 0.3}]
+        s = OA.summarize([], pos, dust={"ACE/USDT:USDT", "S/USDT:USDT"})
+        self.assertEqual((s["naked"], s["dust"]), (["ACE/USDT:USDT"], ["S/USDT:USDT"]))
+
     def test_dust_chi_tinh_vi_the_dang_mo(self):
         pos = [self._pos("SOL/USDT:USDT")]
         s = OA.summarize([_o("SOL/USDT:USDT", "STOP_MARKET")], pos,

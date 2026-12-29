@@ -39,6 +39,7 @@ Muse Code reads this file as project rules when it runs in this directory.
 - `agents.py` (hội đồng AI) **không được** import `risk/portfolio/bot`: quyền quyết định tiền nằm ở hàm tất định (test `test_module_khong_the_doi_hanh_vi_trading` chặn hồi quy).
 - Không tự bật `BINANCE_TESTNET=false`, không tắt/nới kill-switch, không sửa `risk.py` để tăng rủi ro.
 - Không in API key/secret ra log, chat hay commit.
+- **Mọi vị thế của bot luôn phải có SL/TP trên sàn** (người vận hành yêu cầu 28/12/2026): mở lệnh chỉ qua `turbo_demo.open_protected`, đóng lệnh chỉ qua `bot._close`; không xóa sổ sách, không hủy SL/TP khi sàn chưa xác nhận đã đóng (test `tests/test_always_protected.py` chặn hồi quy).
 
 ## Kiểm chứng & giới hạn (đọc trước khi kết luận)
 

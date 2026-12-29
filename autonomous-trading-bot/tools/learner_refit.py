@@ -47,7 +47,8 @@ LEARN_MIN_EDGE = -0.30
 #: (B-079) Exit do kill-switch/quan ep buoc dong — KHONG phai ket qua cua setup.
 #: Do that 07/12/2026 tren journal TESTNET: `FLATTEN` = 2352/3597 ban ghi CLOSE
 #: (WR 45%, tong pnl -1077 USDT) ⇒ de chung vao fit la day learner hoc "cach bot chet".
-EXCLUDE_EXIT_REASONS = frozenset({"FLATTEN"})
+#: (28/12, B-120) `NO_SL` = vua mo da dong vi san khong nhan lenh cat lo: cung khong phai loi cua setup.
+EXCLUDE_EXIT_REASONS = frozenset({"FLATTEN", "NO_SL"})
 DEFAULT_HOLDOUT = 0.2
 DEFAULT_L2 = 0.01
 DEFAULT_ITERS = 600

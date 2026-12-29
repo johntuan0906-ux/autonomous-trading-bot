@@ -203,6 +203,7 @@ STATUS_CODES: dict[str, str] = {
     "SKIP_SPREAD": "SPREAD_WIDE",
     # execution
     "ORDER_FAILED": "ORDER_REJECT",
+    "NO_SL": "SL_TP_MISSING",           # (28/12, B-120) khop roi ma san khong nhan lenh cat lo
 }
 
 

@@ -2542,6 +2542,7 @@ class TestConfigurableGatesAndJournalIsolation(unittest.TestCase):
                 signal_candles="real", signal_max_dev_pct=1.0, entry_scorecard="off",
                 min_score_100=min_score_100, learn_min_edge=-0.30,
                 entries_pause_path=os.path.join(tempfile.mkdtemp(), "none.json"),
+                managed_state_path=os.path.join(tempfile.mkdtemp(), "managed_state.json"),
             ).items():
                 object.__setattr__(cfg, k, v)
             ex = SimpleNamespace(

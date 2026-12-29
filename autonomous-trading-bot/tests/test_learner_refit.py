@@ -171,10 +171,10 @@ class TestLoaiExitBiEpBuoc(unittest.TestCase):
             feats["tech"] = x
             won = rnd.random() < (0.15 + 0.75 * x)
             emit(feats, won, "TP" if won else "SL", 1.0 if won else -1.0)
-        for _ in range(n_flat):
+        for j in range(n_flat):
             feats = {k: rnd.uniform(-0.5, 0.5) for k in L.FEATURES}
             feats["tech"] = 1.0                     # tech CAO NHAT nhung van bi ep dong
-            emit(feats, False, "FLATTEN", -1.0)
+            emit(feats, False, ("FLATTEN", "NO_SL")[j % 2], -1.0)      # (B-120) ca hai deu bi ep
         d = tmp / "logs"
         d.mkdir(parents=True, exist_ok=True)
         (d / "journal.jsonl").write_text("\n".join(lines), encoding="utf-8")
@@ -210,7 +210,7 @@ class TestLoaiExitBiEpBuoc(unittest.TestCase):
             base = self._mk_mixed(Path(t))
             r = LR.refit_one("T", base, holdout=0.25, iters=300)
             self.assertEqual(r["n_excluded"], 140, r)
-            self.assertEqual(r["excluded_reasons"], ["FLATTEN"])
+            self.assertEqual(r["excluded_reasons"], ["FLATTEN", "NO_SL"])
             self.assertEqual(r["n"] + r["n_excluded"], 400)
 
     def test_exclude_reasons_rong_tai_lap_duoc_du_lieu_cu(self):
@@ -230,7 +230,7 @@ class TestLoaiExitBiEpBuoc(unittest.TestCase):
             ref = json.loads(lp.read_text(encoding="utf-8"))["refit"]
             self.assertIn("w_norm", ref)
             self.assertEqual(ref["n_at_refit"], r["n_train"])
-            self.assertEqual(ref["excluded_reasons"], ["FLATTEN"])
+            self.assertEqual(ref["excluded_reasons"], ["FLATTEN", "NO_SL"])
             if r["neutral"]:
                 self.assertAlmostEqual(ref["w_norm"], 0.0, places=6)
             else:

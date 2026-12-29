@@ -7,6 +7,14 @@
 
 ## 0. Khôi phục ngữ cảnh trong 60 giây (dành cho phiên AI mới)
 
+**Lệnh của bot luôn phải có SL/TP: bảy chỗ hở đã vá (29/12/2026, `B-118` → `B-124`)**:
+- Người vận hành yêu cầu ngày 28/12. Lúc rà, cả 4 vị thế của bot đủ SL/TP và đường bình thường vẫn tốt; chỗ hở nằm ở lúc có lỗi, và đã gây hại thật: LIVE 20/11 có 4 vị thế không SL trong 1 giờ 44 phút, TESTNET 29/12 09:58 bot quên 4 lệnh đang mở (SL/TP còn trên sàn) vì sàn không trả vị thế trong khoảng 3 phút, TESTNET có 20 cặp để lại phần dư không SL/TP mà không lệnh nào đóng được (19 cặp dư đúng 1 bước khối lượng).
+- Mở lệnh: ghi `managed_state.json` trước khi gửi, SL/TP ngay sau khi khớp, thử 3 lượt; sàn không nhận SL thì đóng lệnh ngay và nghỉ mở lệnh mới 30 phút (`NO_SL`). Đóng lệnh: chỉ xóa sổ sách và hủy SL/TP khi sàn xác nhận đã đóng. Không đọc được vị thế, hoặc vị thế biến mất mà không có lệnh khớp nào đóng nó: giữ sổ sách, không mở lệnh mới, mỗi phút đọc lại (10 phút sau mới tin).
+- SL/TP được soi mỗi 60 giây, cả lúc nghỉ giữa hai vòng, lúc kill-switch ngắt và lúc LIVE bị interlock chặn mà còn vị thế.
+- Nguồn khác vào ngược chiều đúng cặp bot vừa đóng (`B-124`): trước đây bot nhận nhầm, hủy cắt lỗ rồi đóng lệnh của họ; nay so cả chiều và chỉ hủy đúng lệnh của mình.
+- `B-123` là gốc của phần lớn "bụi": chốt 30% của 20.833 ALT là 6.249,9 nhưng sàn chỉ đóng 6.249, sổ sách trừ 6.249,9 nên SL/TP đặt thiếu 1 hợp đồng. Nay trừ đúng số sàn đã đóng.
+- `main.py` chỉ còn chạy thử (`DRY_RUN=true`), vì đường cũ này mở lệnh mà không canh SL/TP. Test: `tests/test_always_protected.py` chạy code thật trên sàn giả ở mức API ccxt.
+
 **TESTNET tự gỡ kill-switch sau 1 giờ; cơ chế tự mở LIVE không gỡ lại trong cùng ngày (28/12/2026, `B-115` + `B-116` + `B-117`)**:
 - Người vận hành yêu cầu ngày 28/12, thay quyết định `KILL_AUTO_RESET_HOURS=0` ngày 23/12, **chỉ cho TESTNET**. Đặt `.env` thôi chưa đủ: `auto_reset` chỉ được gọi trong `kill.check`, mà vòng MONITOR-ONLY không gọi `check`. Nay `monitor_only_loop` tự gọi, mốc lại theo vốn thật, lưu file và báo Telegram. LIVE luôn coi là 0 giờ (`bot.py`), kể cả khi `.env` của LIVE đặt khác.
 - `auto_resume_live_when_ready()`: LIVE bị ngắt trong ngày UTC nào thì sớm nhất ngày UTC sau mới được xét mở. Trước đây 30 phút sau đã gỡ và lặp lại được, nên trần lỗ 6%/ngày mất tác dụng. TESTNET vừa tự gỡ trong 24 giờ thì chốt 2 vẫn coi là chưa sạch.

@@ -45,6 +45,18 @@ def is_reduce_only_rejected(err) -> bool:
     return classify_error(err)["code"] == "REDUCE_ONLY"
 
 
+#: (28/12, B-120) Ma loi Binance nghia la "KHONG RO lenh da vao hay chua" (khac voi bi tu choi).
+_UNSURE_CODES = (-1000, -1001, -1006, -1007)
+
+
+def order_rejected(err) -> bool:
+    """San noi RO la khong nhan lenh? False = loi mang / het gio: lenh co the DA vao."""
+    m = re.search(r'"code"\s*:\s*(-\d+)', str(err))
+    if m:
+        return int(m.group(1)) not in _UNSURE_CODES
+    return any(c.__name__ == "ExchangeError" for c in type(err).__mro__)      # ccxt tu choi truoc khi gui
+
+
 #: (15/11, B-056) MOT bang phan loai cho moi loi san. Truoc day moi noi tu do regex mot kieu:
 #: `is_reduce_only_rejected` tim "-2022", `parse_ban_until` tim "banned until", turbo_demo bat
 #: "-1003" bang chuoi con ⇒ cung 1 loi duoc hieu khac nhau o 3 cho. Bang nay la nguon duy nhat.
@@ -449,15 +461,16 @@ class BinanceFutures:
         (mac dinh 300s) va `-4061` lam cache bi xoa ngay (retry 1 lan).
         """
         fresh = (time.time() - float(getattr(self, "_hedge_ts", 0.0))) < float(ttl)
-        if self._hedge is not None and fresh:
-            return bool(self._hedge)
+        known = self._hedge
+        if known is not None and fresh:
+            return bool(known)
         self._hedge = False
         try:
             if self._client is not None:
                 r = self._client.fapiPrivateGetPositionSideDual()
                 self._hedge = bool((r or {}).get("dualSidePosition"))
         except Exception:  # noqa: BLE001
-            pass
+            self._hedge = bool(known)      # (28/12, B-118) mat mang: giu dieu da biet, dung doan
         self._hedge_ts = time.time()
         return bool(self._hedge)
 
@@ -656,7 +669,9 @@ class BinanceFutures:
                     out[tag + "_order"] = self._client.create_order(
                         symbol, otype, close_side, None, params=p_close)
                 except Exception as e1:  # noqa: BLE001
-                    if "-4061" in str(e1):      # (B-064) che do SAI: de tang ngoai xu ly
+                    # (B-064) che do SAI: de tang ngoai xu ly. (B-120) mat mang: lenh co the DA vao,
+                    # dat them kieu thu hai la 2 lenh chong nhau.
+                    if "-4061" in str(e1) or not order_rejected(e1):
                         raise
                     out[tag + "_order"] = self._client.create_order(
                         symbol, otype, close_side, qty, params=p_qty)
@@ -666,7 +681,7 @@ class BinanceFutures:
                     out[tag + "_order"] = self._client.create_order(
                         symbol, otype, close_side, qty, params=p_qty)
                 except Exception as e2:  # noqa: BLE001
-                    if "-4061" in str(e2):      # (B-064) che do SAI: de tang ngoai xu ly
+                    if "-4061" in str(e2) or not order_rejected(e2):      # nhu tren
                         raise
                     # fallback: closePosition=True (khong truyen quantity -> tranh -1106)
                     p_close["closePosition"] = True
@@ -699,6 +714,18 @@ class BinanceFutures:
         side = "sell" if direction == "LONG" else "buy"
         if self._client is None or self.dry_run:
             return {"symbol": symbol, "side": side, "qty": qty, "dry_run": True}
+        try:
+            return self._close_market(symbol, direction, side, qty, cid)
+        except Exception as e:  # noqa: BLE001
+            # (28/12, B-118) nho sai che do tai khoan ⇒ xoa cache, thu lai 1 lan (nhu lenh vao va
+            # SL/TP, B-064). Do that LIVE 20/11: SOL khong dong duoc vi `-4061`.
+            if "-4061" not in str(e):
+                raise
+            self._invalidate_hedge()
+            return self._close_market(symbol, direction, side, qty)
+
+    def _close_market(self, symbol: str, direction: str, side: str, qty: float,
+                      cid: str | None = None) -> dict:
         ps = self._pos_side(direction)
         params: dict = {"newClientOrderId": cid or _cid("close")}
         if ps:
@@ -725,8 +752,8 @@ class BinanceFutures:
         DUNG phia) va `q2 = min(quantize(qty_san), qty_yeu_cau)` — lenh chi co the GIAM
         vi the, khong bao gio lon hon vi the dang co. Sau khi gui, DOC LAI:
         `left_qty` > 0 ⇒ bao con du (so sach lech); phia KIA co vi the ⇒ `flipped`
-        (SL dong dung luc gui ⇒ lenh mo nguoc chieu) — vong `adopt` ke tiep se nhan va
-        arm bao ve, KHONG tu dong ban tiep (tranh "ping-pong" lenh).
+        (SL dong dung luc gui ⇒ lenh mo nguoc chieu) — `bot._send_close` dong lai DUNG 1 LAN
+        (B-118: `adopt` khong con nhan vi the la, de do la vi the khong SL khong ai quan ly).
         """
         left = self.position_qty(symbol, direction=direction)
         if left is None:
@@ -737,6 +764,8 @@ class BinanceFutures:
                     "already_closed": True, "left_qty": left,
                     "reason": str(err)[:200] if err is not None else ""}
         want = min(float(left), float(qty))
+        if 0 < left - want < 0.999999 * self.qty_step(symbol):
+            want = float(left)         # (B-123) so sach lech duoi 1 buoc khoi luong: dong ca phan le
         q2 = self.quantize_qty(symbol, want) or want
         if q2 > want:
             q2 = want                  # khong bao gio gui lon hon y dinh/vi the
@@ -748,6 +777,7 @@ class BinanceFutures:
         res = dict(out) if isinstance(out, dict) else {"order": out}
         after = self.position_qty(symbol, direction=direction)
         res.update({"qty": q2, "closed_without_reduce_only": True, "left_qty": after,
+                    "before_qty": left,
                     "reduce_only_error": str(err)[:200] if err is not None else ""})
         if after is None:
             res["verify_failed"] = True
@@ -790,6 +820,21 @@ class BinanceFutures:
         if aerr:
             out["error_algo"] = aerr
         return out
+
+    def cancel_ids(self, symbol: str, cids) -> int:
+        """(29/12, B-124) Huy DUNG cac lenh dieu kien cua bot theo clientOrderId. Tra so lenh huy duoc.
+
+        `cancel_symbol_orders` huy MOI lenh cua cap: nguon khac dang giu cap do thi mat luon cat lo.
+        """
+        want, n = {str(c) for c in cids or () if c}, 0
+        for o in (self.algo_orders(symbol) if want else ()):
+            if str(o.get("clientOrderId")) in want:
+                try:
+                    self._client.fapiPrivateDeleteAlgoOrder({"algoId": o.get("id")})
+                    n += 1
+                except Exception:  # noqa: BLE001  (vua khop / da huy)
+                    pass
+        return n
 
     def _cancel_algo(self, symbol: str) -> tuple:
         """Huy lenh dieu kien dang treo cua 1 symbol. Tra (so lenh, loi)."""
@@ -882,7 +927,7 @@ class BinanceFutures:
             self.last_error = ""
             return res
         except Exception as e:
-            self.last_error = str(e)
+            self.last_error = str(e) or type(e).__name__     # B-119: rong = "khong loi" voi nguoi goi
             return []
 
     def position_qty(self, symbol: str, direction: str | None = None) -> float | None:

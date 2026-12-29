@@ -75,6 +75,7 @@ class FakeExchange:
         self.rows = rows or []
         self.prot = prot or {}
         self.landing = landing          # position_qty() tra ve (None = khong doc duoc)
+        self.closed: set = set()        # cap da dong xong -> position_qty() = 0 (B-118)
         self.entry_raises = entry_raises
         self.arm_boom = arm_boom        # stop_tp_orders nem loi (vd demo -4045)
         self.close_already = close_already   # close_position tra `already_closed` (-2022)
@@ -120,6 +121,7 @@ class FakeExchange:
                     "reason": 'binance {"code":-2022,"msg":"ReduceOnly Order is rejected."}'}
         out = {"id": "close-1"}
         out.update(self.close_extra)
+        self.closed.add(s)
         return out
 
     def cancel_symbol_orders(self, s):
@@ -132,7 +134,7 @@ class FakeExchange:
 
     def position_qty(self, s, direction=None):
         self._log("position_qty", direction=direction)
-        return self.landing
+        return 0.0 if self.landing is None and s in self.closed else self.landing
 
     def fetch_protection(self, s):
         self._log("fetch_protection")
@@ -161,7 +163,7 @@ class FakeClient:
         self._n_create += 1
         self.calls.append(("create_order", otype, amount, dict(params or {})))
         if self.fail_first_create and self._n_create == 1:
-            raise RuntimeError("simulated -1106 until closePosition")
+            raise RuntimeError('binance {"code":-1106,"msg":"Parameter reduceonly sent when not required."}')
         return {"id": "o", "type": otype}
 
     def create_market_order(self, symbol, side, qty, params=None):
@@ -1391,7 +1393,7 @@ class TestBotSafety(unittest.TestCase):
         tra `-4164 notional < 5` khi dong vi the bui ⇒ vi the VAN nam tren san
         trong khi bot da xoa khoi so sach = **mo coi, khong SL/TP**.
 
-        Yeu cau: doc lai vi the THAT; san van giu thi GIU trong so sach + arm bao ve.
+        Yeu cau: doc lai vi the THAT; san van giu thi GIU trong so sach + giu bao ve.
         """
         from unittest import mock
         ex = FakeExchange(landing=0.1)          # sau khi "dong", san van con 0.1
@@ -1407,8 +1409,8 @@ class TestBotSafety(unittest.TestCase):
         self.assertIn(self.SYM, bot.portfolio.positions,
                       "vi the con tren san -> phai GIU trong so sach, khong bo roi")
         self.assertIn(self.SYM, bot.managed)
-        self.assertTrue(ex.named("stop_tp_orders"),
-                        "phai arm lai bao ve cho vi the con lai")
+        self.assertFalse(ex.named("cancel_symbol_orders"),
+                         "SL/TP dang treo phai con nguyen (B-118: khong huy roi moi dat lai)")
 
     def test_vi_the_binh_thuong_thi_khong_bi_coi_la_bui(self):
         """Vi the binh thuong (notional >= minNotional) khong duoc dong oan."""
@@ -1856,7 +1858,7 @@ class TestChienLuocSongQuaRestart(unittest.TestCase):
         bot.last_exits = {}
         bot.kill = _NoKill()
         bot.balance = 1000.0
-        bot._close = lambda *a, **k: None
+        bot._close = lambda *a, **k: True         # (B-118) True = san da dong that
         mt = new_trade("SOL/USDT:USDT", "LONG", 20.0, 1.0, 19.0, 22.0)
         mt.strategy = "A_TREND_PULLBACK"
         recs = []

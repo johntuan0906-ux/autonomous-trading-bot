@@ -22,11 +22,12 @@ cp .env.example .env   # điền API key
 ## 2. Chạy
 
 ```bash
-python main.py --once   # chạy 1 vòng scan (dry-run mặc định)
-python main.py          # vòng lặp liên tục
+python main.py --once   # chạy thử 1 vòng scan (chỉ nhận DRY_RUN=true)
+python main.py          # chạy thử liên tục (chỉ nhận DRY_RUN=true)
 ```
 
-`DRY_RUN=true` (mặc định) = không gửi lệnh thật, chỉ log quyết định.
+`DRY_RUN=true` (mặc định) = không gửi lệnh thật, chỉ log quyết định. Muốn giao dịch thật
+(testnet) thì chạy `run_forever.py` bên dưới: chỉ đường đó có vòng canh SL/TP.
 
 ### Chạy nền độc lập VS Code (tuần testnet)
 

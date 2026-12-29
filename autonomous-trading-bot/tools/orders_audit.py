@@ -206,16 +206,36 @@ def load_dust(base: Path) -> set:
     return {str(s) for s in (syms or [])}
 
 
+def stop_symbols(orders: list) -> set:
+    """Cap dang co it nhat 1 lenh CAT LO treo. Chi co TP thi khong tinh la duoc bao ve (B-121)."""
+    return {str((o or {}).get("symbol")) for o in orders or []
+            if str((o or {}).get("type") or "").upper() in PROTECT_TYPES
+            and "TAKE_PROFIT" not in str(o.get("type")).upper()}
+
+
+def big_symbols(positions: list, limit: float = 5.0) -> set:
+    """Cap co vi the >= `limit` USDT: khong the la "bui" du ten con trong `dust_skip.json` (B-121)."""
+    out = set()
+    for p in positions or []:
+        try:
+            ntl = abs(float(p.get("notional") or 0)) or abs(
+                float(p.get("contracts") or 0) * float(p.get("entryPrice") or 0))
+        except (TypeError, ValueError):
+            continue
+        if ntl >= limit:
+            out.add(str(p.get("symbol")))
+    return out
+
+
 def summarize(orders: list, positions: list, dust=None) -> dict:
     """Tong hop 1 lan cho ca bao cao + quyet dinh."""
     by_type = classify(orders)
     live = open_symbols(positions)
     orph = orphans(orders, positions)
     plan = plan_cleanup(orders, positions)
-    dust_live = sorted({str(s) for s in (dust or ())} & live)
+    dust_live = sorted(({str(s) for s in (dust or ())} & live) - big_symbols(positions))
     per_symbol = {s: protect_count(orders, s) for s in sorted(live)}
-    naked = sorted(s for s, n in per_symbol.items()
-                   if int(n) == 0 and s not in set(dust_live))
+    naked = sorted(live - stop_symbols(orders) - set(dust_live))
     return {
         "orders": len(orders or []),
         "positions": len(live),

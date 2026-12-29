@@ -30,10 +30,17 @@ def main(argv=None) -> int:
     sys.path.insert(0, str(BOT["testnet"]))
     from tools import orders_audit as A
 
+    def so_sach() -> set:
+        try:
+            return {A.to_raw_symbol(k) for k in json.loads((d / "logs/managed_state.json").read_text(encoding="utf-8"))["trades"]}
+        except Exception:  # noqa: BLE001
+            return set()
+
     cho = A.ban_until(d) - time.time()
     if cho > 0:
         print("san dang chan IP them %d phut, khong goi san de khong keo dai lenh chan" % (cho // 60 + 1))
         return 2
+    truoc = so_sach()        # doc truoc va sau khi goi san: lenh vua mo / vua dong giua chung khong phai bi quen
     try:
         san = A.build_client(A.read_env(d / ".env"), ten == "live")
         san.timeout = 15000
@@ -43,10 +50,7 @@ def main(argv=None) -> int:
     except Exception as e:  # noqa: BLE001 - thong bao loi mang co the kem chu ky trong dia chi, nen cat bo
         print("khong doc duoc san: %s %s" % (type(e).__name__, re.sub(r"\?\S+", "?...", str(e))[:160]))
         return 1
-    try:
-        cua_bot = {A.to_raw_symbol(k) for k in json.loads((d / "logs/managed_state.json").read_text(encoding="utf-8"))["trades"]}
-    except Exception:  # noqa: BLE001
-        cua_bot = set()
+    cua_bot = so_sach()
 
     can, tong = [], {True: 0.0, False: 0.0}
     print("%s %s: %d vi the (%d cua bot), %d lenh dieu kien dang cho"
@@ -55,11 +59,15 @@ def main(argv=None) -> int:
         bot, lai = s in cua_bot, float(p.get("unrealizedPnl") or 0)
         tong[bot] += lai
         ds = sorted((o for o in lenh if o.get("symbol") == s), key=lambda o: str(o.get("orderType")))
+        quen = (not bot and s not in truoc and float(p["contracts"]) * float(p.get("entryPrice") or 0) >= 5
+                and any(str(o.get("clientAlgoId")).startswith(MA_BOT) for o in ds))
         print("  %-5s%-13s%-6s%10g @ %-10g lai/lo %+8.2f | %s" % (
-            "BOT" if bot else "khac", s, p.get("side"), float(p["contracts"]), float(p.get("entryPrice") or 0), lai,
+            "BOT" if bot else "QUEN" if quen else "khac", s, p.get("side"), float(p["contracts"]), float(p.get("entryPrice") or 0), lai,
             "; ".join("%s %s [%s] %s" % (str(o.get("orderType")).replace("_MARKET", ""), o.get("triggerPrice"),
                                          "mark" if "MARK" in str(o.get("workingType")) else "last", str(o.get("clientAlgoId"))[:6])
                       for o in ds) or "khong co lenh"))
+        if quen:
+            can.append("%s con SL/TP cua bot nhung so sach khong ghi: bot da QUEN lenh nay" % s)
         if bot and not any(str(o.get("orderType")).startswith("STOP") for o in ds):
             can.append("%s cua bot KHONG CO CAT LO" % s)
         la = [str(o.get("clientAlgoId"))[:6] for o in ds if not str(o.get("clientAlgoId")).startswith(MA_BOT)]

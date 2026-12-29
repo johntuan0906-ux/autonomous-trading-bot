@@ -392,11 +392,13 @@ def _chk_protection(checks: list, env: dict, label: str, base=None) -> None:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import orders_audit as OA
         cli = OA.build_client(env, not flag(env, "BINANCE_TESTNET", True))
+        base = Path(base) if base else ROOT
+        before = OA.load_books(base)
         poss = [p for p in cli.fetch_positions() if float(p.get("contracts") or 0) != 0]
         # (22/10) Tru vi the BUI da ghi `dust_skip.json` (khong the dat SL/TP duoc) ra khoi
         # ket luan: neu khong thi cong cu vua bao dong gia vua che mat vi the TRAN that.
-        s = OA.summarize(OA.algo_orders(cli), poss,
-                         dust=OA.load_dust(Path(base) if base else ROOT))
+        s = OA.summarize(OA.algo_orders(cli), poss, dust=OA.load_dust(base),
+                         books=(before, OA.load_books(base)))
         if s["positions"] == 0 and s["orders"] == 0:
             add(checks, "OK", "bao-ve", "khong co vi the/lenh treo")
         elif s.get("naked"):
@@ -404,6 +406,10 @@ def _chk_protection(checks: list, env: dict, label: str, base=None) -> None:
                 "%d vi the TRAN (khong SL/TP): %s"
                 % (len(s["naked"]), ", ".join(s["naked"][:3])),
                 "python tools/orders_audit.py --target %s" % label.lower())
+        elif s["forgotten"]:
+            add(checks, "FAIL", "bao-ve", "bot da QUEN %d vi the dang mo: %s"
+                % (len(s["forgotten"]), ", ".join(s["forgotten"])),
+                "tra lai so sach theo OPERATIONS.md, dong 'Bot quen vi the dang mo'")
         elif s["to_cancel"] or s["orphans"]:
             add(checks, "FAIL", "bao-ve",
                 "%d vi the, %d lenh cho, %d lenh thua/mo coi"

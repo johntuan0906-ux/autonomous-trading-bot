@@ -122,6 +122,24 @@ class TestRedactionAndPathSafety(unittest.TestCase):
             self.assertTrue(DS.is_suspicious_path(p), f"Should block suspicious path: {p}")
 
 
+class TestViTheBotDaQuen(unittest.TestCase):
+    def test_bang_dieu_khien_khong_ghi_ok_khi_bot_quen_vi_the(self):
+        """(29/12, B-125) SL/TP con tren san nen bang ghi bao ve "OK", du bot da quen lenh do."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "logs").mkdir()
+            store = DS.DataStore(testnet_root=root, live_root=root / "live")
+            for quen, trang_thai in (([], "OK"), (["ADA/USDT:USDT"], "ALERT")):
+                _write_json(root / "logs" / "orders_snapshot.json", {
+                    "orders": 2, "positions": 1, "protect_orders": 2, "orphans": 0, "dupes": {}, "naked": [],
+                    "dust": [], "forgotten": quen})
+                ov = store.build_instance_overview("testnet")
+                self.assertEqual(ov["protection"]["status"], trang_thai)
+                self.assertEqual(ov["protection"]["forgotten"], quen)
+                self.assertEqual([a["level"] for a in ov["alerts"] if a["code"] == "FORGOTTEN_POS"], ["danger"] * len(quen))
+                self.assertEqual(store.get_positions("testnet")["orders_audit"]["forgotten"], quen)
+
+
 class TestDashboardEndToEnd(unittest.TestCase):
     """Spin up real loopback server over isolated temp TESTNET + LIVE fixtures."""
 

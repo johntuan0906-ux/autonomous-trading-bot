@@ -12,6 +12,7 @@
 - Mở lệnh: ghi `managed_state.json` trước khi gửi, SL/TP ngay sau khi khớp, thử 3 lượt; sàn không nhận SL thì đóng lệnh ngay và nghỉ mở lệnh mới 30 phút (`NO_SL`). Đóng lệnh: chỉ xóa sổ sách và hủy SL/TP khi sàn xác nhận đã đóng. Không đọc được vị thế, hoặc vị thế biến mất mà không có lệnh khớp nào đóng nó: giữ sổ sách, không mở lệnh mới, mỗi phút đọc lại (10 phút sau mới tin).
 - SL/TP được soi mỗi 60 giây, cả lúc nghỉ giữa hai vòng, lúc kill-switch ngắt và lúc LIVE bị interlock chặn mà còn vị thế.
 - Nguồn khác vào ngược chiều đúng cặp bot vừa đóng (`B-124`): trước đây bot nhận nhầm, hủy cắt lỗ rồi đóng lệnh của họ; nay so cả chiều và chỉ hủy đúng lệnh của mình.
+- Bot quên lệnh đang mở thì nay có báo (`B-125`): sự cố 09:58 ở trên kéo dài gần 8 giờ vì không công cụ nào nói ra. Bộ soi 10 phút một lần giờ so lệnh mã `glow…` trên sàn với `managed_state.json`, lệch là báo Telegram. Chỉ báo, không tự nhận lại; cách trả lại sổ sách ở `OPERATIONS.md`.
 - `B-123` là gốc của phần lớn "bụi": chốt 30% của 20.833 ALT là 6.249,9 nhưng sàn chỉ đóng 6.249, sổ sách trừ 6.249,9 nên SL/TP đặt thiếu 1 hợp đồng. Nay trừ đúng số sàn đã đóng.
 - `main.py` chỉ còn chạy thử (`DRY_RUN=true`), vì đường cũ này mở lệnh mà không canh SL/TP. Test: `tests/test_always_protected.py` chạy code thật trên sàn giả ở mức API ccxt.
 

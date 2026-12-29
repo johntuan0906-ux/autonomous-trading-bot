@@ -1536,6 +1536,26 @@ CLASSES = [
                   "test_always_protected.py::TestNguonKhacVaoNguocChieu::test_cap_con_vi_the_ma_san_khong_noi_chieu_thi_chua_ghi_bu",
                   "test_always_protected.py::TestNguonKhacVaoNguocChieu::test_tai_khoan_hai_chieu_thi_van_nhan_dung_phia_cua_bot"],
     },
+    {
+        "code": "B-125", "kind": "im-lang", "seen": "29/12/2026",
+        "title": "Bot quên vị thế đang mở mà không có gì báo, vì nhịp tim và SL/TP trên sàn trông vẫn bình thường",
+        "symptom": "TESTNET 29/12 09:58 bot bỏ 4 lệnh đang mở khỏi sổ sách (`B-119`) rồi chạy tiếp như không giữ lệnh nào. Chiều mới thấy khi soi tay, 17:45 mới trả lại được. Trong gần 8 giờ đó 4 lệnh không được chốt lời từng phần, không được dời SL về hòa vốn, và nếu mất SL/TP thì không ai đặt lại. Bộ soi 10 phút một lần chỉ hỏi vị thế có SL/TP trên sàn không; SL/TP vẫn còn nên nó báo sạch",
+        "guard": "`orders_audit.forgotten_symbols`: vị thế đang mở có lệnh chờ mã `glow…` (mã riêng của bot) mà `logs/managed_state.json` không ghi. Sổ sách được đọc trước và sau khi gọi sàn để lệnh vừa mở hay vừa đóng không bị báo nhầm; không đọc được thì không kết luận. `watch_regress` báo lên Telegram ngay lần soi đầu (loại `forgotten`), `ops.py`, `harness_audit` và bảng điều khiển cùng hiện. `orders_audit` nêu vị thế thiếu SL/TP và vị thế bị quên trước mọi kết luận khác; trước đây vị thế không có lệnh nào trên sàn được kết luận là sạch. Chỉ báo, không tự nhận lại: cách trả lại sổ sách ở `OPERATIONS.md`",
+        "files": ["tools/orders_audit.py", "tools/watch_regress.py", "tools/ops.py", "tools/harness_audit.py",
+                  "dashboard_server.py", "dashboard/app.js",
+                  "tests/test_orders_audit.py", "tests/test_watch_regress.py", "tests/test_dashboard_server.py"],
+        "tests": ["test_watch_regress.py::TestBotQuenViThe::test_su_co_29_12_thi_bao_ngay_lan_soi_dau",
+                  "test_watch_regress.py::TestBotQuenViThe::test_bot_dang_quan_ly_binh_thuong_thi_khong_bao",
+                  "test_watch_regress.py::TestBotQuenViThe::test_so_sach_doi_dung_luc_dang_doc_san_thi_khong_bao_nham",
+                  "test_watch_regress.py::TestBotQuenViThe::test_chi_dong_canh_bao_khi_da_doc_lai_duoc_san",
+                  "test_watch_regress.py::TestBotQuenViThe::test_chay_tay_cong_cu_nao_cung_thay",
+                  "test_watch_regress.py::TestBotQuenViThe::test_harness_audit_cung_thay",
+                  "test_dashboard_server.py::TestViTheBotDaQuen::test_bang_dieu_khien_khong_ghi_ok_khi_bot_quen_vi_the",
+                  "test_orders_audit.py::TestSummarize::test_viec_nang_noi_truoc",
+                  "test_orders_audit.py::TestViTheBuiVaTran::test_con_lenh_cua_bot_ma_so_sach_khong_ghi_thi_bao_bi_quen",
+                  "test_orders_audit.py::TestViTheBuiVaTran::test_khong_doc_duoc_so_sach_thi_khong_ket_luan_bi_quen",
+                  "test_orders_audit.py::TestViTheBuiVaTran::test_phan_du_qua_nho_bot_da_thoi_quan_ly_thi_khong_phai_bi_quen"],
+    },
 ]
 
 

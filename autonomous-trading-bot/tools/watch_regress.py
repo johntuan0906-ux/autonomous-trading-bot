@@ -194,6 +194,12 @@ def health(name: str, rep: dict, pids=None, *, max_hb_sec: float = MAX_HB_SEC,
     if nk:
         bad.append("%s: %d vi the TRAN (khong SL/TP): %s"
                    % (name, len(nk), ", ".join(nk[:3])))
+    # (29/12, B-125) Con SL/TP cua bot ma so sach khong ghi: bot khong chot loi, khong dat lai SL/TP, khong ghi
+    # so cho lenh do nua. Do that TESTNET 29/12: gan 8 tieng khong ai biet, vi bot giu 0 vi the trong van khoe.
+    fg = [str(x) for x in ((rep or {}).get("forgotten") or ())]
+    if fg:
+        bad.append("%s: bot da QUEN %d vi the dang mo (con SL/TP cua bot tren san, so sach khong ghi): %s "
+                   "-> OPERATIONS.md" % (name, len(fg), ", ".join(fg)))
     try:
         dp = int((rep or {}).get("dupes") or 0)
     except (TypeError, ValueError):
@@ -329,10 +335,11 @@ def refresh_orders(base: Path, *, client=None, write: bool = True) -> dict:
             client = OA.build_client(env, live)
         else:
             live = bool(getattr(client, "testnet", False) is False)
+        before = OA.load_books(base)
         poss = [p for p in (client.fetch_positions() or [])
                 if float(p.get("contracts") or 0) != 0]
         orders, _err = OA.all_orders(client, [str(p.get("symbol")) for p in poss])
-        s = OA.summarize(orders, poss, dust=OA.load_dust(base))
+        s = OA.summarize(orders, poss, dust=OA.load_dust(base), books=(before, OA.load_books(base)))
         s["target"] = "live" if live else "testnet"
         s["live"] = live
         if write:
@@ -363,6 +370,7 @@ def scan_instance(name: str, base: Path, *, baseline=None, minutes: float = 7.0,
         rep["orders_checked"] = not bool(snap.get("err"))
         rep["dupes"] = len(snap.get("dupes") or {}) if not snap.get("err") else None
         rep["naked"] = list(snap.get("naked") or [])
+        rep["forgotten"] = list(snap.get("forgotten") or [])
         if snap.get("err"):
             rep["orders_err"] = snap["err"]
     try:
@@ -474,6 +482,7 @@ def touch_state(rep: dict, state=None, path=None) -> dict:
 PROBLEM_KINDS = (
     ("KILL-SWITCH", "kill"),
     ("TRAN (khong SL/TP)", "naked"),
+    ("da QUEN", "forgotten"),
     ("bao ve TRUNG", "dupes"),
     ("khong co supervisor", "supervisor"),
     ("supervisor pid", "supervisor"),
@@ -517,7 +526,7 @@ def problem_gone(inst: dict, question: str, *, pids_known: bool = True) -> bool:
     if not str(question or "").startswith(head):
         return False
     pid = problem_id(name, str(question)[len(head):])
-    if pid in ("naked", "dupes") and not inst.get("orders_checked"):
+    if pid in ("naked", "dupes", "forgotten") and not inst.get("orders_checked"):
         return False
     if pid in ("supervisor", "child") and not pids_known:
         return False
@@ -689,10 +698,10 @@ def _print(rep: dict) -> None:
                  if i.get("child_pid") else "KHONG",
                  "TRIPPED" if i.get("kill_tripped") else "-", i.get("positions")))
         if i.get("orders_checked"):
-            print("         bao ve: %s vi the / %s lenh cho / %s mo coi / %s cap TRUNG / %s TRAN"
+            print("         bao ve: %s vi the / %s lenh cho / %s mo coi / %s cap TRUNG / %s TRAN / %s bi QUEN"
                   % (i.get("positions"), i.get("orders"), i.get("orphans") or 0,
                      i.get("dupes") if i.get("dupes") is not None else "?",
-                     len(i.get("naked") or [])))
+                     len(i.get("naked") or []), len(i.get("forgotten") or [])))
         elif i.get("orders_err"):
             print("         bao ve: khong doc duoc san (%s)" % i.get("orders_err"))
         if i.get("paused_until"):

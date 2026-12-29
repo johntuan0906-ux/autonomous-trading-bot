@@ -134,6 +134,7 @@ def _instance(name: str, d: Path, minutes: float) -> dict:
         # `watch_regress --orders` ghi.
         rep["dupes"] = len(snap.get("dupes") or {})
         rep["naked"] = list(snap.get("naked") or [])
+        rep["forgotten"] = list(snap.get("forgotten") or [])        # B-125
     except Exception:  # noqa: BLE001
         rep["positions"] = rep.get("managed_trades")
         rep["orders"] = None
@@ -169,6 +170,8 @@ def _print(rep: dict, minutes: float) -> None:
             extra += " | %d cap TRUNG" % rep["dupes"]
         if rep.get("naked"):
             extra += " | %d vi the TRAN" % len(rep["naked"])
+        if rep.get("forgotten"):
+            extra += " | %d vi the bi QUEN" % len(rep["forgotten"])
         print("         san: %s vi the / %s lenh cho / %s mo coi (snapshot orders_audit)%s"
               % (rep.get("positions"), rep.get("orders"), rep.get("orphans", 0), extra))
     if rep.get("kill_tripped"):

@@ -205,6 +205,9 @@ def bao_cao(ten: str, d: Path, t0: float) -> list:
         can.append("nhip tim cu %d phut" % (nhip // 60))
     if rs.get("tripped"):
         can.append("kill-switch dang ngat (%s)" % rs.get("reason"))
+    quen = doc_json(d / "logs/orders_snapshot.json").get("forgotten") or []       # watch_regress ghi moi 10 phut
+    if quen:
+        can.append("bot da QUEN %d vi the dang mo (%s)" % (len(quen), ", ".join(ngan(s) for s in quen)))
     print("== %s: bot %s %s, giam sat %s %s | nhip %d giay | vong %s (%s) | von %s | bot giu %d vi the | chuoi thua %s"
           % (ten.upper(), hb.get("pid"), "chay" if song["bot"] else "TAT", gs, "chay" if song["giam sat"] else "TAT",
              nhip, hb.get("round"), hb.get("phase"), hb.get("equity", "-"), vi_the, rs.get("consec_losses", "-")))

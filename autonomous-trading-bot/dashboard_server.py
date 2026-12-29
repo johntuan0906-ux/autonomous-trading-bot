@@ -550,6 +550,7 @@ class DataStore:
         if ord_ok and orders:
             protect_orders = _safe_int(orders.get("protect_orders"))
             naked_list = list(orders.get("naked") or [])
+            forgotten_list = list(orders.get("forgotten") or [])      # B-125
             orphan_count = _safe_int(orders.get("orphans"), 0)
             dupes_dict = orders.get("dupes") if isinstance(orders.get("dupes"), dict) else {}
             dust_list = list(orders.get("dust") or [])
@@ -561,12 +562,13 @@ class DataStore:
             )
             prot_status = (
                 "ALERT"
-                if (naked_list or dupes_dict or (orphan_count and orphan_count > 0))
+                if (naked_list or forgotten_list or dupes_dict or (orphan_count and orphan_count > 0))
                 else ("STALE" if (ord_mt and now - ord_mt > 3600) else "OK")
             )
         else:
             protect_orders = None
             naked_list = []
+            forgotten_list = []
             orphan_count = None
             dupes_dict = {}
             dust_list = []
@@ -607,6 +609,8 @@ class DataStore:
             alerts.append({"level": "danger", "code": "API_BAN", "msg": f"San dang chan IP (-1003): con {round(ban_remaining_s / 60.0, 1)} phut (den {ban.get('readable') or ''})"})
         if naked_list:
             alerts.append({"level": "danger", "code": "NAKED_POS", "msg": f"{len(naked_list)} vi the KHONG CO SL/TP: {', '.join(str(x) for x in naked_list)}"})
+        if forgotten_list:
+            alerts.append({"level": "danger", "code": "FORGOTTEN_POS", "msg": f"Bot da QUEN {len(forgotten_list)} vi the dang mo (con SL/TP cua bot, so sach khong ghi): {', '.join(str(x) for x in forgotten_list)}"})
         if dupes_dict:
             alerts.append({"level": "warn", "code": "DUPE_ORDERS", "msg": f"Co lenh bao ve trung: {', '.join(str(k) for k in dupes_dict.keys())}"})
         if orphan_count and orphan_count > 0:
@@ -678,6 +682,7 @@ class DataStore:
                 "protect_orders": protect_orders,
                 "expected_orders": expected_protect,
                 "naked": naked_list,
+                "forgotten": forgotten_list,
                 "orphans": orphan_count,
                 "dupes_count": len(dupes_dict),
                 "as_of": ord_mt,
@@ -898,6 +903,7 @@ class DataStore:
             "orphan_symbols": list(orders.get("orphan_symbols") or []),
             "dupes": dict(dupes_map),
             "naked": list(orders.get("naked") or []),
+            "forgotten": list(orders.get("forgotten") or []),
             "dust": list(orders.get("dust") or []),
             "per_symbol": dict(per_symbol),
         }

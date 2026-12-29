@@ -8,6 +8,7 @@ Boi canh that (12/10): Binance chuyen lenh dieu kien sang Algo Order API nen
 from __future__ import annotations
 
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -89,7 +90,8 @@ class TestSummarize(unittest.TestCase):
         self.assertIn("--dedupe", OA.verdict(s))
 
     def test_mo_coi_thi_bao_huy(self):
-        s = OA.summarize([_o("Z/USDT:USDT", "STOP_MARKET")], self.POS)
+        du = [_o("A/USDT:USDT", t) for t in ("STOP_MARKET", "TAKE_PROFIT_MARKET")]
+        s = OA.summarize(du + [_o("Z/USDT:USDT", "STOP_MARKET")], self.POS)
         self.assertEqual(s["orphans"], 1)
         self.assertIn("--cancel-orphans", OA.verdict(s))
 
@@ -101,7 +103,15 @@ class TestSummarize(unittest.TestCase):
         self.assertIn("gon", OA.verdict(s))
 
     def test_sach(self):
-        self.assertIn("sach", OA.verdict(OA.summarize([], self.POS)))
+        self.assertIn("sach", OA.verdict(OA.summarize([], [])))
+
+    def test_viec_nang_noi_truoc(self):
+        """(29/12, B-125) Vi the khong co lenh nao tren san tung duoc ket luan la "sach", "MO COI" thi che mat "TRAN"."""
+        mo_coi = [_o("Z/USDT:USDT", "STOP_MARKET")]
+        for orders in ([], mo_coi):
+            self.assertIn("TRAN", OA.verdict(OA.summarize(orders, self.POS)), orders)
+        cua_bot = [dict(_o("A/USDT:USDT", t), clientOrderId="glowsg1") for t in ("STOP_MARKET", "TAKE_PROFIT_MARKET")]
+        self.assertIn("QUEN", OA.verdict(OA.summarize(cua_bot + mo_coi, self.POS, books=(set(), set()))))
 
 
 class TestEnvDoc(unittest.TestCase):
@@ -296,6 +306,52 @@ class TestViTheBuiVaTran(unittest.TestCase):
                {"symbol": "S/USDT:USDT", "contracts": 1, "entryPrice": 0.3}]
         s = OA.summarize([], pos, dust={"ACE/USDT:USDT", "S/USDT:USDT"})
         self.assertEqual((s["naked"], s["dust"]), (["ACE/USDT:USDT"], ["S/USDT:USDT"]))
+
+    # (29/12, B-125) Bot quen 4 lenh dang mo gan 8 tieng ma khong ai biet: giu 0 vi the thi trong van khoe.
+    def _bon_vi_the(self):
+        """ADA + ALGO cua bot, INJ cua nguon khac, WLD mo tay (lenh khong co ma); ZEC da dong, con sot lenh cua bot."""
+        pos = [self._pos(s + "/USDT:USDT") for s in ("ADA", "ALGO", "INJ", "WLD")]
+        ma = {"ADA": "glowadoptsl1798430329977", "ALGO": "glowsgtp1798509358756", "INJ": "q13s_1", "WLD": None}
+        ma["ZEC"] = "glowsgsl1798509358756"
+        return pos, [dict(_o(s + "/USDT:USDT", t), clientOrderId=m) for s, m in ma.items()
+                     for t in ("STOP_MARKET", "TAKE_PROFIT_MARKET")]
+
+    def test_con_lenh_cua_bot_ma_so_sach_khong_ghi_thi_bao_bi_quen(self):
+        pos, orders = self._bon_vi_the()
+        so = {"ALGO/USDT:USDT"}
+        s = OA.summarize(orders, pos, books=(so, so))
+        self.assertEqual((s["forgotten"], s["naked"]), (["ADA/USDT:USDT"], []))
+        self.assertIn("QUEN", OA.verdict(s))
+        self.assertIn("ADA/USDT:USDT", OA.verdict(s))
+        so = {"ALGO/USDT:USDT", "ADA/USDT:USDT"}
+        self.assertNotIn("QUEN", OA.verdict(OA.summarize(orders, pos, books=(so, so))))
+
+    def test_vua_mo_hay_vua_dong_trong_luc_doc_san_thi_khong_phai_bi_quen(self):
+        pos, orders = self._bon_vi_the()
+        du = {"ADA/USDT:USDT", "ALGO/USDT:USDT"}
+        for books in ((set(), du), (du, set())):
+            self.assertEqual(OA.summarize(orders, pos, books=books)["forgotten"], [], books)
+
+    def test_khong_doc_duoc_so_sach_thi_khong_ket_luan_bi_quen(self):
+        pos, orders = self._bon_vi_the()
+        for books in ((), (None, set()), (set(), None)):
+            self.assertEqual(OA.summarize(orders, pos, books=books)["forgotten"], [], books)
+
+    def test_phan_du_qua_nho_bot_da_thoi_quan_ly_thi_khong_phai_bi_quen(self):
+        pos = [{"symbol": "S/USDT:USDT", "contracts": 1, "entryPrice": 0.3}]
+        orders = [dict(_o("S/USDT:USDT", "STOP_MARKET"), clientOrderId="glowsgsl1")]
+        s = OA.summarize(orders, pos, dust={"S/USDT:USDT"}, books=(set(), set()))
+        self.assertEqual((s["forgotten"], s["dust"]), ([], ["S/USDT:USDT"]))
+
+    def test_doc_so_sach(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(OA.load_books(Path(d)), "thieu file = khong biet")
+            f = Path(d) / "logs" / "managed_state.json"
+            f.parent.mkdir()
+            for noi_dung, can in (('{"trades": {}}', set()), ('{"trades": {"ADA/USDT:USDT": {}}}', {"ADA/USDT:USDT"}),
+                                  ('{"trades"', None), ('{}', None), ('[]', None)):
+                f.write_text(noi_dung, encoding="utf-8")
+                self.assertEqual(OA.load_books(Path(d)), can, noi_dung)
 
     def test_dust_chi_tinh_vi_the_dang_mo(self):
         pos = [self._pos("SOL/USDT:USDT")]

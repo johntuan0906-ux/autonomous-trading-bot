@@ -27,6 +27,7 @@ Trong /loop, mỗi vòng chỉ chạy lại script với `--tu` là giờ của 
 - LIVE bị kill-switch ngắt là trạng thái người dùng chủ ý giữ (dặn lại gần nhất ngày 25/12/2026). Chỉ nêu lại trong một câu ngắn, trừ khi trạng thái này đổi.
 - Không có lệnh mới thường là do các bộ lọc làm đúng việc. Nêu lý do chiếm nhiều lượt nhất, và chiều nào đang bị tin tức chặn. `SKIP_OPEN` chỉ là cặp đang có vị thế, không phải tín hiệu bị mất.
 - `khac` trong `vi_the.py` là vị thế của nguồn khác trên cùng tài khoản. Người dùng đã dặn để yên.
+- `QUEN` là vị thế còn SL/TP của bot nhưng sổ sách của bot không ghi, tức bot đã quên lệnh đó. Đây là sự cố thật (đã xảy ra ngày 29/12/2026): báo ngay cho người dùng. Cách trả lại sổ sách nằm ở dòng "Bot quên vị thế đang mở" trong `OPERATIONS.md`.
 - `lenh la (q13g...)` trên vị thế của bot là lệnh dừng do nguồn khác gắn thêm, chạy theo giá khớp nên dễ dính giật giá. Báo cho người dùng, không tự huỷ.
 - Vài dòng `Retrying` là mạng chập chờn, bỏ qua nếu vòng quét vẫn đều.
 

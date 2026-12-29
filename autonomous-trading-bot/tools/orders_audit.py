@@ -227,7 +227,34 @@ def big_symbols(positions: list, limit: float = 5.0) -> set:
     return out
 
 
-def summarize(orders: list, positions: list, dust=None) -> dict:
+#: Moi lenh bot gui deu mang clientOrderId bat dau bang chu nay (`exchange._cid`).
+BOT_CID = "glow"
+
+
+def load_books(base: Path) -> set | None:
+    """Cap bot dang quan ly theo `logs/managed_state.json`. None = khong doc duoc, dung ket luan gi."""
+    try:
+        return {str(s) for s in json.loads((Path(base) / "logs" / "managed_state.json").read_text(
+            encoding="utf-8"))["trades"]}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def forgotten_symbols(orders: list, positions: list, books=(), dust=()) -> list:
+    """(29/12, B-125) Vi the tren san con SL/TP CUA BOT nhung so sach khong ghi = bot da quen lenh do.
+
+    Do that TESTNET 29/12: 4 lenh bi quen gan 8 tieng ma khong ai biet, vi bot giu 0 vi the thi trong van
+    khoe. `books` = cac lan doc so sach truoc VA sau khi doc san: co trong mot lan la du (lenh vua mo hoac
+    vua dong giua chung). Thieu mot lan doc -> khong ket luan. Bui bot da thoi quan ly thi khong tinh.
+    """
+    if not books or any(b is None for b in books):
+        return []
+    mine = {str((o or {}).get("symbol")) for o in orders or []
+            if str((o or {}).get("clientOrderId") or "").startswith(BOT_CID)}
+    return sorted((open_symbols(positions) & mine) - set().union(*books) - set(dust or ()))
+
+
+def summarize(orders: list, positions: list, dust=None, books=()) -> dict:
     """Tong hop 1 lan cho ca bao cao + quyet dinh."""
     by_type = classify(orders)
     live = open_symbols(positions)
@@ -248,6 +275,7 @@ def summarize(orders: list, positions: list, dust=None) -> dict:
         "per_symbol": per_symbol,
         "dust": dust_live,
         "naked": naked,
+        "forgotten": forgotten_symbols(orders, positions, books, dust_live),
         "keep": len(plan["keep"]),
         "to_cancel": len(plan["cancel"]),
     }
@@ -255,6 +283,16 @@ def summarize(orders: list, positions: list, dust=None) -> dict:
 
 def verdict(s: dict) -> str:
     """Ket luan 1 dong tu ket qua `summarize` (tach rieng de test duoc)."""
+    # (22/10) Vi the TRAN (khong SL/TP, khong phai bui) phai la KET LUAN rieng —
+    # truoc day bi lan vao dong "gon" nen khong ai thay. (29/12, B-125) Viec nang noi truoc:
+    # vi the khong co lenh nao tren san tung duoc ket luan la "sach".
+    naked = [str(x) for x in (s.get("naked") or ())]
+    if naked:
+        return ("%d vi the TRAN (khong SL/TP) -> dat bao ve ngay: %s"
+                % (len(naked), ", ".join(sorted(naked)[:3])))
+    if s.get("forgotten"):
+        return ("bot da QUEN %d vi the dang mo (con SL/TP cua bot, so sach khong ghi) -> tra lai so sach "
+                "theo OPERATIONS.md: %s" % (len(s["forgotten"]), ", ".join(s["forgotten"])))
     if not s["orders"]:
         return "sach (khong co lenh cho)"
     if s["orphans"]:
@@ -266,12 +304,6 @@ def verdict(s: dict) -> str:
     if int(s.get("to_cancel") or 0) > 0:
         return ("con %d lenh thua -> gom lai (python tools/orders_audit.py "
                 "--dedupe)" % s["to_cancel"])
-    # (22/10) Vi the TRAN (khong SL/TP, khong phai bui) phai la KET LUAN rieng —
-    # truoc day bi lan vao dong "gon" nen khong ai thay.
-    naked = [str(x) for x in (s.get("naked") or ())]
-    if naked:
-        return ("%d vi the TRAN (khong SL/TP) -> dat bao ve ngay: %s"
-                % (len(naked), ", ".join(sorted(naked)[:3])))
     dust = {str(x) for x in (s.get("dust") or ())}
     if dust:
         return ("gon (ngoai %d vi the BUI da ghi dust_skip — khong the dat SL/TP)"
@@ -376,6 +408,7 @@ def main(argv=None) -> int:
         return 3
 
     cli = build_client(env, live)
+    before = load_books(base)
     try:
         poss = [p for p in cli.fetch_positions() if float(p.get("contracts") or 0) != 0]
     except Exception as e:  # noqa: BLE001
@@ -389,7 +422,7 @@ def main(argv=None) -> int:
         return 1
     syms = [str(p.get("symbol")) for p in poss]
     orders, err = _all_orders(cli, syms)
-    s = summarize(orders, poss, dust=load_dust(base))
+    s = summarize(orders, poss, dust=load_dust(base), books=(before, load_books(base)))
     s["target"] = args.target
     s["live"] = live
 
@@ -421,6 +454,8 @@ def main(argv=None) -> int:
                 flag = "   <-- DU/TRUNG (chi can 2)"
             elif n == 0:
                 flag = "   <-- TRAN: KHONG co SL/TP"
+            elif sym in s["forgotten"]:
+                flag = "   <-- BI QUEN: con SL/TP cua bot, so sach khong ghi"
             else:
                 flag = ""
             print("    %-20s bao ve=%d%s" % (sym, n, flag))

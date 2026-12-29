@@ -8,6 +8,8 @@ nhip tim cu, kill-switch, cong tam dung.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -580,6 +582,102 @@ class TestBaoVeTrenSan(unittest.TestCase):
                   enqueue=lambda q, **k: {"ok": False, "path": "C:/Windows/System32/logs/q.json"})
         log = (d / "logs" / "regress_watch.log").read_text(encoding="utf-8")
         self.assertIn("KHONG GHI DUOC HANG DOI", log)
+
+
+class TestBotQuenViThe(unittest.TestCase):
+    """(29/12, B-125) Dung lai su co TESTNET 29/12: 4 lenh cua bot con tren san, so sach rong."""
+
+    CUA_BOT = ("ADA/USDT:USDT", "ALGO/USDT:USDT", "LAB/USDT:USDT", "VTHO/USDT:USDT")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "logs").mkdir()
+        (self.dir / "logs" / "turbo_err.log").write_text("", encoding="utf-8")
+        (self.dir / "logs" / "heartbeat.json").write_text(
+            json.dumps({"ts": time.time(), "pid": 111, "round": 7, "phase": "end"}), encoding="utf-8")
+        (self.dir / "logs" / ".supervisor.lock").write_text("222", encoding="utf-8")
+        self.so_sach([])
+
+    def so_sach(self, syms):
+        (self.dir / "logs" / "managed_state.json").write_text(
+            json.dumps({"saved_ts": time.time(), "trades": {s: {} for s in syms}}), encoding="utf-8")
+
+    def san(self, trong_luc_doc=None):
+        ma = {**{s: "glowadoptsl1" for s in self.CUA_BOT}, "INJ/USDT:USDT": "q13s_1"}
+        cli = _FakeClient(positions=[{"symbol": s, "contracts": 10, "entryPrice": 5.0} for s in ma],
+                          orders=[{"symbol": s, "type": t, "clientOrderId": m} for s, m in ma.items()
+                                  for t in ("STOP_MARKET", "TAKE_PROFIT_MARKET")])
+        doc = cli.fetch_positions
+        cli.fetch_positions = lambda: (trong_luc_doc and trong_luc_doc(), doc())[1]
+        return cli
+
+    def soi(self, cli=None):
+        rep = WR.scan_instance("TESTNET", self.dir, pids={111, 222}, orders=True, client=cli or self.san())
+        return rep, [p for p in rep["problems"] if WR.problem_kind(p) == "forgotten"]
+
+    def test_su_co_29_12_thi_bao_ngay_lan_soi_dau(self):
+        rep, quen = self.soi()
+        self.assertEqual(len(rep["problems"]), 1, rep["problems"])
+        self.assertTrue(quen and all(s in quen[0] for s in self.CUA_BOT), quen)
+        self.assertNotIn("INJ", quen[0], "vi the cua nguon khac")
+        hoi: list = []
+        WR.notify({"instances": [rep]}, state={}, now=lambda: 1000.0, path=self.dir / "regress_watch.json",
+                  enqueue=lambda q, **k: hoi.append((q, k["priority"])) or {"ok": True})
+        self.assertEqual(len(hoi), 1)
+        self.assertIn("QUEN 4 vi the", hoi[0][0])
+        self.assertEqual(hoi[0][1], "high")
+
+    def test_bot_dang_quan_ly_binh_thuong_thi_khong_bao(self):
+        self.so_sach(self.CUA_BOT)
+        self.assertEqual(self.soi()[0]["problems"], [])
+
+    def test_so_sach_doi_dung_luc_dang_doc_san_thi_khong_bao_nham(self):
+        self.assertEqual(self.soi(self.san(lambda: self.so_sach(self.CUA_BOT)))[1], [], "vua mo lenh")
+        self.so_sach(self.CUA_BOT)
+        self.assertEqual(self.soi(self.san(lambda: self.so_sach([])))[1], [], "vua dong lenh")
+
+    def test_chi_dong_canh_bao_khi_da_doc_lai_duoc_san(self):
+        rep, quen = self.soi()
+        hoi = WR.PROBLEM_HEAD % "TESTNET" + quen[0]
+        self.assertFalse(WR.problem_gone(rep, hoi), "van con bi quen")
+        loi = self.san()
+        loi.fetch_positions = mock.Mock(side_effect=RuntimeError("mat mang"))
+        rep, quen = self.soi(loi)
+        self.assertEqual(quen, [], "khong doc duoc san thi khong bao theo so lieu cu")
+        self.assertFalse(WR.problem_gone(rep, hoi), "nhung cung chua duoc dong canh bao")
+        self.so_sach(self.CUA_BOT)
+        self.assertTrue(WR.problem_gone(self.soi()[0], hoi), "da tra lai so sach")
+
+    def in_ra(self, ham, *a):
+        with contextlib.redirect_stdout(io.StringIO()) as ra:
+            ham(*a)
+        return ra.getvalue()
+
+    def test_chay_tay_cong_cu_nao_cung_thay(self):
+        import orders_audit as OA
+        rep = self.soi()[0]                                          # ghi `logs/orders_snapshot.json`
+        self.assertIn("4 bi QUEN", self.in_ra(WR._print, {"instances": [rep], "ok": False, "problems": rep["problems"]}))
+        self.assertIn("4 vi the bi QUEN", self.in_ra(WR.OPS._print, WR.OPS._instance("TESTNET", self.dir, 7.0), 7.0))
+        (self.dir / ".env").write_text("BINANCE_API_KEY=x\nBINANCE_API_SECRET=x\nBINANCE_TESTNET=true\n", encoding="utf-8")
+        with mock.patch.object(OA, "ROOT", self.dir), mock.patch.object(OA, "build_client", lambda *_a: self.san()):
+            self.assertEqual(self.in_ra(OA.main, ["--target", "testnet"]).count("<-- BI QUEN"), 4)
+            self.so_sach(self.CUA_BOT)
+            self.assertNotIn("QUEN", self.in_ra(OA.main, ["--target", "testnet"]))
+
+    def test_harness_audit_cung_thay(self):
+        import harness_audit as HA
+        import orders_audit as OA
+        cli = self.san()
+        lenh = cli.fetch_open_orders()
+        checks: list = []
+        with mock.patch.object(OA, "build_client", lambda *_a: cli), mock.patch.object(OA, "algo_orders", lambda _c: lenh):
+            HA._chk_protection(checks, {}, "TESTNET", base=self.dir)
+            self.so_sach(self.CUA_BOT)
+            HA._chk_protection(checks, {}, "TESTNET", base=self.dir)
+        self.assertEqual([c["level"] for c in checks], ["FAIL", "OK"])
+        self.assertIn("QUEN", str(checks[0]))
 
 
 class TestCanhBaoAgentHetQuota(unittest.TestCase):

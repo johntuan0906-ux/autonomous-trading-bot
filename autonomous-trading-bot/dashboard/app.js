@@ -224,7 +224,7 @@
     const pr = d.protection;
     const protText = pr.status === "UNKNOWN"
       ? "UNKNOWN"
-      : `${pr.protect_orders ?? "?"}/${pr.expected_orders ?? "?"}${pr.naked && pr.naked.length ? ` (${pr.naked.length} TRẦN!)` : ""}`;
+      : `${pr.protect_orders ?? "?"}/${pr.expected_orders ?? "?"}${pr.naked && pr.naked.length ? ` (${pr.naked.length} TRẦN!)` : ""}${pr.forgotten && pr.forgotten.length ? ` (${pr.forgotten.length} BỊ QUÊN!)` : ""}`;
     setVital("vp-prot", protText, pr.status === "OK" ? "ok" : (pr.status === "ALERT" ? "danger" : "warn"));
 
     const banText = d.api_ban.active
@@ -519,7 +519,7 @@
           el("h3", { className: "card-title", text: "Kiểm kê lệnh bảo vệ Algo API (orders_snapshot.json)" }),
           el("div", { className: "card-sub", text: `Snapshot: ${oa.as_of_human || "UNKNOWN"} (0 gọi API sàn trực tiếp)` })
         ),
-        badge(oa.known ? ((oa.naked || []).length ? "CÓ VỊ THẾ TRẦN" : "ĐỒNG BỘ") : "UNKNOWN", oa.known ? ((oa.naked || []).length ? "danger" : "ok") : "warn")
+        badge(oa.known ? ((oa.naked || []).length ? "CÓ VỊ THẾ TRẦN" : (oa.forgotten || []).length ? "BOT QUÊN VỊ THẾ" : "ĐỒNG BỘ") : "UNKNOWN", oa.known ? ((oa.naked || []).length || (oa.forgotten || []).length ? "danger" : "ok") : "warn")
       ),
       el("div", { className: "grid-4" },
         kpi("Lệnh bảo vệ", String(oa.protect_orders ?? "N/A"), `Tổng lệnh: ${oa.orders ?? "N/A"}`),

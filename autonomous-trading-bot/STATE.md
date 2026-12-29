@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 29/12/2026 18:16:23 · commit `d9fa417e`
+- **Cập nhật**: 29/12/2026 18:46:23 · commit `2a5ce1a8`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `25168` · round `9` · nhịp tim cách đây 46.0s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4986.47 USDT
+- **Bot**: pid `25168` · round `18` · nhịp tim cách đây 56.9s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4981.75 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3195 lệnh đóng, WR 47.32%, E(R) 0.1956, PnL -2263.68$)
@@ -46,7 +46,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | ADA/USDT:USDT | LONG | 259.0 | 0.1334 | 0.116798 | 0.163004 | False | False | 0.036 |
 | ALGO/USDT:USDT | LONG | 554.1 | 0.10818 | 0.100962 | 0.122616 | False | False | 0.815 |
 | LAB/USDT:USDT | SHORT | 3153.7 | 0.02117 | 0.022385 | 0.018769 | False | False | 0.53 |
-| VTHO/USDT:USDT | SHORT | 196489.0 | 0.000374 | 0.000394 | 0.000334 | False | False | 0.199 |
+| VTHO/USDT:USDT | SHORT | 196489.0 | 0.000374 | 0.000394 | 0.000334 | False | False | 0.215 |
 
 ---
 

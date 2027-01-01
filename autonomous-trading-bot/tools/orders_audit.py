@@ -98,15 +98,26 @@ def algo_orders(cli, symbol: str | None = None) -> list:
                         "stopPrice": o.get("triggerPrice"),
                         "clientOrderId": o.get("clientAlgoId"),
                         "algo": True,
-                        "ts": float(o.get("bookTime") or o.get("time") or 0)})
+                        # (B-126) san tra `createTime`; doc sai ten thi moi lenh deu 0 -> giu nham lenh CU NHAT
+                        "ts": float(o.get("createTime") or 0)})
     except Exception:  # noqa: BLE001
         return out
     return out
 
 
+#: Moi lenh bot gui deu mang clientOrderId bat dau bang chu nay (`exchange._cid`).
+BOT_CID = "glow"
+
+
+def is_mine(o) -> bool:
+    """Lenh do BOT dat? (01/01/2027, B-126) Lenh cua nguon khac, ke ca lenh dat tay, thi khong dung den."""
+    return str((o or {}).get("clientOrderId") or "").startswith(BOT_CID)
+
+
 def plan_cleanup(orders: list, positions: list) -> dict:
     """Chia lenh cho thanh KEEP / CANCEL (ham thuan, test duoc).
 
+    Chi xet lenh CUA BOT; lenh cua nguon khac luon nam ben KEEP (B-126).
     Quy tac (theo huong "it ma chat"):
       1. Lenh cua symbol KHONG con vi the  -> HUY (mo coi, co the kich hoat nham).
       2. Moi cap (symbol, type) cua vi the dang mo chi giu **1 lenh MOI NHAT**
@@ -118,6 +129,9 @@ def plan_cleanup(orders: list, positions: list) -> dict:
     newest: dict = {}
     for o in orders or []:
         sym = str((o or {}).get("symbol"))
+        if not is_mine(o):
+            keep.append(o)
+            continue
         if sym not in live:
             cancel.append(o)
             continue
@@ -146,9 +160,9 @@ def open_symbols(positions: list) -> set:
 
 
 def orphans(orders: list, positions: list) -> list:
-    """Lenh treo thuoc symbol KHONG con vi the -> rac, nen huy."""
+    """Lenh CUA BOT thuoc symbol KHONG con vi the -> rac, nen huy."""
     live = open_symbols(positions)
-    return [o for o in (orders or []) if str((o or {}).get("symbol")) not in live]
+    return [o for o in (orders or []) if is_mine(o) and str((o or {}).get("symbol")) not in live]
 
 
 def protect_count(orders: list, symbol: str) -> int:
@@ -163,10 +177,11 @@ def protect_count(orders: list, symbol: str) -> int:
 
 
 def dupes(orders: list, positions: list) -> dict:
-    """symbol -> so lenh bao ve khi nhieu hon 2 (dung ra chi can 1 SL + 1 TP)."""
+    """symbol -> so lenh bao ve CUA BOT khi nhieu hon 2 (dung ra chi can 1 SL + 1 TP)."""
     out: dict = {}
+    mine = [o for o in orders or [] if is_mine(o)]
     for s in sorted(open_symbols(positions)):
-        n = protect_count(orders, s)
+        n = protect_count(mine, s)
         if n > 2:
             out[s] = n
     return out
@@ -227,10 +242,6 @@ def big_symbols(positions: list, limit: float = 5.0) -> set:
     return out
 
 
-#: Moi lenh bot gui deu mang clientOrderId bat dau bang chu nay (`exchange._cid`).
-BOT_CID = "glow"
-
-
 def load_books(base: Path) -> set | None:
     """Cap bot dang quan ly theo `logs/managed_state.json`. None = khong doc duoc, dung ket luan gi."""
     try:
@@ -249,8 +260,7 @@ def forgotten_symbols(orders: list, positions: list, books=(), dust=()) -> list:
     """
     if not books or any(b is None for b in books):
         return []
-    mine = {str((o or {}).get("symbol")) for o in orders or []
-            if str((o or {}).get("clientOrderId") or "").startswith(BOT_CID)}
+    mine = {str((o or {}).get("symbol")) for o in orders or [] if is_mine(o)}
     return sorted((open_symbols(positions) & mine) - set().union(*books) - set(dust or ()))
 
 
@@ -262,7 +272,10 @@ def summarize(orders: list, positions: list, dust=None, books=()) -> dict:
     plan = plan_cleanup(orders, positions)
     dust_live = sorted(({str(s) for s in (dust or ())} & live) - big_symbols(positions))
     per_symbol = {s: protect_count(orders, s) for s in sorted(live)}
-    naked = sorted(live - stop_symbols(orders) - set(dust_live))
+    # (B-126) Vi the co trong so sach cua bot thi phai con cat lo CUA BOT; cat lo nguon khac gan them khong tinh.
+    booked = set.intersection(*books) if books and None not in books else set()
+    bare = (live - stop_symbols(orders)) | ((live & booked) - stop_symbols(filter(is_mine, orders or [])))
+    naked = sorted(bare - set(dust_live))
     return {
         "orders": len(orders or []),
         "positions": len(live),
@@ -355,9 +368,11 @@ def all_orders(cli, symbols=None) -> tuple:
 
 
 def cancel_orders(cli, orders: list) -> tuple:
-    """Huy tung lenh (algo -> endpoint algo, thuong -> cancel_order). Tra (ok, loi)."""
+    """Huy tung lenh CUA BOT (algo -> endpoint algo, thuong -> cancel_order). Tra (ok, loi)."""
     ok = bad = 0
     for o in orders or []:
+        if not is_mine(o):
+            continue
         try:
             if (o or {}).get("algo"):
                 fn = getattr(cli, "fapiPrivateDeleteAlgoOrder", None)
@@ -450,7 +465,7 @@ def main(argv=None) -> int:
         for sym, n in s["per_symbol"].items():
             if sym in dust:
                 flag = "   <-- BUI (da ghi dust_skip: khong the dat SL/TP)"
-            elif n > 2:
+            elif sym in s["dupes"]:
                 flag = "   <-- DU/TRUNG (chi can 2)"
             elif n == 0:
                 flag = "   <-- TRAN: KHONG co SL/TP"

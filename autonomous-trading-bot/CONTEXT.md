@@ -10,11 +10,16 @@
 
 **Quyết định của người vận hành đang có hiệu lực** (muốn đổi thì hỏi lại, đừng tự đổi):
 - Lệnh nào của bot cũng phải có SL/TP trên sàn (28/12, `B-118` → `B-125`).
-- Nguồn khác giao dịch trên cùng tài khoản thì để yên, trùng cặp thì bot vào cặp khác (23/12, `B-089`).
+- Nguồn khác giao dịch trên cùng tài khoản thì để yên, trùng cặp thì bot vào cặp khác (23/12, `B-089`). Lệnh không mang mã `glow…` thì không đụng đến, kể cả khi gắn lên vị thế của bot (01/01/2027, `B-126`).
 - SL 6×ATR, TP 12×ATR (chốt 24/12). SL/TP theo giá mark chỉ ở TESTNET (27/12, `B-114`).
 - Không tăng `MAX_POSITIONS` của LIVE và trần tổng rủi ro 1,6% của TESTNET (`H-20261106-004`).
 - Kill-switch: TESTNET tự gỡ sau 1 giờ. LIVE không tự gỡ theo giờ: chỉ người vận hành gỡ, hoặc cơ chế tự mở khi đủ 7 chốt (28/12, `B-115`, `B-116`).
 - Giữ bật `AUTO_SYNC_LIVE_PARITY` và `AUTO_RESUME_ATB_LIVE` trên TESTNET (28/12). Mọi sửa tay trong `atb-live/` cần người vận hành xác nhận trong phiên chat đó.
+
+**Công cụ của bot thôi xóa lệnh của nguồn khác (01/01/2027, `B-126`)**:
+- Nguồn khác gắn SL/TP riêng (`q13g_`/`q13h_`, theo giá khớp) lên vị thế của bot ở TESTNET. Bộ soi 10 phút một lần tưởng là lệnh trùng nên tự xóa, họ lại đặt: 2.914 lệnh từ 26/12 đến 15:10 ngày 01/01 trên 6 cặp. Nay chỉ gom và hủy lệnh mã `glow…`; lượt soi 15:20 không xóa lệnh nào.
+- Bộ soi chạy từ thư mục TESTNET cho cả hai bot nên có hiệu lực ngay, cả với LIVE. Phần trong `exchange.py` (hủy lệnh khi đóng, đọc SL/TP) cần khởi động lại bot; LIVE còn cần đồng bộ code.
+- Hệ quả đã biết: lệnh của họ nay nằm lại lâu dài, có thể đóng vị thế của bot sớm (ADA vào 0,1334 có chốt lời lạ ở 0,1336). Khi chấm một lệnh TESTNET phải xem mã lệnh nào đã đóng nó.
 
 **Lệnh của bot luôn phải có SL/TP: bảy chỗ hở đã vá (29/12/2026, `B-118` → `B-124`)**:
 - Người vận hành yêu cầu ngày 28/12. Lúc rà, cả 4 vị thế của bot đủ SL/TP và đường bình thường vẫn tốt; chỗ hở nằm ở lúc có lỗi, và đã gây hại thật: LIVE 20/11 có 4 vị thế không SL trong 1 giờ 44 phút, TESTNET 29/12 09:58 bot quên 4 lệnh đang mở (SL/TP còn trên sàn) vì sàn không trả vị thế trong khoảng 3 phút, TESTNET có 20 cặp để lại phần dư không SL/TP mà không lệnh nào đóng được (19 cặp dư đúng 1 bước khối lượng).

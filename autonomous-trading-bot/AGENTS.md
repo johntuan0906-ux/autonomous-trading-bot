@@ -40,6 +40,7 @@ Muse Code reads this file as project rules when it runs in this directory.
 - Không tự bật `BINANCE_TESTNET=false`, không tắt/nới kill-switch, không sửa `risk.py` để tăng rủi ro.
 - Không in API key/secret ra log, chat hay commit.
 - **Mọi vị thế của bot luôn phải có SL/TP trên sàn** (người vận hành yêu cầu 28/12/2026): mở lệnh chỉ qua `turbo_demo.open_protected`, đóng lệnh chỉ qua `bot._close`; không xóa sổ sách, không hủy SL/TP khi sàn chưa xác nhận đã đóng (test `tests/test_always_protected.py` chặn hồi quy).
+- **Không đụng lệnh của nguồn khác** (người vận hành yêu cầu 01/01/2027, `B-126`): chỉ lệnh có mã `glow…` là của bot; lệnh khác không hủy, không sửa, không tính là SL/TP của bot. Không gọi lệnh xóa cả cặp của sàn (test `tests/test_orders_audit.py` chặn hồi quy).
 
 ## Kiểm chứng & giới hạn (đọc trước khi kết luận)
 

@@ -23,9 +23,9 @@ from exchange import (BinanceFutures, to_ccxt_symbol,  # noqa: E402
                       to_raw_symbol)
 
 
-def _o(sym, typ, ts=0.0, algo=False, oid="1", px=100.0):
+def _o(sym, typ, ts=0.0, algo=False, oid="1", px=100.0, cid="glowsg1"):
     return {"symbol": sym, "type": typ, "ts": ts, "algo": algo, "id": oid,
-            "stopPrice": px}
+            "stopPrice": px, "clientOrderId": cid}
 
 
 class TestSymbolMap(unittest.TestCase):
@@ -71,6 +71,71 @@ class TestPlanCleanup(unittest.TestCase):
         plan = OA.plan_cleanup(orders, self.POS)
         self.assertEqual(len(plan["keep"]), 2)
         self.assertEqual(len(plan["cancel"]), 198)
+
+
+class TestKhongDungLenhNguonKhac(unittest.TestCase):
+    """(01/01/2027, B-126) Nguoi van hanh: "cac lenh khong phai tu nguon cua ban thi khong dung den".
+
+    Do that TESTNET 01/01: nguon khac gan 1 SL + 1 TP (`q13g_`/`q13h_`) len vi the cua bot, watcher 10 phut/lan
+    coi la TRUNG roi chay `--dedupe` huy chung; ho dat lai, 10 phut sau lai bi huy, suot ca ngay.
+    """
+
+    POS = [{"symbol": "A/USDT:USDT", "contracts": 5}]
+
+    def _tron(self):
+        return [_o("A/USDT:USDT", "STOP_MARKET", ts=1, oid="sl-bot"),
+                _o("A/USDT:USDT", "TAKE_PROFIT_MARKET", ts=1, oid="tp-bot"),
+                _o("A/USDT:USDT", "STOP_MARKET", ts=9, oid="sl-ho", cid="q13g_A1"),
+                _o("A/USDT:USDT", "TAKE_PROFIT_MARKET", ts=9, oid="tp-ho", cid="q13h_A1"),
+                _o("Z/USDT:USDT", "STOP_MARKET", ts=9, oid="cho-ho", cid="aos_1"),     # cap khong co vi the
+                _o("Z/USDT:USDT", "LIMIT", ts=9, oid="tay", cid=None)]                 # dat tay: khong co ma
+
+    def test_gom_lenh_khong_huy_lenh_cua_ai_ca(self):
+        for orders in (self._tron(), self._tron()[::-1]):
+            plan = OA.plan_cleanup(orders, self.POS)
+            self.assertEqual(plan["cancel"], [])
+            self.assertEqual(len(plan["keep"]), 6)
+
+    def test_khong_bao_trung_va_khong_bao_mo_coi(self):
+        s = OA.summarize(self._tron(), self.POS)
+        self.assertEqual((s["dupes"], s["orphans"], s["to_cancel"]), ({}, 0, 0))
+
+    def test_sl_cua_ho_khong_che_mat_viec_bot_mat_sl(self):
+        """Vi the co trong so sach cua bot thi phai con SL CUA BOT moi tinh la duoc bao ve."""
+        con_lai = [o for o in self._tron() if o["id"] != "sl-bot"]
+        so = {"A/USDT:USDT"}
+        self.assertEqual(OA.summarize(con_lai, self.POS, books=(so, so))["naked"], ["A/USDT:USDT"])
+        self.assertEqual(OA.summarize(self._tron(), self.POS, books=(so, so))["naked"], [])
+        for books in ((), (so, None), (set(), set()), (so, set())):        # vi the cua ho, hoac chua ro cua ai
+            self.assertEqual(OA.summarize(con_lai, self.POS, books=books)["naked"], [], books)
+
+    def test_lenh_trung_cua_bot_van_duoc_gom(self):
+        cu = _o("A/USDT:USDT", "STOP_MARKET", ts=0, oid="sl-bot-cu")
+        plan = OA.plan_cleanup([cu] + self._tron(), self.POS)
+        self.assertEqual([o["id"] for o in plan["cancel"]], ["sl-bot-cu"])
+        self.assertEqual(OA.summarize([cu] + self._tron(), self.POS)["dupes"], {"A/USDT:USDT": 3})
+
+    def test_gio_dat_lenh_lay_dung_truong_cua_san(self):
+        """San tra lenh MOI truoc, gio nam o `createTime`; truoc day doc ten khac nen giu nham lenh cu nhat."""
+        cli = FakeAlgoClient(algo=[
+            {"algoId": i, "symbol": "AUSDT", "orderType": "STOP_MARKET", "triggerPrice": "1", "algoStatus": "NEW",
+             "clientAlgoId": "glowsgsl%d" % i, "createTime": "%d" % (1798541190000 + i)} for i in (2, 1)])
+        plan = OA.plan_cleanup(OA.algo_orders(cli), self.POS)
+        self.assertEqual(([o["id"] for o in plan["keep"]], [o["id"] for o in plan["cancel"]]), ([2], [1]))
+
+    def test_cua_cuoi_cung_cung_tu_choi(self):
+        class San:
+            da_huy = []
+
+            def fapiPrivateDeleteAlgoOrder(self, p):
+                self.da_huy.append(p["algoId"])
+
+            def cancel_order(self, oid, _sym):
+                self.da_huy.append(oid)
+
+        orders = [dict(o, algo=o["type"] != "LIMIT") for o in self._tron()]
+        self.assertEqual(OA.cancel_orders(San(), orders), (2, 0))
+        self.assertEqual(San.da_huy, ["sl-bot", "tp-bot"])
 
 
 class TestSummarize(unittest.TestCase):
@@ -147,14 +212,14 @@ class FakeAlgoClient:
         return list(self._algo)
 
     def fapiPrivateDeleteAlgoOpenOrders(self, params=None):
-        return [{"algoId": 1}]
+        raise AssertionError("lenh nay xoa ca lenh cua nguon khac (B-126)")
 
     def fapiPrivateDeleteAlgoOrder(self, params=None):
         self.deleted.append(params)
         return {"algoId": params.get("algoId")}
 
     def cancel_all_orders(self, symbol):
-        return []
+        raise AssertionError("lenh nay xoa ca lenh cua nguon khac (B-126)")
 
     def fapiPrivateGetPositionSideDual(self):
         return {"dualSidePosition": False}
@@ -185,9 +250,9 @@ class TestExchangeAlgo(unittest.TestCase):
         """Day la GOC cua vong lap re-arm: truoc day luon tra {None, None}."""
         cli = FakeAlgoClient(algo=[
             {"algoId": 1, "symbol": "SOLUSDT", "orderType": "STOP_MARKET",
-             "triggerPrice": "110.5", "algoStatus": "NEW"},
+             "triggerPrice": "110.5", "algoStatus": "NEW", "clientAlgoId": "glowsgsl1"},
             {"algoId": 2, "symbol": "SOLUSDT", "orderType": "TAKE_PROFIT_MARKET",
-             "triggerPrice": "90.5", "algoStatus": "NEW"},
+             "triggerPrice": "90.5", "algoStatus": "NEW", "clientAlgoId": "glowsgtp1"},
         ])
         prot = self._ex(cli).fetch_protection("SOL/USDT:USDT")
         self.assertEqual(prot["sl"], 110.5)
@@ -204,8 +269,8 @@ class TestExchangeAlgo(unittest.TestCase):
         # lenh thuong (fetch_open_orders) van cho thay du 2 chan -> khong coi la khong biet
         cli = FakeAlgoClient(fail_algo=True)
         cli.fetch_open_orders = lambda symbol=None: [
-            {"type": "STOP_MARKET", "stopPrice": "110.5"},
-            {"type": "TAKE_PROFIT_MARKET", "stopPrice": "90.5"}]
+            {"type": "STOP_MARKET", "stopPrice": "110.5", "clientOrderId": "glowsgsl1"},
+            {"type": "TAKE_PROFIT_MARKET", "stopPrice": "90.5", "clientOrderId": "glowsgtp1"}]
         prot = self._ex(cli).fetch_protection("SOL/USDT:USDT")
         self.assertEqual((prot["sl"], prot["tp"]), (110.5, 90.5))
         self.assertFalse(prot["unknown"])
@@ -255,9 +320,55 @@ class TestExchangeAlgo(unittest.TestCase):
         ex.stop_tp_orders("SOL/USDT:USDT", "SHORT", 2.0, 110.5, 90.5, cancel_first=False)
         self.assertEqual(cli.created, ["STOP_MARKET", "TAKE_PROFIT_MARKET"])
 
-    def test_cancel_symbol_orders_huy_ca_algo(self):
-        res = self._ex(FakeAlgoClient()).cancel_symbol_orders("SOL/USDT:USDT")
-        self.assertEqual(res["cancelled_algo"], 1)
+    def _tron(self, *bo):
+        """Cap SOL: SL + TP cua bot va SL + TP nguon khac gan them (gia khac), dung nhu TESTNET 01/01."""
+        rows = [{"algoId": i, "symbol": "SOLUSDT", "orderType": t, "triggerPrice": px, "algoStatus": "NEW",
+                 "clientAlgoId": cid}
+                for i, t, px, cid in ((1, "STOP_MARKET", "110.5", "glowsgsl1"),
+                                      (2, "TAKE_PROFIT_MARKET", "90.5", "glowsgtp1"),
+                                      (3, "STOP_MARKET", "108", "q13g_S1"),
+                                      (4, "TAKE_PROFIT_MARKET", "99", "q13h_S1"),
+                                      (5, "STOP_MARKET", "107", None)) if i not in bo]
+        return rows
+
+    def test_cancel_symbol_orders_chi_huy_lenh_cua_bot(self):
+        """(01/01/2027, B-126) Dong/dat lai SL cua bot tung xoa sach lenh nguon khac tren cap do."""
+        cli = FakeAlgoClient(algo=self._tron())
+        thuong, huy = [{"id": "a", "type": "LIMIT", "clientOrderId": "glowentry1"},
+                       {"id": "b", "type": "LIMIT", "clientOrderId": "q13e_1"}, {"id": "c", "type": "LIMIT"}], []
+        cli.fetch_open_orders = lambda symbol=None: thuong
+        cli.cancel_order = lambda oid, symbol: huy.append((oid, symbol))
+        res = self._ex(cli).cancel_symbol_orders("SOL/USDT:USDT")
+        self.assertEqual([d["algoId"] for d in cli.deleted], [1, 2])
+        self.assertEqual(huy, [("a", "SOL/USDT:USDT")])
+        self.assertEqual((res["cancelled"], res["cancelled_algo"]), (3, 2))
+
+    def test_cancel_symbol_orders_mot_lenh_loi_khong_chan_lenh_sau(self):
+        cli = FakeAlgoClient(algo=self._tron())
+        goi = []
+
+        def _xoa(params):
+            goi.append(params["algoId"])
+            if params["algoId"] == 1:
+                raise RuntimeError("vua khop")
+
+        cli.fapiPrivateDeleteAlgoOrder = _xoa
+        res = self._ex(cli).cancel_symbol_orders("SOL/USDT:USDT")
+        self.assertEqual((goi, res["cancelled_algo"]), ([1, 2], 1))
+        self.assertIn("vua khop", res["error_algo"])
+
+    def test_cancel_symbol_orders_khong_doc_duoc_thi_bao_loi(self):
+        cli = FakeAlgoClient(algo=self._tron(), fail_algo=True)
+        res = self._ex(cli).cancel_symbol_orders("SOL/USDT:USDT")
+        self.assertEqual((res["cancelled"], cli.deleted), (0, []))
+        self.assertIn("mang loi", res["error_algo"])
+
+    def test_fetch_protection_khong_tinh_lenh_nguon_khac(self):
+        """(01/01/2027, B-126) SL cua ho tung che mat viec SL cua bot bi mat, hoac bi coi la SL lech gia."""
+        for rows, can in ((self._tron(), (110.5, 90.5)), (self._tron()[::-1], (110.5, 90.5)),
+                          (self._tron(1), (None, 90.5)), (self._tron(1, 2), (None, None))):
+            prot = self._ex(FakeAlgoClient(algo=rows)).fetch_protection("SOL/USDT:USDT")
+            self.assertEqual((prot["sl"], prot["tp"], prot["unknown"]), can + (False,))
 
     def test_dry_run_khong_goi_san(self):
         ex = BinanceFutures(api_key="k", api_secret="s", testnet=False, dry_run=True)

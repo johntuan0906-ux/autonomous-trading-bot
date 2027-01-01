@@ -485,9 +485,8 @@ class TestBaoVeTrenSan(unittest.TestCase):
         return _FakeClient(
             positions=[{"symbol": "SOL/USDT:USDT", "contracts": 2},
                        {"symbol": "ADA/USDT:USDT", "contracts": 1}],
-            orders=[{"symbol": "SOL/USDT:USDT", "type": "STOP_MARKET"},
-                    {"symbol": "SOL/USDT:USDT", "type": "STOP_MARKET"},
-                    {"symbol": "SOL/USDT:USDT", "type": "TAKE_PROFIT_MARKET"}])
+            orders=[{"symbol": "SOL/USDT:USDT", "type": t, "clientOrderId": "glowsg%d" % i}
+                    for i, t in enumerate(("STOP_MARKET", "STOP_MARKET", "TAKE_PROFIT_MARKET"))])
 
     def test_refresh_orders_tra_naked_va_dupes_va_ghi_snapshot(self):
         base = Path(tempfile.mkdtemp())

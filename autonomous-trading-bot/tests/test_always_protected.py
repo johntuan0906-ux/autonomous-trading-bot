@@ -183,12 +183,6 @@ class SanGia:
                  "triggerPrice": o["stop"], "clientAlgoId": o["cid"], "algoStatus": "NEW"}
                 for o in self.treo if raw in (None, o["symbol"].replace("/USDT:", ""))]
 
-    def fapiPrivateDeleteAlgoOpenOrders(self, params):
-        self._goi("huy_algo", params["symbol"])
-        bo = [o for o in self.treo if o["symbol"].replace("/USDT:", "") == params["symbol"]]
-        self.treo = [o for o in self.treo if o not in bo]
-        return bo
-
     def fapiPrivateDeleteAlgoOrder(self, params):
         self._goi("huy_mot", params["algoId"])
         self.treo = [o for o in self.treo if o["id"] != params["algoId"]]
@@ -200,10 +194,6 @@ class SanGia:
 
     def fetch_open_orders(self, sym=None):
         self._goi("open_orders", sym)
-        return []
-
-    def cancel_all_orders(self, sym):
-        self._goi("cancel_all", sym)
         return []
 
     def fetch_balance(self):
@@ -668,7 +658,7 @@ class TestDocLoiKhongLamQuenViThe(_Nen):
         self.assertEqual((b.managed[A].strategy, b.managed[A].initial_sl, b._adopt_due), ("A_TEST", 95.0, ""))
         trong_luc_hong = [g[1] for g in self.san.goi[luc["goi"]:luc["lanh"]]]
         self.assertIn("positions", trong_luc_hong)
-        self.assertEqual({"huy_algo", "cancel_all", "market"} & set(trong_luc_hong), set(), "huy SL/TP cua lenh dang mo")
+        self.assertEqual({"huy_mot", "market"} & set(trong_luc_hong), set(), "huy SL/TP cua lenh dang mo")
         self.assertEqual(len([m for _n, m in self.tin if "Khong doc duoc vi the" in m]), 1)
 
     def test_vi_the_bien_mat_khong_dau_vet_thi_10_phut_sau_moi_tin(self):
@@ -749,7 +739,7 @@ class TestNguonKhacVaoNguocChieu(_Nen):
         self.assertEqual(self.san.vt, {(A, "SHORT"): [7.0, gia]})
         self.assertEqual([o["cid"] for o in self.san.treo], ["q13s_1"], "chi con dung cat lo cua ho")
         self.assertEqual((b.managed, b.portfolio.positions, set(b._external_open)), ({}, {}, {A}))
-        self.assertEqual((self.san.dem("market"), self.san.dem("huy_algo")), (0, self.huy))
+        self.assertEqual((self.san.dem("market"), [g for g in self.san.goi if g[1:] == ("huy_mot", "q1")]), (0, []))
         self.assertEqual([(r["pair"], r["direction"], r["exit_price"]) for r in self.nhat_ky("CLOSE")], [(A, "LONG", 94.0)])
         self.assertEqual(b.kill.consec_losses, 1)
 
@@ -759,7 +749,6 @@ class TestNguonKhacVaoNguocChieu(_Nen):
         TD.save_risk_state(self.cfg.risk_state_path, b.kill)         # lan cuoi bot dem chuoi thua
         os.utime(self.cfg.risk_state_path, (self.now, self.now))
         self._nguon_khac_short()
-        self.huy = self.san.dem("huy_algo")
         self._lenh_cua_ho_con_nguyen(self.chay_main(vong=1))
 
     def _dang_chay(self, gia):
@@ -769,7 +758,6 @@ class TestNguonKhacVaoNguocChieu(_Nen):
 
         def vao():
             self._nguon_khac_short(gia)
-            self.huy = self.san.dem("huy_algo")
         self.su_kien = [(luc, vao)]
         self._lenh_cua_ho_con_nguyen(self.chay_main(vong=2), gia)
         self.assertLessEqual(self.nhat_ky("CLOSE")[0]["recon_at"] - luc, 130, "qua hai phut moi don so")
@@ -888,7 +876,7 @@ class TestMoLenhLaCoSlTp(_Nen):
     def test_khong_biet_sl_da_vao_chua_thi_khong_dong_oan(self):
         """Dat SL loi mang va cung khong doc lai duoc: giu trong so sach, phut sau soi lai."""
         b = self.bot()
-        self.san.sau_khop[A] = lambda: self.san.hong.update({SL: mat_mang, "algo": [mat_mang() for _ in range(3)]})
+        self.san.sau_khop[A] = lambda: self.san.hong.update({SL: mat_mang, "algo": mat_mang})
         TD.turbo_round(b)
         self.assertEqual((set(b.portfolio.positions), self.nhat_ky("CLOSE")), ({A}, []),
                          "chua biet lenh A da co SL chua thi khong mo them lenh B")

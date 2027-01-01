@@ -47,7 +47,7 @@ class Khach:
 
     def __init__(self, dual=False, lan_dau_loi=False, mark="0.12676031"):
         self.dual, self.lan_dau_loi, self.mark = dual, lan_dau_loi, mark
-        self.lenh, self.huy, self.hoi = [], [], []
+        self.lenh, self.huy, self.hoi, self.treo = [], [], [], []
 
     def fapiPrivateGetPositionSideDual(self):
         return {"dualSidePosition": self.dual}
@@ -56,9 +56,11 @@ class Khach:
         self.hoi.append(params)
         return {"markPrice": self.mark}
 
-    def cancel_all_orders(self, symbol):
-        self.huy.append(symbol)
-        return []
+    def fapiPrivateGetOpenAlgoOrders(self, _params=None):
+        return self.treo
+
+    def fapiPrivateDeleteAlgoOrder(self, params):
+        self.huy.append(params["algoId"])
 
     def create_order(self, _sym, otype, _side, qty, params=None):
         self.lenh.append((otype, qty, dict(params or {})))
@@ -236,11 +238,14 @@ class TestNoiDay(X._Base):
 
     def test_khoi_dong_lai_thi_lenh_cu_duoc_thay_bang_lenh_theo_mark(self):
         ex = san()
+        ex._client.treo = [{"algoId": i, "symbol": "ADAUSDT", "orderType": t, "triggerPrice": px, "clientAlgoId": m}
+                           for i, t, px, m in ((1, "STOP_MARKET", SL, "glowsgsl1"), (2, "TAKE_PROFIT_MARKET", TP, "glowsgtp1"),
+                                               (3, "STOP_MARKET", 0.1199, "q13g_A1"))]
         b = botmod.TradingBot(self.cfg, exchange=ex)
         cu = dict(dataclasses.asdict(new_trade(ADA, "LONG", VAO, QTY, SL, TP)), strategy="C_RANGE")
         rep = PS.adopt(b, ex.fetch_positions([ADA]), managed={ADA: cu}, adopt_external=False)
         self.assertEqual((rep["armed"], rep["errors"]), ([ADA], []))
-        self.assertEqual(ex._client.huy, [ADA], "phai huy cap SL/TP cu truoc")
+        self.assertEqual(ex._client.huy, [1, 2], "phai huy cap SL/TP cu cua bot, khong dung lenh nguon khac")
         self.assertEqual(ex._client.loai_gia(), ["MARK_PRICE"] * 2)
 
 

@@ -155,9 +155,8 @@ class FakeClient:
         self.fail_first_create = fail_first_create
         self._n_create = 0
 
-    def cancel_all_orders(self, symbol):
-        self.calls.append(("cancel_all_orders", symbol))
-        return [{"id": 1}, {"id": 2}]
+    def cancel_order(self, oid, symbol):
+        self.calls.append(("cancel_order", oid, symbol))
 
     def create_order(self, symbol, otype, side, amount, params=None):
         self._n_create += 1
@@ -177,9 +176,9 @@ class FakeClient:
 
     def fetch_open_orders(self, symbol):
         self.calls.append(("fetch_open_orders", symbol))
-        return [{"type": "STOP_MARKET", "stopPrice": 96.0},
-                {"type": "TAKE_PROFIT_MARKET", "stopPrice": 110.0},
-                {"type": "LIMIT", "stopPrice": None}]
+        return [{"id": 1, "type": "STOP_MARKET", "stopPrice": 96.0, "clientOrderId": "glowsgsl1"},
+                {"id": 2, "type": "TAKE_PROFIT_MARKET", "stopPrice": 110.0, "clientOrderId": "glowsgtp1"},
+                {"id": 3, "type": "LIMIT", "stopPrice": None}]
 
 
 def ex_with(client) -> exmod.BinanceFutures:
@@ -358,8 +357,8 @@ class TestExchangeCoIdempotency(unittest.TestCase):
         c = FakeClient()
         ex_with(c).stop_tp_orders("BTC/USDT:USDT", "LONG", 1.0, 96.0, 110.0)
         names = [x[0] for x in c.calls]
-        self.assertEqual(names[0], "cancel_all_orders", "phai huy lenh cu truoc")
-        self.assertLess(names.index("cancel_all_orders"), names.index("create_order"))
+        self.assertEqual(names[:4], ["fetch_open_orders", "cancel_order", "cancel_order", "create_order"],
+                         "phai huy lenh cu cua bot truoc")
 
     def test_sl_tp_deu_co_client_order_id(self):
         c = FakeClient()
@@ -380,7 +379,7 @@ class TestExchangeCoIdempotency(unittest.TestCase):
         c = FakeClient()
         ex_with(c).stop_tp_orders("BTC/USDT:USDT", "LONG", 1.0, 96.0, 110.0,
                                   cancel_first=False)
-        self.assertEqual([x for x in c.calls if x[0] == "cancel_all_orders"], [])
+        self.assertEqual([x for x in c.calls if x[0] == "cancel_order"], [])
 
     def test_dry_run_khong_goi_api_that(self):
         c = FakeClient()
@@ -412,7 +411,7 @@ class TestExchangeCoIdempotency(unittest.TestCase):
 
         def boom(*a, **k):
             raise RuntimeError("net down")
-        c.cancel_all_orders = boom
+        c.fetch_open_orders = boom
         out = ex_with(c).cancel_symbol_orders("BTC/USDT:USDT")
         self.assertEqual(out["cancelled"], 0)
         self.assertIn("error", out)

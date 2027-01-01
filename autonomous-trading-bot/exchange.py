@@ -35,6 +35,11 @@ def _cid(tag: str) -> str:
     return ("glow" + t + str(int(time.time() * 1000)) + secrets.token_hex(3))[:36]
 
 
+def own_order(o) -> bool:
+    """Lenh do BOT dat? (01/01/2027, B-126) Lenh cua nguon khac, ke ca lenh dat tay, thi khong dung den."""
+    return str((o or {}).get("clientOrderId") or "").startswith("glow")
+
+
 def is_reduce_only_rejected(err) -> bool:
     """Loi `-2022 ReduceOnly Order is rejected` (= vi the da dong TRUOC do)?
 
@@ -797,8 +802,10 @@ class BinanceFutures:
     # ---- P0-1/P0-5: doc trang thai THAT tren san -------------------------------
 
     def cancel_symbol_orders(self, symbol: str) -> dict:
-        """Huy MOI lenh dang treo cua symbol (best-effort, khong nem loi).
+        """Huy moi lenh CUA BOT dang treo o symbol (best-effort, khong nem loi).
 
+        (01/01/2027, B-126) Chi lenh cua bot. Truoc day goi hai lenh "xoa sach ca cap" cua san nen SL/TP
+        nguon khac gan them (hoac lenh dat tay) cung mat theo moi khi bot dong hay dat lai SL/TP.
         (12/10) Huy CA lenh dieu kien o Algo Order API. Truoc day chi goi
         `cancel_all_orders` (endpoint lenh THUONG) -> lenh SL/TP nam o algo
         KHONG BAO GIO duoc huy: vi the dong xong van con STOP/TP treo, co the
@@ -809,8 +816,10 @@ class BinanceFutures:
         n = 0
         err = None
         try:
-            res = self._client.cancel_all_orders(symbol)
-            n += len(res) if isinstance(res, list) else 1
+            for o in self._client.fetch_open_orders(symbol) or []:
+                if own_order(o):
+                    self._client.cancel_order(o.get("id"), symbol)
+                    n += 1
         except Exception as e:  # noqa: BLE001
             err = str(e)[:200]
         n_algo, aerr = self._cancel_algo(symbol)
@@ -822,10 +831,7 @@ class BinanceFutures:
         return out
 
     def cancel_ids(self, symbol: str, cids) -> int:
-        """(29/12, B-124) Huy DUNG cac lenh dieu kien cua bot theo clientOrderId. Tra so lenh huy duoc.
-
-        `cancel_symbol_orders` huy MOI lenh cua cap: nguon khac dang giu cap do thi mat luon cat lo.
-        """
+        """(29/12, B-124) Huy DUNG cac lenh dieu kien cua bot theo clientOrderId. Tra so lenh huy duoc."""
         want, n = {str(c) for c in cids or () if c}, 0
         for o in (self.algo_orders(symbol) if want else ()):
             if str(o.get("clientOrderId")) in want:
@@ -837,16 +843,19 @@ class BinanceFutures:
         return n
 
     def _cancel_algo(self, symbol: str) -> tuple:
-        """Huy lenh dieu kien dang treo cua 1 symbol. Tra (so lenh, loi)."""
-        fn = getattr(self._client, "fapiPrivateDeleteAlgoOpenOrders", None)
-        if fn is None:
-            return 0, None
+        """Huy lenh dieu kien CUA BOT dang treo o 1 symbol. Tra (so lenh, loi)."""
         try:
-            res = fn({"symbol": to_raw_symbol(symbol)})
-            n = len(res) if isinstance(res, list) else (1 if res else 0)
-            return n, None
+            mine = [o for o in self.algo_orders(symbol, raise_on_error=True) if own_order(o)]
         except Exception as e:  # noqa: BLE001
             return 0, str(e)[:200]
+        n, err = 0, None
+        for o in mine:
+            try:
+                self._client.fapiPrivateDeleteAlgoOrder({"algoId": o.get("id")})
+                n += 1
+            except Exception as e:  # noqa: BLE001  (vua khop / da huy: van phai huy lenh con lai)
+                err = str(e)[:200]
+        return n, err
 
     def algo_orders(self, symbol: str | None = None,
                     raise_on_error: bool = False) -> list:
@@ -880,7 +889,7 @@ class BinanceFutures:
                             "stopPrice": o.get("triggerPrice"),
                             "clientOrderId": o.get("clientAlgoId"),
                             "algo": True,
-                            "ts": o.get("bookTime") or o.get("time") or 0})
+                            "ts": o.get("createTime") or 0})
         except Exception as e:  # noqa: BLE001
             self.last_error = "algoOrders: %s" % str(e)[:200]
             # (22/11, B-071) `raise_on_error`: nguoi goi CAN biet "doc loi" ≠ "khong co lenh".
@@ -895,8 +904,8 @@ class BinanceFutures:
 
         Goi NGAY TRUOC khi mo lenh, luc bot KHONG giu cap nay (B-089) ⇒ moi vi the dang mo
         la cua nguon khac; lenh treo la cua nguon khac neu clientOrderId khong bat dau bang
-        `glow` (xem `_cid`). Can xet ca LENH CHO vi `cancel_symbol_orders` huy MOI lenh treo
-        cua cap ⇒ vao chung cap la co ngay huy nham SL/TP cua ho.
+        `glow` (xem `_cid`). Can xet ca LENH CHO: lenh do khop sau khi bot vao la hai nguon
+        chung mot vi the, SL/TP cua ben nay dong luon phan cua ben kia.
         Khong doc duoc ⇒ tra ly do (bo qua cap nay, vong sau thu lai) — khong doan.
         """
         if self._client is None or self.dry_run:
@@ -914,7 +923,7 @@ class BinanceFutures:
             orders += self.algo_orders(symbol, raise_on_error=True)
         except Exception as e:  # noqa: BLE001
             return "khong doc duoc trang thai cap: %s" % str(e)[:80]
-        if any(not str((o or {}).get("clientOrderId") or "").startswith("glow") for o in orders):
+        if any(not own_order(o) for o in orders):
             return "co lenh cho cua nguon khac"
         return ""
 
@@ -983,6 +992,9 @@ class BinanceFutures:
         (22/11, B-071) `unknown=True` = **KHONG DOC DUOC** (API loi/chan), KHAC voi
         "khong co bao ve". Nguoi goi KHONG duoc arm lai khi unknown: do that ETH LIVE
         co 4 lenh SL/TP vi mot lan doc algo loi ⇒ bot tuong thieu ⇒ dat them 1 cap.
+
+        (01/01/2027, B-126) Chi tinh lenh CUA BOT: SL nguon khac gan them vao vi the cua bot (TESTNET 01/01)
+        khong duoc che mat viec SL cua bot bi mat, cung khong phai la "SL lech gia".
         """
         out: dict = {"sl": None, "tp": None, "unknown": False}
         if self._client is None or self.dry_run:
@@ -997,7 +1009,7 @@ class BinanceFutures:
             orders.extend(self.algo_orders(symbol, raise_on_error=True))
         except Exception:  # noqa: BLE001
             unknown = True
-        for o in orders:
+        for o in filter(own_order, orders):
             t = str((o or {}).get("type") or "")
             px = (o.get("stopPrice") or (o.get("info") or {}).get("stopPrice")
                   or (o.get("info") or {}).get("triggerPrice"))

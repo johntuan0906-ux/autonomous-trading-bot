@@ -1556,6 +1556,22 @@ CLASSES = [
                   "test_orders_audit.py::TestViTheBuiVaTran::test_khong_doc_duoc_so_sach_thi_khong_ket_luan_bi_quen",
                   "test_orders_audit.py::TestViTheBuiVaTran::test_phan_du_qua_nho_bot_da_thoi_quan_ly_thi_khong_phai_bi_quen"],
     },
+    {
+        "code": "B-126", "kind": "rui-ro", "seen": "01/01/2027",
+        "title": "Công cụ của bot xóa lệnh chờ của nguồn khác vì gom và hủy theo cặp, không nhìn lệnh của ai",
+        "symptom": "Nguồn khác gắn thêm 1 SL + 1 TP (mã `q13g_`/`q13h_`) lên vị thế của bot ở TESTNET. Bộ soi 10 phút một lần đếm thấy 4 lệnh bảo vệ nên tự chạy `--dedupe`; họ đặt lại, 10 phút sau lại bị xóa. Đo trên sàn từ 26/12 đến 15:10 ngày 01/01, 6 cặp: 2.914 lệnh của họ bị xóa đúng nhịp của bộ soi, 0 lệnh của bot. Bot còn giữ được SL/TP chỉ vì may: sàn trả giờ ở `createTime` mà code đọc `bookTime`/`time`, nên luật 'giữ lệnh mới nhất' thành giữ lệnh cũ nhất. Cùng gốc: `cancel_symbol_orders` xóa sạch lệnh chờ của cặp mỗi khi bot đóng lệnh hay đặt lại SL/TP; `fetch_protection` tính SL của họ là SL của bot nên che mất việc SL của bot bị mất",
+        "guard": "Chỉ lệnh có mã `glow…` là của bot. `orders_audit` (`plan_cleanup`, `orphans`, `dupes`) bỏ qua lệnh khác và `cancel_orders` từ chối ở bước cuối; `exchange.cancel_symbol_orders` hủy từng lệnh của bot thay cho hai lệnh xóa cả cặp của sàn; `fetch_protection` chỉ đọc lệnh của bot; vị thế có trong sổ sách mà thiếu cắt lỗ của bot thì báo TRẦN dù nguồn khác có gắn cắt lỗ. Giờ đặt lệnh đọc từ `createTime`. Sàn giả trong test báo lỗi nếu code gọi lại lệnh xóa cả cặp",
+        "files": ["exchange.py", "tools/orders_audit.py", "tests/test_orders_audit.py", "tests/test_protect_trigger.py"],
+        "tests": ["test_orders_audit.py::TestKhongDungLenhNguonKhac::test_gom_lenh_khong_huy_lenh_cua_ai_ca",
+                  "test_orders_audit.py::TestKhongDungLenhNguonKhac::test_khong_bao_trung_va_khong_bao_mo_coi",
+                  "test_orders_audit.py::TestKhongDungLenhNguonKhac::test_cua_cuoi_cung_cung_tu_choi",
+                  "test_orders_audit.py::TestKhongDungLenhNguonKhac::test_lenh_trung_cua_bot_van_duoc_gom",
+                  "test_orders_audit.py::TestKhongDungLenhNguonKhac::test_gio_dat_lenh_lay_dung_truong_cua_san",
+                  "test_orders_audit.py::TestKhongDungLenhNguonKhac::test_sl_cua_ho_khong_che_mat_viec_bot_mat_sl",
+                  "test_orders_audit.py::TestExchangeAlgo::test_cancel_symbol_orders_chi_huy_lenh_cua_bot",
+                  "test_orders_audit.py::TestExchangeAlgo::test_fetch_protection_khong_tinh_lenh_nguon_khac",
+                  "test_protect_trigger.py::TestNoiDay::test_khoi_dong_lai_thi_lenh_cu_duoc_thay_bang_lenh_theo_mark"],
+    },
 ]
 
 

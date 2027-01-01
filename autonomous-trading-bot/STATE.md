@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 01/01/2027 17:54:55 · commit `d2908a22`
+- **Cập nhật**: 01/01/2027 18:24:56 · commit `282736ba`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `20724` · round `None` · nhịp tim cách đây 28.6s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: ? USDT
+- **Bot**: pid `20724` · round `9` · nhịp tim cách đây 50.4s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4936.11 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3198 lệnh đóng, WR 47.31%, E(R) 0.1952, PnL -2266.02$)
@@ -15,11 +15,11 @@
 |---|---|---|---|---|---|---|
 | 7 ngày | 6 | 33.33 | 0.412 | 0.495 | -0.405 | -7.12 |
 | 14 ngày | 15 | 33.33 | 0.298 | 0.321 | -0.4882 | -26.71 |
-| 30 ngày | 49 | 51.02 | 1.524 | 1.234 | 0.1829 | 14.86 |
+| 30 ngày | 48 | 50.0 | 1.508 | 1.222 | 0.1811 | 14.07 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.412 < 1.2; PF($) cua so 7 ngay = 0.495 < 1.1; PF(R) cua so 14 ngay = 0.298 < 1.2; PF($) cua so 14 ngay = 0.321 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.160 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.092 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.412 < 1.2; PF($) cua so 7 ngay = 0.495 < 1.1; PF(R) cua so 14 ngay = 0.298 < 1.2; PF($) cua so 14 ngay = 0.321 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.144 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.080 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -35,7 +35,7 @@
 | < 20 | **giảm lệnh** | 1.0% | 1 | SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
 | 20 – < 62 | **cân bằng** | 0.5% | 2 | SOL/USDT:USDT,XRP/USDT:USDT,LINK/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
 | 62 – < 100 | **cân bằng + BTC** | 1.0% | 2 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,AVAX/USDT:USDT |
-| 100 trở lên | **an toàn** | 1.0% | 4 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,LINK/USDT:USDT,AVAX/USDT:USDT |
+| 100 trở lên | **an toàn** ⬅ **hiện tại** | 1.0% | 4 | BTC/USDT:USDT,SOL/USDT:USDT,XRP/USDT:USDT + ADA/USDT:USDT,DOGE/USDT:USDT,LINK/USDT:USDT,AVAX/USDT:USDT |
 
 _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_sync.py` sẽ áp đúng mức theo **ví thật** (risk%, MAX_POSITIONS, danh sách cặp)._
 
@@ -45,7 +45,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 |---|---|---|---|---|---|---|---|---|
 | ADA/USDT:USDT | LONG | 259.0 | 0.1334 | 0.116798 | 0.163004 | False | False | 0.036 |
 | ALT/USDT:USDT | SHORT | 22573.0 | 0.00381 | 0.003983 | 0.003463 | False | False | 0.102 |
-| TIA/USDT:USDT | LONG | 226.0 | 0.2476 | 0.24784759999999997 | 0.271916 | True | True | 1.194 |
+| TIA/USDT:USDT | LONG | 226.0 | 0.2476 | 0.24784759999999997 | 0.271916 | True | True | 1.4 |
 
 ---
 

@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 01/01/2027 19:54:57 · commit `0e8394f2`
+- **Cập nhật**: 01/01/2027 20:24:57 · commit `302399e8`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `20724` · round `37` · nhịp tim cách đây 21.0s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4935.64 USDT
+- **Bot**: pid `20724` · round `47` · nhịp tim cách đây 26.1s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4935.65 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3198 lệnh đóng, WR 47.31%, E(R) 0.1952, PnL -2266.02$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 6 | 33.33 | 0.412 | 0.495 | -0.405 | -7.12 |
+| 7 ngày | 5 | 40.0 | 0.554 | 0.583 | -0.2737 | -5.0 |
 | 14 ngày | 15 | 33.33 | 0.298 | 0.321 | -0.4882 | -26.71 |
 | 30 ngày | 45 | 53.33 | 1.524 | 1.222 | 0.197 | 14.07 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.412 < 1.2; PF($) cua so 7 ngay = 0.495 < 1.1; PF(R) cua so 14 ngay = 0.298 < 1.2; PF($) cua so 14 ngay = 0.321 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.148 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.080 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.554 < 1.2; PF($) cua so 7 ngay = 0.583 < 1.1; PF(R) cua so 14 ngay = 0.298 < 1.2; PF($) cua so 14 ngay = 0.321 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.148 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.080 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -45,7 +45,7 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 |---|---|---|---|---|---|---|---|---|
 | ADA/USDT:USDT | LONG | 259.0 | 0.1334 | 0.116798 | 0.163004 | False | False | 0.036 |
 | ALT/USDT:USDT | SHORT | 22573.0 | 0.00381 | 0.003983 | 0.003463 | False | False | 0.102 |
-| TIA/USDT:USDT | LONG | 226.0 | 0.2476 | 0.24784759999999997 | 0.271916 | True | True | 1.649 |
+| TIA/USDT:USDT | LONG | 226.0 | 0.2476 | 0.24784759999999997 | 0.271916 | True | True | 1.682 |
 
 ---
 

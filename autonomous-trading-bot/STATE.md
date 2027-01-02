@@ -3,10 +3,10 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/01/2027 16:55:13 · commit `75b7aa2f`
+- **Cập nhật**: 02/01/2027 17:25:13 · commit `24391f42`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `20724` · round `433` · nhịp tim cách đây 10.2s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4979.28 USDT
+- **Bot**: pid `20724` · round `443` · nhịp tim cách đây 2.5s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4974.86 USDT
 - **Kill-switch**: bình thường
 
 ## Hiệu suất (journal: 3202 lệnh đóng, WR 47.35%, E(R) 0.1959, PnL -2254.71$)
@@ -15,11 +15,11 @@
 |---|---|---|---|---|---|---|
 | 7 ngày | 9 | 55.56 | 1.415 | 1.407 | 0.1792 | 6.32 |
 | 14 ngày | 19 | 42.11 | 0.614 | 0.641 | -0.2285 | -15.39 |
-| 30 ngày | 41 | 48.78 | 0.923 | 0.98 | -0.0328 | -1.3 |
+| 30 ngày | 38 | 44.74 | 0.868 | 0.922 | -0.0607 | -5.16 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 14 ngay = 0.614 < 1.2; PF($) cua so 14 ngay = 0.641 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 0.806 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 0.845 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 14 ngay = 0.614 < 1.2; PF($) cua so 14 ngay = 0.641 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 0.769 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 0.806 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -44,9 +44,9 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | ACE/USDT:USDT | SHORT | 1605.0 | 0.0567 | 0.059192 | 0.051715 | False | False | 0.923 |
-| ALT/USDT:USDT | SHORT | 15802.0 | 0.00381 | 0.00380619 | 0.003463 | True | True | 1.618 |
+| ALT/USDT:USDT | SHORT | 15802.0 | 0.00381 | 0.00380619 | 0.003463 | True | True | 1.676 |
 | PYTH/USDT:USDT | SHORT | 1629.0 | 0.03696 | 0.039425 | 0.032059 | False | False | 0.302 |
-| SKL/USDT:USDT | SHORT | 38461.0 | 0.002204 | 0.002307 | 0.001996 | False | False | 0.825 |
+| SKL/USDT:USDT | SHORT | 38461.0 | 0.002204 | 0.002307 | 0.001996 | False | False | 0.879 |
 
 ---
 

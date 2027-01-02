@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/01/2027 22:25:17 · commit `ffed5950`
+- **Cập nhật**: 02/01/2027 22:55:17 · commit `306d6bbd`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `20724` · round `535` · nhịp tim cách đây 43.5s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4987.16 USDT
+- **Bot**: pid `20724` · round `545` · nhịp tim cách đây 28.8s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4990.2 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3202 lệnh đóng, WR 47.35%, E(R) 0.1959, PnL -2254.71$)
+## Hiệu suất (journal: 3203 lệnh đóng, WR 47.36%, E(R) 0.1963, PnL -2248.19$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 9 | 55.56 | 1.415 | 1.407 | 0.1792 | 6.32 |
-| 14 ngày | 19 | 42.11 | 0.614 | 0.641 | -0.2285 | -15.39 |
-| 30 ngày | 31 | 51.61 | 1.054 | 1.108 | 0.0245 | 5.83 |
+| 7 ngày | 10 | 60.0 | 1.844 | 1.827 | 0.3281 | 12.83 |
+| 14 ngày | 20 | 45.0 | 0.762 | 0.793 | -0.1337 | -8.88 |
+| 30 ngày | 32 | 53.12 | 1.171 | 1.229 | 0.0759 | 12.35 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 14 ngay = 0.614 < 1.2; PF($) cua so 14 ngay = 0.641 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 0.918 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 0.966 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 14 ngay [lenh BOT] = 0.762 < 1.2; PF($) cua so 14 ngay [lenh BOT] = 0.793 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.036 < 1.2; PF($) cua so 30 ngay [lenh BOT] = 1.087 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -43,10 +43,10 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| ACE/USDT:USDT | SHORT | 1605.0 | 0.0567 | 0.059192 | 0.051715 | False | False | 0.923 |
-| ALT/USDT:USDT | SHORT | 15802.0 | 0.00381 | 0.00380619 | 0.003463 | True | True | 1.762 |
-| PYTH/USDT:USDT | SHORT | 1629.0 | 0.03696 | 0.039425 | 0.032059 | False | False | 0.458 |
-| SKL/USDT:USDT | SHORT | 26923.0 | 0.002204 | 0.002201796 | 0.001996 | True | True | 1.058 |
+| ACE/USDT:USDT | SHORT | 1124.0 | 0.0567 | 0.0566433 | 0.051715 | True | True | 1.122 |
+| PENDLE/USDT:USDT | SHORT | 99.0 | 0.9027 | 0.939706 | 0.828988 | False | False | 0.149 |
+| PYTH/USDT:USDT | SHORT | 1629.0 | 0.03696 | 0.039425 | 0.032059 | False | False | 0.677 |
+| SKL/USDT:USDT | SHORT | 26923.0 | 0.002204 | 0.002201796 | 0.001996 | True | True | 1.337 |
 
 ---
 

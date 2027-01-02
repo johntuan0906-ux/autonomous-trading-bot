@@ -32,6 +32,7 @@ Claude Code (Leader), Antigravity, Copilot, and Qwen Code share the local SQLite
 - Copilot CLI: `C:\Users\User\.copilot\mcp-config.json` (`MCP_RELAY_AGENT=copilot`)
 - Qwen Code: no MCP config; CLI only via `relay_cli.py --agent qwen` (mailbox-only like antigravity, added 2026-12-09). Long-running MCP server instances (e.g. Antigravity's) must be reloaded before they can send to `qwen`.
 - `coordinate_task` is disabled because only `copilot` is configured as a CLI worker; use `send_message` / `send` instead.
+- Quota recovery monitor (`AgentRelay-QuotaNotify`): Windows Scheduled Task runs `C:\Users\User\AppData\Local\AgentRelay\quota_notify.py` every 10 minutes via `pythonw.exe` (0 tokens) and posts `[QUOTA-100%]` to `claude` when Antigravity's 5h quota resets to `100%`.
 
 When editing Copilot relay settings, use only the configuration for the current surface.
 

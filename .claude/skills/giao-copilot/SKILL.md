@@ -52,4 +52,4 @@ Sạch thì bỏ `--check` để áp. Script báo bản thật đã đổi trong
 - Ba lớp nằm trong hàm `rao()` và `moi_truong()` của script. Nới bất kỳ khoá nào, thêm công cụ cho Copilot hay dời `C:/CopilotWork` vào `C:/Users` đều phải hỏi người dùng trước.
 - `giao_copilot.py rao` thử lại hàng rào bằng file mồi (khoảng 15 giây, 2 lượt). Lệnh `giao` tự làm việc này khi Copilot CLI đổi bản, và không giao việc nếu hàng rào không đạt.
 - Không giao việc đụng tới `atb-live`. Mọi thay đổi ở LIVE vẫn theo `AGENTS.md` ở thư mục gốc.
-- Sửa script thì chạy `python -m unittest discover -s .claude/skills/giao-copilot/scripts`.
+- Phần chọn file, chặn key, so bài và chạy test nằm ở `giao_chung.py`, dùng chung với skill `giao-antigravity`. Sửa script thì chạy `python -m unittest discover -s .claude/skills/giao-copilot/scripts`, và chạy cả `giao-antigravity/scripts` nếu sửa phần chung.

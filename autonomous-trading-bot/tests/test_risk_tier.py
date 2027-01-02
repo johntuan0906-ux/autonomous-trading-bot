@@ -80,6 +80,30 @@ class TestFeasibility(unittest.TestCase):
         self.assertEqual(RT.min_notional("SOL/USDT:USDT"), 5.0)
         self.assertEqual(RT.min_notional("BTC/USDT:USDT"), 50.0)
 
+    def test_notional_for_so_binh_thuong(self):
+        self.assertEqual(RT.notional_for(100, 1.0, 2.0), 50.0)
+        self.assertAlmostEqual(RT.notional_for(100, 1.0), 80.645, places=3)
+
+    def test_notional_for_tham_so_hong_tra_0(self):
+        cases = [
+            (None, 1.0, 2.0),
+            ("abc", 1.0, 2.0),
+            (100, None, 2.0),
+            (100, "abc", 2.0),
+            (100, 1.0, None),
+            (100, 1.0, "abc"),
+            (100, 1.0, 0),
+            (100, 1.0, -1.0),
+        ]
+        for eq, rp, sl in cases:
+            with self.subTest(equity=eq, risk_pct=rp, sl_ref_pct=sl):
+                self.assertEqual(RT.notional_for(eq, rp, sl), 0.0)
+
+    def test_btc_min_equity_risk_hong_tra_0(self):
+        for bad in (None, "abc", -1.0):
+            with self.subTest(risk_pct=bad):
+                self.assertEqual(RT.btc_min_equity(bad), 0.0)
+
 
 class TestEnvUpdates(unittest.TestCase):
     def test_env_updates_du_key(self):

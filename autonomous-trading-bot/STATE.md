@@ -3,30 +3,30 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/01/2027 06:55:04 · commit `47ecabfd`
+- **Cập nhật**: 02/01/2027 07:25:04 · commit `f496069b`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `20724` · round `246` · nhịp tim cách đây 29.2s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4950.79 USDT
+- **Bot**: pid `20724` · round `256` · nhịp tim cách đây 31.7s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4965.05 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3199 lệnh đóng, WR 47.33%, E(R) 0.1952, PnL -2264.48$)
+## Hiệu suất (journal: 3200 lệnh đóng, WR 47.34%, E(R) 0.1957, PnL -2257.54$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 6 | 50.0 | 0.681 | 0.712 | -0.1631 | -3.45 |
-| 14 ngày | 16 | 37.5 | 0.335 | 0.36 | -0.4333 | -25.17 |
-| 30 ngày | 45 | 55.56 | 1.566 | 1.262 | 0.2103 | 16.43 |
+| 7 ngày | 7 | 57.14 | 1.241 | 1.291 | 0.1056 | 3.49 |
+| 14 ngày | 17 | 41.18 | 0.5 | 0.536 | -0.3067 | -18.23 |
+| 30 ngày | 46 | 56.52 | 1.669 | 1.373 | 0.243 | 23.38 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.681 < 1.2; PF($) cua so 7 ngay = 0.712 < 1.1; PF(R) cua so 14 ngay = 0.335 < 1.2; PF($) cua so 14 ngay = 0.360 < 1.1; PF(R) cua so 30 ngay [lenh BOT] = 1.186 < 1.2
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 14 ngay = 0.500 < 1.2; PF($) cua so 14 ngay = 0.536 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
 ## Cấu hình rủi ro
 
 - risk/lệnh `0.4%` · trần tổng `1.6%` · leverage `8` · MAX_POSITIONS `4` · trần size `1000.0` USDT
-- Learner: 632 lần cập nhật trọng số · Hội đồng AI: **6 model**
+- Learner: 633 lần cập nhật trọng số · Hội đồng AI: **6 model**
 
 ## Ngưỡng rủi ro theo ví THẬT (3 mức)
 
@@ -44,9 +44,9 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
 | ADA/USDT:USDT | LONG | 259.0 | 0.1334 | 0.116798 | 0.163004 | False | False | 0.036 |
-| ALT/USDT:USDT | SHORT | 22573.0 | 0.00381 | 0.003983 | 0.003463 | False | False | 0.694 |
-| NIL/USDT:USDT | SHORT | 3139.4 | 0.0337 | 0.034896 | 0.031308 | False | False | 0.836 |
-| PHA/USDT:USDT | SHORT | 2877.0 | 0.02828 | 0.02825172 | 0.026343 | True | True | 1.363 |
+| ALT/USDT:USDT | SHORT | 15802.0 | 0.00381 | 0.00380619 | 0.003463 | True | True | 1.048 |
+| NIL/USDT:USDT | SHORT | 2197.6 | 0.0337 | 0.0336663 | 0.031308 | True | True | 1.437 |
+| PYTH/USDT:USDT | SHORT | 1629.0 | 0.03696 | 0.039425 | 0.032059 | False | False | 0.035 |
 
 ---
 

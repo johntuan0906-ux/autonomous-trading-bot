@@ -3,23 +3,23 @@
 > File này do `state_sync.py` sinh (định kỳ qua supervisor). Muốn đổi nội dung:
 > sửa `state_sync.py` rồi chạy lại `python state_sync.py`. Ngữ cảnh dài hạn: `CONTEXT.md`.
 
-- **Cập nhật**: 02/01/2027 07:25:04 · commit `f496069b`
+- **Cập nhật**: 02/01/2027 07:55:05 · commit `26abb120`
 - **Chế độ**: TESTNET (demo) · `DRY_RUN=False` · `LIVE_CONFIRM=False`
-- **Bot**: pid `20724` · round `256` · nhịp tim cách đây 31.7s (watchdog 360s) → ĐANG CHẠY
-- **Ví demo**: 4965.05 USDT
+- **Bot**: pid `20724` · round `265` · nhịp tim cách đây 33.1s (watchdog 360s) → ĐANG CHẠY
+- **Ví demo**: 4966.86 USDT
 - **Kill-switch**: bình thường
 
-## Hiệu suất (journal: 3200 lệnh đóng, WR 47.34%, E(R) 0.1957, PnL -2257.54$)
+## Hiệu suất (journal: 3201 lệnh đóng, WR 47.33%, E(R) 0.1954, PnL -2261.07$)
 
 | Cửa sổ | n | WR% | PF(R) | PF($) | E(R) | PnL$ |
 |---|---|---|---|---|---|---|
-| 7 ngày | 7 | 57.14 | 1.241 | 1.291 | 0.1056 | 3.49 |
-| 14 ngày | 17 | 41.18 | 0.5 | 0.536 | -0.3067 | -18.23 |
-| 30 ngày | 46 | 56.52 | 1.669 | 1.373 | 0.243 | 23.38 |
+| 7 ngày | 8 | 50.0 | 0.979 | 0.997 | -0.0102 | -0.05 |
+| 14 ngày | 18 | 38.89 | 0.464 | 0.492 | -0.3353 | -21.76 |
+| 30 ngày | 47 | 55.32 | 1.591 | 1.3 | 0.2204 | 19.84 |
 
 ## Cổng sang LIVE
 
-- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 14 ngay = 0.500 < 1.2; PF($) cua so 14 ngay = 0.536 < 1.1
+- `live_ready.py`: **CHUA HOAN THANH** — PF(R) cua so 7 ngay = 0.979 < 1.2; PF($) cua so 7 ngay = 0.997 < 1.1; PF(R) cua so 14 ngay = 0.464 < 1.2; PF($) cua so 14 ngay = 0.492 < 1.1
 - `live_guard.py`: OK
 - Tự động sang LIVE: **TẮT (`AUTO_LIVE_ARMED=false`)** · ĐÃ ĐỔI 1 LẦN
 
@@ -43,10 +43,10 @@ _Mức đánh dấu ở trên tính theo **ví demo** — khi sang LIVE, `state_
 
 | Cặp | Hướng | qty | entry | SL | TP | partial | BE | mfe_R |
 |---|---|---|---|---|---|---|---|---|
-| ADA/USDT:USDT | LONG | 259.0 | 0.1334 | 0.116798 | 0.163004 | False | False | 0.036 |
-| ALT/USDT:USDT | SHORT | 15802.0 | 0.00381 | 0.00380619 | 0.003463 | True | True | 1.048 |
-| NIL/USDT:USDT | SHORT | 2197.6 | 0.0337 | 0.0336663 | 0.031308 | True | True | 1.437 |
-| PYTH/USDT:USDT | SHORT | 1629.0 | 0.03696 | 0.039425 | 0.032059 | False | False | 0.035 |
+| ALT/USDT:USDT | SHORT | 15802.0 | 0.00381 | 0.00380619 | 0.003463 | True | True | 1.158 |
+| NIL/USDT:USDT | SHORT | 2197.6 | 0.0337 | 0.0336663 | 0.031308 | True | True | 1.653 |
+| PYTH/USDT:USDT | SHORT | 1629.0 | 0.03696 | 0.039425 | 0.032059 | False | False | 0.149 |
+| SKL/USDT:USDT | SHORT | 38461.0 | 0.002204 | 0.002307 | 0.001996 | False | False | 0.058 |
 
 ---
 

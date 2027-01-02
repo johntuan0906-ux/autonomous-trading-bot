@@ -15,6 +15,7 @@
 - Không tăng `MAX_POSITIONS` của LIVE và trần tổng rủi ro 1,6% của TESTNET (`H-20261106-004`).
 - Kill-switch: TESTNET tự gỡ sau 1 giờ. LIVE không tự gỡ theo giờ: chỉ người vận hành gỡ, hoặc cơ chế tự mở khi đủ 7 chốt (28/12, `B-115`, `B-116`).
 - Giữ bật `AUTO_SYNC_LIVE_PARITY` và `AUTO_RESUME_ATB_LIVE` trên TESTNET (28/12). Mọi sửa tay trong `atb-live/` cần người vận hành xác nhận trong phiên chat đó.
+- Copilot chỉ sửa code trên bản sao trong `C:\CopilotWork` (skill `giao-copilot`): không thấy `.env`, không chạy lệnh, không vào thư mục TESTNET hay LIVE. Bài phải được đọc và test xanh mới đưa vào TESTNET (02/01/2027).
 
 **Công cụ của bot thôi xóa lệnh của nguồn khác (01/01/2027, `B-126`)**:
 - Nguồn khác gắn SL/TP riêng (`q13g_`/`q13h_`, theo giá khớp) lên vị thế của bot ở TESTNET. Bộ soi 10 phút một lần tưởng là lệnh trùng nên tự xóa, họ lại đặt: 2.914 lệnh từ 26/12 đến 15:10 ngày 01/01 trên 6 cặp. Nay chỉ gom và hủy lệnh mã `glow…`; lượt soi 15:20 không xóa lệnh nào.

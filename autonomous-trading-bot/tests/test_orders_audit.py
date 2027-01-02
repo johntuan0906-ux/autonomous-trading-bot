@@ -72,6 +72,33 @@ class TestPlanCleanup(unittest.TestCase):
         self.assertEqual(len(plan["keep"]), 2)
         self.assertEqual(len(plan["cancel"]), 198)
 
+    def test_moi_vi_the_giu_rieng_lenh_cua_minh(self):
+        """Quy tac: chi gom ban sao trong cung (symbol, type); hai vi the khac nhau khong gom cua nhau."""
+        pos = [{"symbol": "A/USDT:USDT", "contracts": 5}, {"symbol": "C/USDT:USDT", "contracts": 1}]
+        orders = [_o("A/USDT:USDT", "STOP_MARKET", ts=9, oid="a"),
+                  _o("C/USDT:USDT", "STOP_MARKET", ts=1, oid="c")]
+        plan = OA.plan_cleanup(orders, pos)
+        self.assertEqual({o["id"] for o in plan["keep"]}, {"a", "c"})
+        self.assertEqual(plan["cancel"], [])
+
+    def test_vi_the_short_van_la_vi_the_dang_mo(self):
+        """Quy tac: contracts am (SHORT) van la dang mo, lenh cua no khong bi coi la mo coi."""
+        pos = [{"symbol": "A/USDT:USDT", "contracts": -5}]
+        orders = [_o("A/USDT:USDT", "STOP_MARKET", ts=1, oid="sl"),
+                  _o("A/USDT:USDT", "TAKE_PROFIT_MARKET", ts=1, oid="tp")]
+        plan = OA.plan_cleanup(orders, pos)
+        self.assertEqual({o["id"] for o in plan["keep"]}, {"sl", "tp"})
+        self.assertEqual(plan["cancel"], [])
+
+    def test_lenh_thieu_ts_bi_coi_la_cu_nhat(self):
+        """Quy tac: lenh khong co `ts` tinh nhu ts=0, nen thua lenh co ts that du dung truoc hay sau."""
+        for thieu_truoc in (True, False):
+            cu = _o("A/USDT:USDT", "STOP_MARKET", ts=None, oid="cu")
+            moi = _o("A/USDT:USDT", "STOP_MARKET", ts=3, oid="moi")
+            plan = OA.plan_cleanup([cu, moi] if thieu_truoc else [moi, cu], self.POS)
+            self.assertEqual([o["id"] for o in plan["keep"]], ["moi"])
+            self.assertEqual([o["id"] for o in plan["cancel"]], ["cu"])
+
 
 class TestKhongDungLenhNguonKhac(unittest.TestCase):
     """(01/01/2027, B-126) Nguoi van hanh: "cac lenh khong phai tu nguon cua ban thi khong dung den".
